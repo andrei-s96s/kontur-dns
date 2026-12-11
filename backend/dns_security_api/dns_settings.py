@@ -66,6 +66,7 @@ class UpstreamServer(Server):
     transport: Literal["auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel", "dot", "doh", "doq"] = "auto"
     tls_name: str = Field(default="", max_length=253)
     doh_path: str = Field(default="/dns-query", max_length=1024)
+    priority: Literal["primary", "backup"] = "primary"
 
     @model_validator(mode="before")
     @classmethod
@@ -379,6 +380,11 @@ class Settings(BaseModel):
             raise ValueError("upstream endpoints must be unique")
         if self.upstream_mode != "parallel" and any(server.transport != "auto" for server in self.upstreams):
             raise ValueError("explicit upstream transports require parallel upstream mode")
+        if any(server.priority == "backup" for server in self.upstreams):
+            if self.upstream_mode != "parallel":
+                raise ValueError("backup upstreams require parallel upstream mode")
+            if not any(server.priority == "primary" for server in self.upstreams):
+                raise ValueError("configure at least one primary upstream")
         if len({rule.zone for rule in self.forwarding}) != len(self.forwarding):
             raise ValueError("forwarding zones must be unique")
         if len({zone.name for zone in self.authoritative_zones}) != len(self.authoritative_zones):

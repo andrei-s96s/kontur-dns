@@ -59,8 +59,22 @@ jobs:
               "dns-recursor": ($dns | rtrimstr("\n")), clickhouse: $clickhouse}' > "$RUNNER_TEMP/images.json"
       - name: Assemble and check installer archive
         run: |
+          mkdir -p release
+          image_archive="release/kontur-dns-$VERSION-images-linux-amd64.tar.gz"
+          local_images=()
+          for service in api web dns-recursor clickhouse; do
+            image=$(jq -er --arg service "$service" '.[$service]' "$RUNNER_TEMP/images.json")
+            local_image="kontur-dns-release-$service:$VERSION"
+            docker pull --platform linux/amd64 "$image"
+            docker tag "$image" "$local_image"
+            local_images+=("$local_image")
+          done
+          docker save "${local_images[@]}" | gzip -1 > "$image_archive"
           python -m pip install 'PyYAML==6.0.3'
-          python deploy/package-release.py --version "$VERSION" --images "$RUNNER_TEMP/images.json" --output release
+          python deploy/package-release.py --version "$VERSION" --images "$RUNNER_TEMP/images.json" \
+            --image-archive "$image_archive" --output release
+          bash -n deploy/bootstrap.sh
+          cp deploy/bootstrap.sh release/install.sh
           (cd release && sha256sum -c SHA256SUMS)
           tar -xzf "release/kontur-dns-$VERSION-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/kontur-dns-$VERSION-linux-amd64"
@@ -70,5 +84,8 @@ jobs:
         run: |
           args=()
           if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS \
-            --verify-tag --generate-notes "${args[@]}"
+          notes="$RUNNER_TEMP/installation.md"
+          printf '## Установка на Ubuntu или Debian (amd64)\n\n```bash\ncurl -fsSL %s/%s/releases/download/%s/install.sh | bash -s -- %s\n```\n\nЗапустите команду в интерактивном терминале нового сервера. Установщик скачает образы из этого выпуска, проверит SHA-256 и спросит параметры установки.\n' \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > "$notes"
+          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS release/install.sh \
+            --verify-tag --notes-file "$notes" "${args[@]}"

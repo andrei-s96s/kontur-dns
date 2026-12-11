@@ -27,6 +27,7 @@ type config struct {
 	Servers        []string           `json:"servers"`
 	Transports     map[string]string  `json:"transports"`
 	Upstreams      []upstreamEndpoint `json:"upstreams"`
+	HealthFile     string             `json:"health_file"`
 	TimeoutMS      int                `json:"timeout_ms"`
 	Telemetry      string             `json:"telemetry"`
 	TelemetryToken string             `json:"telemetry_token"`
@@ -75,6 +76,11 @@ func validResponse(query, response *dns.Msg) bool {
 	return strings.EqualFold(q.Name, r.Name) && q.Qtype == r.Qtype && q.Qclass == r.Qclass
 }
 
+func usableResponse(response *dns.Msg) bool {
+	return response != nil && !response.Truncated &&
+		(response.Rcode == dns.RcodeSuccess || response.Rcode == dns.RcodeNameError)
+}
+
 // exchange closes pending sockets when a winner cancels the shared context.
 func exchange(ctx context.Context, query *dns.Msg, address, transport string) (*dns.Msg, error) {
 	client := &dns.Client{Net: transport, UDPSize: dns.MaxMsgSize}
@@ -108,7 +114,7 @@ func queryServer(ctx context.Context, query *dns.Msg, address, transport string,
 		extraAttempts.Add(1)
 		response, err = exchange(ctx, copy, address, "tcp")
 	}
-	if err != nil || response.Truncated || (response.Rcode != dns.RcodeSuccess && response.Rcode != dns.RcodeNameError) {
+	if err != nil || !usableResponse(response) {
 		return result{}
 	}
 	response.Id = query.Id
@@ -124,6 +130,33 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 			upstreams = append(upstreams, upstreamEndpoint{Address: address, Transport: f.transports[address]})
 		}
 	}
+	var primary, backup []upstreamEndpoint
+	for _, endpoint := range upstreams {
+		if endpoint.Priority == "backup" {
+			backup = append(backup, endpoint)
+		} else {
+			primary = append(primary, endpoint)
+		}
+	}
+	if len(backup) == 0 {
+		return resolveGroup(ctx, query, transport, upstreams, f.timeout)
+	}
+	primaryCtx, stopPrimary := context.WithTimeout(ctx, f.timeout/2)
+	first := resolveGroup(primaryCtx, query, transport, primary, f.timeout/2)
+	stopPrimary()
+	if first.message != nil {
+		return first
+	}
+	remaining := f.timeout
+	if deadline, ok := ctx.Deadline(); ok {
+		remaining = time.Until(deadline)
+	}
+	second := resolveGroup(ctx, query, transport, backup, remaining)
+	second.attempts += first.attempts
+	return second
+}
+
+func resolveGroup(ctx context.Context, query *dns.Msg, transport string, upstreams []upstreamEndpoint, budget time.Duration) result {
 	results := make(chan result, 2*len(upstreams))
 	var extraAttempts atomic.Int32
 	baseAttempts, remaining := 0, 0
@@ -149,7 +182,7 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 			baseAttempts++
 			remaining++
 			go func(address string) {
-				udpCtx, stopUDP := context.WithTimeout(ctx, f.timeout/2)
+				udpCtx, stopUDP := context.WithTimeout(ctx, budget/2)
 				response := queryServer(udpCtx, query, address, "udp", false, &extraAttempts)
 				stopUDP()
 				if response.message == nil && ctx.Err() == nil {
@@ -167,7 +200,7 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 	}
 	var fallback <-chan time.Time
 	if len(legacyFallback) > 0 {
-		timer := time.NewTimer(f.timeout / 2)
+		timer := time.NewTimer(budget / 2)
 		defer timer.Stop()
 		fallback = timer.C
 	}
@@ -274,9 +307,17 @@ func readConfig(path string) (config, error) {
 	if len(cfg.Upstreams) < 1 || len(cfg.Upstreams) > 8 {
 		return cfg, errors.New("configure between one and eight upstreams")
 	}
+	primaries := 0
 	for index := range cfg.Upstreams {
 		endpoint := &cfg.Upstreams[index]
 		address := endpoint.Address
+		switch endpoint.Priority {
+		case "", "primary":
+			primaries++
+		case "backup":
+		default:
+			return cfg, errors.New("unsupported upstream priority")
+		}
 		host, port, err := net.SplitHostPort(address)
 		number, portErr := strconv.Atoi(port)
 		if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
@@ -291,6 +332,9 @@ func readConfig(path string) (config, error) {
 		default:
 			return cfg, errors.New("unsupported upstream transport")
 		}
+	}
+	if primaries == 0 {
+		return cfg, errors.New("configure at least one primary upstream")
 	}
 	if cfg.TimeoutMS == 0 {
 		cfg.TimeoutMS = 1200
@@ -359,6 +403,9 @@ func run(path, listen string) error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if cfg.HealthFile != "" {
+		go monitorUpstreams(ctx, cfg.Upstreams, cfg.HealthFile, handler.timeout)
+	}
 	select {
 	case <-ctx.Done():
 	case err = <-failures:

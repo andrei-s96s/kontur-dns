@@ -117,6 +117,10 @@ func TestEncryptedUpstreams(t *testing.T) {
 			if rejected := f.resolve(q, "udp"); rejected.message != nil || rejected.attempts != 1 {
 				t.Fatalf("invalid certificate accepted or retried over plaintext: %+v", rejected)
 			}
+			health := checkUpstream(context.Background(), e, upstreamHealth{}, time.Second)
+			if health.State != "unavailable" || health.TLSErrors != 1 || health.Error != "tls" {
+				t.Fatalf("TLS failure was not attributed to the upstream: %+v", health)
+			}
 		})
 	}
 

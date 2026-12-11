@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"testing"
 	"time"
@@ -295,5 +296,42 @@ func TestExplicitTransportModes(t *testing.T) {
 				t.Fatalf("unexpected result for transport %s: %+v", test.mode, result)
 			}
 		})
+	}
+}
+
+func TestBackupOnlyReceivesQueriesWhenPrimaryFails(t *testing.T) {
+	primary := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) {
+		code := dns.RcodeSuccess
+		if q.Question[0].Name == "fail.example." {
+			code = dns.RcodeServerFailure
+		}
+		_ = w.WriteMsg(answer(q, code))
+	})
+	backup := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) { _ = w.WriteMsg(answer(q, dns.RcodeSuccess)) })
+	f := &forwarder{upstreams: []upstreamEndpoint{
+		{Address: primary, Transport: "udp", Priority: "primary"},
+		{Address: backup, Transport: "tcp", Priority: "backup"},
+	}, timeout: time.Second}
+	healthy := f.resolve(question(), "udp")
+	if healthy.address != primary || healthy.attempts != 1 {
+		t.Fatalf("backup used unnecessarily: %+v", healthy)
+	}
+	q := new(dns.Msg).SetQuestion("fail.example.", dns.TypeA)
+	failed := f.resolve(q, "udp")
+	if failed.address != backup || failed.attempts != 2 {
+		t.Fatalf("backup did not recover the query: %+v", failed)
+	}
+}
+
+func TestUpstreamHealthReportsPartialConnectivityAndTimeout(t *testing.T) {
+	server := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) {
+		if _, tcp := w.RemoteAddr().(*net.TCPAddr); tcp {
+			_ = w.WriteMsg(answer(q, dns.RcodeSuccess))
+		}
+	})
+	row := checkUpstream(context.Background(), upstreamEndpoint{Address: server, Transport: "auto"},
+		upstreamHealth{}, 60*time.Millisecond)
+	if row.State != "degraded" || row.Error != "timeout" || row.Timeouts != 1 || row.LatencyMS == nil {
+		t.Fatalf("unexpected health probe result: %+v", row)
 	}
 }

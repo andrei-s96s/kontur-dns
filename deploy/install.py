@@ -51,22 +51,29 @@ def host_checks(address, web_port):
                 raise ValueError(f'Address/port unavailable: {bind_address}:{port}; existing services were not stopped') from error
 
 
-def install(address, network, web_port, directory, project_name, *, apply=False):
+def install(address, network, web_port, directory, project_name, *, apply=False, images_archive=None):
     address, network, web_port = host.validate(address, network, web_port)
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', project_name):
         raise ValueError('Invalid Compose project name')
     directory = Path(directory).resolve()
-    released = (PROJECT / 'release-manifest.json').is_file()
-    image_step = 'pull' if released else 'build'
+    manifest_path = PROJECT / 'release-manifest.json'
+    released = manifest_path.is_file()
+    manifest = json.loads(manifest_path.read_text()) if released else {}
+    local_images = manifest.get('local_images', {})
+    image_step = 'load' if local_images else 'pull' if released else 'build'
+    if images_archive and (not local_images or Path(images_archive).name != manifest.get('image_archive')):
+        raise ValueError('Image archive must match the selected release')
     plan = host.prepare(address, network, web_port, directory)
     plan.update({'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
         'stages': ['Check Ubuntu/Debian, Docker, local IP and free ports', 'Create fresh private credentials and TLS',
-                   'Pull release images' if released else 'Build images',
+                   {'load': 'Load release images from archive', 'pull': 'Pull release images', 'build': 'Build images'}[image_step],
                    'Start and wait for ClickHouse, API and DNS', 'Link private API key to nginx',
                    'Start and wait for HTTPS panel', 'Check DNS over UDP and TCP'],
         'next': 'Log in locally using the private password file, import an encrypted backup if migrating, then validate before changing DHCP/DNS clients.'})
     if not apply:
         return plan
+    if local_images and (not images_archive or not Path(images_archive).is_file()):
+        raise ValueError('Pass the verified image file with --images-archive')
     if directory.exists():
         raise ValueError('Installation directory exists; use its Compose commands to inspect or continue; credentials will not be overwritten')
     host_checks(address, web_port)
@@ -85,7 +92,11 @@ def install(address, network, web_port, directory, project_name, *, apply=False)
     args = compose(directory, project_name)
     try:
         save(image_step)
-        command(args + (['pull', 'clickhouse', 'api', 'dns-recursor', 'web'] if released else ['build']))
+        if local_images:
+            command(['docker', 'load', '-i', str(Path(images_archive).resolve())])
+            command(['docker', 'image', 'inspect', *local_images.values()], capture=True, timeout=20)
+        else:
+            command(args + (['pull', 'clickhouse', 'api', 'dns-recursor', 'web'] if released else ['build']))
         save('services')
         command(args + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180', 'clickhouse', 'api', 'dns-recursor'])
         save('link-panel')
@@ -110,9 +121,11 @@ def main():
     parser.add_argument('--directory', type=Path, default=HERE / '.installation')
     parser.add_argument('--project-name', default='kontur-dns')
     parser.add_argument('--apply', action='store_true', help='execute the plan on this fresh host')
+    parser.add_argument('--images-archive', type=Path, help='verified Docker image archive from GitHub Releases')
     args = parser.parse_args()
     try:
-        result = install(args.address, args.network, args.web_port, args.directory, args.project_name, apply=args.apply)
+        result = install(args.address, args.network, args.web_port, args.directory, args.project_name,
+                         apply=args.apply, images_archive=args.images_archive)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         parser.exit(2, str(error) + '\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))

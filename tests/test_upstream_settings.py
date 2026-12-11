@@ -16,6 +16,18 @@ class UpstreamSettingsTests(unittest.TestCase):
         self.assertEqual(snapshot.settings.upstream_mode, "balanced")
         self.assertEqual(snapshot.settings.upstreams[0].port, 53)
         self.assertEqual(snapshot.settings.upstreams[0].transport, "auto")
+        self.assertEqual(snapshot.settings.upstreams[0].priority, "primary")
+
+    def test_backup_needs_a_primary_and_parallel_mode(self):
+        backup = {"address": "192.0.2.54", "priority": "backup"}
+        with self.assertRaises(ValidationError):
+            Settings.model_validate({"upstream_mode": "parallel", "upstreams": [backup]})
+        with self.assertRaises(ValidationError):
+            Settings.model_validate({"upstreams": [{"address": "192.0.2.53"}, backup]})
+        settings = Settings.model_validate({
+            "upstream_mode": "parallel", "upstreams": [{"address": "192.0.2.53"}, backup],
+        })
+        self.assertEqual([row.priority for row in settings.upstreams], ["primary", "backup"])
 
     def test_explicit_transports_require_parallel_mode_and_can_be_mixed(self):
         upstreams = [

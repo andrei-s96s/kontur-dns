@@ -19,7 +19,7 @@ DEPLOY = ("install.py", "prepare-host.py", "preflight.py", "dns_probe.py",
           "compose.lan.yml", "nginx-lan.conf", "node-sync.py")
 
 
-def package(version, images, output):
+def package(version, images, output, image_archive=None):
     if not re.fullmatch(RELEASE, version):
         raise ValueError("invalid release tag")
     if not isinstance(images, dict) or images.keys() != set(IMAGES) or any(
@@ -27,9 +27,16 @@ def package(version, images, output):
     ):
         raise ValueError("every release image must be pinned by SHA-256 digest")
     compose = yaml.safe_load((ROOT / "deploy/compose.yml").read_text())
+    local_images = {}
     for service, image in images.items():
-        compose["services"][service].pop("build", None)
-        compose["services"][service]["image"] = image
+        config = compose["services"][service]
+        config.pop("build", None)
+        if image_archive:
+            local_images[service] = f"kontur-dns-release-{service}:{version}"
+            config["image"] = local_images[service]
+            config["pull_policy"] = "never"
+        else:
+            config["image"] = image
 
     output.mkdir(parents=True, exist_ok=True)
     name = f"kontur-dns-{version}-linux-amd64"
@@ -45,12 +52,17 @@ def package(version, images, output):
         shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
         (bundle / "deploy/compose.yml").write_text(yaml.safe_dump(compose, sort_keys=False))
         manifest = {"version": version, "platform": "linux/amd64", "images": images}
+        if local_images:
+            manifest["image_archive"] = image_archive.name
+            manifest["local_images"] = local_images
         (bundle / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         with tarfile.open(archive, "w:gz") as release:
             release.add(bundle, arcname=name)
-    with archive.open("rb") as stream:
-        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-    (output / "SHA256SUMS").write_text(f"{checksum}  {archive.name}\n")
+    entries = []
+    for artifact in [archive] + ([image_archive] if image_archive else []):
+        with artifact.open("rb") as stream:
+            entries.append(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {artifact.name}\n")
+    (output / "SHA256SUMS").write_text("".join(entries))
     return archive
 
 
@@ -59,5 +71,6 @@ if __name__ == "__main__":
     parser.add_argument("--version", required=True)
     parser.add_argument("--images", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--image-archive", type=Path)
     args = parser.parse_args()
-    print(package(args.version, json.loads(args.images.read_text()), args.output))
+    print(package(args.version, json.loads(args.images.read_text()), args.output, args.image_archive))

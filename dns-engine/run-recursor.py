@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 from collections import defaultdict, deque
-from ipaddress import IPv4Address, IPv4Network
+from ipaddress import IPv4Address, IPv4Network, ip_address
 from pathlib import Path
 from secrets import token_hex
 from tempfile import TemporaryDirectory
@@ -371,14 +371,13 @@ def launch(args):
 
 
 def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
-    """Start a native helper only for parallel root forwarding.
-
-    It never resolves names or runs policies during control-plane staging. Zone
-    forwarding remains in Recursor; native balanced selection is unchanged.
-    """
-    if not settings or not settings.get("upstreams") or settings.get("upstream_mode", "balanced") != "parallel":
+    """Monitor default upstreams and serve queries in parallel mode."""
+    if not settings or not settings.get("upstreams"):
         return None
+    parallel = settings.get("upstream_mode", "balanced") == "parallel"
     path = Path(directory) / "upstreams.json"
+    health_file = Path(directory) / "upstream-health.json"
+    health_file.unlink(missing_ok=True)
     telemetry_token = token_hex(32)
     payload = {
         "upstreams": [{
@@ -386,10 +385,12 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
             "transport": item.get("transport", "auto"),
             "tls_name": item.get("tls_name", ""),
             "doh_path": item.get("doh_path", "/dns-query"),
+            "priority": item.get("priority", "primary"),
         } for item in settings["upstreams"]],
+        "health_file": str(health_file),
         # Leave time for the local response before Recursor's 1500ms deadline.
         "timeout_ms": 1200,
-        "telemetry": getattr(journal, "telemetry_address", "") if settings.get("log_queries") else "",
+        "telemetry": getattr(journal, "telemetry_address", "") if parallel and settings.get("log_queries") else "",
         "telemetry_token": telemetry_token,
     }
     path.write_text(json.dumps(payload))
@@ -410,6 +411,7 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
             raise RuntimeError("Parallel upstream forwarder startup failed: " + line.strip()[-500:]) from failure
         process.forwarder_address = address
         process.forwarder_telemetry_token = telemetry_token
+        process.forwarder_settings = settings
         Thread(target=collect_output, args=(process,), daemon=True).start()
         return process
     except CONFIG_ERRORS:
@@ -497,7 +499,7 @@ def dns_probe(previous):
     return identifier
 
 
-def publish(revision, attempted, error, running, cache_operation, *, stopped=False):
+def publish(revision, attempted, error, running, cache_operation, *, stopped=False, upstream_health=None):
     stats = {}
     if running:
         try:
@@ -516,8 +518,32 @@ def publish(revision, attempted, error, running, cache_operation, *, stopped=Fal
         "stats": stats,
         "logs": list(logs),
         "cache_operation": cache_operation,
+        "upstream_health": upstream_health or [],
     }
     write_json(STATUS, status)
+
+
+def initial_upstream_settings():
+    for argument in reversed(sys.argv[1:]):
+        if not argument.startswith("--forward-zones-recurse="):
+            continue
+        for assignment in argument.partition("=")[2].split(","):
+            zone, _, values = assignment.strip().partition("=")
+            if zone != ".":
+                continue
+            upstreams = []
+            for value in values.split(";"):
+                address, port = value.strip(), 53
+                try:
+                    address = str(ip_address(address))
+                except ValueError:
+                    address, _, port = address.rpartition(":")
+                    address = str(ip_address(address.strip("[]")))
+                    port = int(port)
+                upstreams.append({"address": address, "port": port})
+            return {"upstreams": upstreams, "upstream_mode": "balanced"}
+        break
+    return None
 
 
 def activate(snapshot, process=None, journal=None):
@@ -525,8 +551,15 @@ def activate(snapshot, process=None, journal=None):
     forwarder = None
     try:
         port = journal.server_address[1] if journal is not None else None
-        forwarder = launch_forwarder(directory.name, snapshot["settings"], journal)
-        endpoint = forwarder.forwarder_address if forwarder is not None else None
+        parallel = (snapshot["settings"] or {}).get("upstream_mode") == "parallel"
+        try:
+            monitor_settings = snapshot["settings"] if snapshot["settings"] is not None else initial_upstream_settings()
+            forwarder = launch_forwarder(directory.name, monitor_settings, journal)
+        except CONFIG_ERRORS as failure:
+            if parallel:
+                raise
+            logs.append(f"Upstream monitor could not start: {failure}")
+        endpoint = forwarder.forwarder_address if parallel and forwarder is not None else None
         args = stage(directory.name, snapshot["settings"], port, endpoint)
         terminate(process)
         started = launch(args)
@@ -671,8 +704,8 @@ def main():
                 endpoint = forwarder.forwarder_address
                 forwarder_restart_at = monotonic() + 3
                 try:
-                    active = read_snapshot(LAST_GOOD)
-                    restarted = launch_forwarder(active_dir.name, active["settings"], journal, listen=endpoint)
+                    forwarder_settings = forwarder.forwarder_settings
+                    restarted = launch_forwarder(active_dir.name, forwarder_settings, journal, listen=endpoint)
                     if restarted is None:
                         raise RuntimeError("Active parallel upstream configuration is missing")
                 except CONFIG_ERRORS as failure:
@@ -681,8 +714,8 @@ def main():
                 else:
                     forwarder = restarted
                     forwarder_error = None
-                    if journal is not None:
-                        journal.set_enabled(bool(active["settings"].get("log_queries")), active["revision"],
+                    if journal is not None and forwarder_settings.get("upstream_mode") == "parallel":
+                        journal.set_enabled(bool(forwarder_settings.get("log_queries")), revision,
                                             forwarder_address=endpoint,
                                             telemetry_token=forwarder.forwarder_telemetry_token)
                     logs.append("Restarted parallel upstream forwarder")
@@ -711,8 +744,16 @@ def main():
                             health_error = None
                         next_status = 0
             if monotonic() >= next_status:
-                runtime_error = "; ".join(message for message in (error, forwarder_error) if message) or None
-                publish(revision, attempted, runtime_error, running, cache_operation)
+                parallel = (active_settings or {}).get("upstream_mode") == "parallel"
+                runtime_error = "; ".join(message for message in (error, forwarder_error if parallel else None) if message) or None
+                upstream_health = []
+                if forwarder is not None and forwarder.poll() is None and active_dir:
+                    try:
+                        rows = json.loads((Path(active_dir.name) / "upstream-health.json").read_bytes())
+                        upstream_health = [row for row in rows if time() - row["checked_at"] <= 65]
+                    except (OSError, ValueError, TypeError, KeyError):
+                        pass
+                publish(revision, attempted, runtime_error, running, cache_operation, upstream_health=upstream_health)
                 publish_queries(journal)
                 publish_analytics(journal)
                 if health:

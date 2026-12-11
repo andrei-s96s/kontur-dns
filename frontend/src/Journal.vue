@@ -32,8 +32,9 @@ const truncated = ref(false)
 const detailDialog = ref<HTMLDialogElement | null>(null)
 const selected = ref<Entry | null>(null)
 const search = ref('')
-const queryType = ref(new URLSearchParams(props.range).get('qtype') ?? '')
-const responseCode = ref(new URLSearchParams(props.range).get('rcode') ?? '')
+type Condition = { id: number; field: string; operator: string; value: string }
+const conditions = ref<Condition[]>([])
+let nextCondition = 0
 const page = ref(1)
 const pageSize = 20
 const formatNumber = new Intl.NumberFormat('ru-RU')
@@ -61,24 +62,52 @@ const historyFilters = computed(() => {
   if (params.get('blocked') === 'true') filters.push('Только блокировки')
   return filters
 })
-function filterOptions(field: 'qtype' | 'rcode', selected: string) {
-  const values = entries.value.map(row => String(row[field] ?? ''))
-  return [...new Set([...values, selected].filter(Boolean))].sort()
-}
-const queryTypes = computed(() => filterOptions('qtype', queryType.value))
-const responseCodes = computed(() => filterOptions('rcode', responseCode.value))
+const filterFields = computed(() => props.kind === 'queries' ? [
+  ['name', 'Домен'], ['client', 'Клиент'], ['qtype', 'Тип запроса'], ['rcode', 'Код ответа'],
+  ['action', 'Действие политики'], ['rule', 'Правило'], ['category', 'Категория'],
+  ['upstream', 'Апстрим'], ['source', 'Источник ответа'], ['transport', 'Транспорт'],
+  ['answer', 'Данные ответа'], ['latency', 'Задержка, мс'],
+] : [['actor', 'Пользователь'], ['action', 'Действие'], ['status', 'Код HTTP'], ['date', 'Дата и время']])
+const activeConditions = computed(() => conditions.value.filter(condition => condition.value.trim()))
 const activeFilterCount = computed(() => historyFilters.value.length
-  + [search.value.trim(), queryType.value, responseCode.value].filter(Boolean).length)
+  + activeConditions.value.length + Number(Boolean(search.value.trim())))
+
+function addCondition() {
+  conditions.value.push({ id: nextCondition++, field: filterFields.value[0][0], operator: 'contains', value: '' })
+}
+
+function matchesCondition(row: Entry, condition: Condition) {
+  const term = condition.value.trim().toLocaleLowerCase('ru-RU')
+  const values: Record<string, unknown> = {
+    name: row.name, client: row.client, qtype: row.qtype, rcode: row.rcode, action: row.action,
+    rule: verdict(row), category: categories(row), upstream: row.upstream_servers,
+    source: responseSource(row), transport: row.transport, answer: row.answers?.map(answer => answer.data),
+    latency: row.latency_ms, actor: row.actor, status: row.status, date: auditTimestamp(row.time),
+  }
+  const raw = values[condition.field]
+  if (condition.operator === 'gt' || condition.operator === 'lt') {
+    const requested = Number(term.replace(',', '.'))
+    return typeof raw === 'number' && Number.isFinite(requested) &&
+      (condition.operator === 'gt' ? raw > requested : raw < requested)
+  }
+  const items = (Array.isArray(raw) ? raw : raw == null ? [] : [raw])
+    .map(value => String(value).toLocaleLowerCase('ru-RU'))
+  if (condition.operator === 'is') return items.includes(term)
+  if (condition.operator === 'is-not') return !items.includes(term)
+  const contains = items.some(value => value.includes(term))
+  return condition.operator === 'not-contains' ? !contains : contains
+}
+
 const lines = computed(() => {
   const term = search.value.trim().toLowerCase()
   return entries.value.filter(row =>
-    (!queryType.value || String(row.qtype) === queryType.value) &&
-    (!responseCode.value || String(row.rcode) === responseCode.value) &&
-    (!term || JSON.stringify(row).toLowerCase().includes(term)),
+    (!term || JSON.stringify(row).toLowerCase().includes(term)) &&
+    activeConditions.value.every(condition => matchesCondition(row, condition)),
   )
 })
 const pages = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)))
 const visible = computed(() => lines.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+watch([search, conditions], () => { page.value = 1 }, { deep: true })
 const categoryPrefix = 'dns-security:category:'
 function verdict(row: Entry) {
   if (row.rule_name) return row.rule_name
@@ -219,21 +248,31 @@ onUnmounted(() => window.clearInterval(timer))
           <details class="journal-filter-menu">
             <summary>Фильтры<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
             <div class="journal-filter-popover">
-              <label>Поиск по журналу<input v-model="search" type="search" @input="page = 1" placeholder="Домен, IP-адрес или правило"></label>
-              <template v-if="kind === 'queries'">
-                <label>Тип запроса
-                  <select v-model="queryType" @change="page = 1">
-                    <option value="">Все типы</option>
-                    <option v-for="type in queryTypes" :key="type">{{ type }}</option>
+              <label>Поиск по журналу<input v-model="search" type="search" placeholder="Любое поле события"></label>
+              <div v-for="(condition, index) in conditions" :key="condition.id" class="journal-condition">
+                <label>Поле
+                  <select v-model="condition.field" @change="condition.operator = 'contains'">
+                    <option v-for="[key, label] in filterFields" :key="key" :value="key">{{ label }}</option>
                   </select>
                 </label>
-                <label>Код ответа
-                  <select v-model="responseCode" @change="page = 1">
-                    <option value="">Все коды</option>
-                    <option v-for="code in responseCodes" :key="code">{{ code }}</option>
+                <label>Условие
+                  <select v-model="condition.operator">
+                    <option value="contains">Содержит</option>
+                    <option value="not-contains">Не содержит</option>
+                    <option value="is">Равно</option>
+                    <option value="is-not">Не равно</option>
+                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="gt">Больше</option>
+                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="lt">Меньше</option>
                   </select>
                 </label>
-              </template>
+                <label>Значение<input v-model="condition.value" type="text" maxlength="253"></label>
+                <button type="button" class="quiet" :aria-label="'Удалить условие ' + (index + 1)" @click="conditions.splice(index, 1)">Удалить</button>
+              </div>
+              <div class="journal-condition-actions">
+                <button type="button" :disabled="conditions.length >= 8" @click="addCondition">Добавить условие</button>
+                <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">Сбросить</button>
+              </div>
+              <p v-if="conditions.length" class="field-hint">Все условия применяются к загруженным событиям.</p>
             </div>
           </details>
           <button v-if="kind === 'queries'" type="button" :disabled="failed || !enabled || !lines.length" @click="exportQueries">Скачать CSV</button>
@@ -355,18 +394,20 @@ onUnmounted(() => window.clearInterval(timer))
 
 <style scoped>
 .journal-scroll { overflow: auto; margin-bottom: 12px; }
-.journal-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.journal-toolbar { position: relative; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .journal-result-count { margin: 0; color: var(--text); font: 500 14px/1.3 var(--mono); }
 .journal-result-count span { color: var(--muted); font: 400 13px/1.3 var(--sans); }
-.journal-filter-menu { position: relative; }
 .journal-filter-menu summary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--text); cursor: pointer; list-style: none; font-size: 13px; }
 .journal-filter-menu summary::-webkit-details-marker { display: none; }
 .journal-filter-menu summary::after { content: '⌄'; color: var(--muted); }
 .journal-filter-menu[open] summary { border-color: var(--accent); }
 .filter-count { display: inline-grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border-radius: 99px; background: var(--accent-wash); color: var(--accent); font: 500 11px/1 var(--mono); }
-.journal-filter-popover { position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; display: grid; gap: 12px; width: min(360px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 16px 42px rgb(0 0 0 / .25); }
+.journal-filter-popover { position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; display: grid; gap: 12px; width: min(480px, 100%); max-height: min(440px, 60dvh); overflow: auto; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 16px 42px rgb(0 0 0 / .25); }
 .journal-filter-popover label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .journal-filter-popover input, .journal-filter-popover select { width: 100%; }
+.journal-condition { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; padding-top: 10px; border-top: 1px solid var(--line); }
+.journal-condition button { justify-self: end; }
+.journal-condition-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .active-filter-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .active-filter-list span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 11px; }
 .journal-table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }

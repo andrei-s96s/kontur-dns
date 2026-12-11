@@ -475,6 +475,13 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .endpoint { grid-template-columns: minmax(0, 1fr) minmax(70px, 95px); margin: 0 0 12px; }
 .endpoint-with-transport .upstream-transport { grid-column: 1 / -1; }
 .upstream-tls-fields { grid-column: 1 / -1; display: grid; gap: 12px; }
+.upstream-priority { grid-column: 1 / -1; }
+.upstream-health { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); }
+.upstream-health dt { font-size: 12px; color: var(--muted); }
+.upstream-health dd { margin: 3px 0 0; font-size: 13px; }
+.upstream-health .healthy { color: var(--ok); }
+.upstream-health .unavailable { color: var(--error); }
+.upstream-health-error { flex-basis: 100%; }
 .endpoint button { grid-column: 1 / -1; justify-self: start; }
 .endpoint.zone { grid-template-columns: minmax(0, 1fr); }
 .forward-rule { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }

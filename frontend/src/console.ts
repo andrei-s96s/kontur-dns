@@ -56,6 +56,18 @@ interface UpstreamServer extends Server {
   transport?: 'auto' | 'udp' | 'tcp' | 'udp_tcp' | 'udp_tcp_parallel' | 'dot' | 'doh' | 'doq'
   tls_name?: string
   doh_path?: string
+  priority?: 'primary' | 'backup'
+}
+interface UpstreamHealth {
+  address: string
+  transport: string
+  tls_name: string
+  doh_path: string
+  state: 'healthy' | 'degraded' | 'unavailable'
+  latency_ms: number | null
+  timeouts: number
+  tls_errors: number
+  error?: string
 }
 type DnsMode = 'recursive' | 'forward'
 type UpstreamMode = 'balanced' | 'parallel'
@@ -131,6 +143,7 @@ interface Runtime {
   attempted_revision: string | null
   error: string | null
   stats: Record<string, number>
+  upstream_health?: UpstreamHealth[]
   logs: string[]
   cache_operation?: { id: string; error: string | null }
 }
@@ -514,6 +527,9 @@ export default defineComponent({
   },
   methods: {
     newServer,
+    newUpstream(): UpstreamServer {
+      return { ...newServer(), transport: 'auto', priority: 'primary' }
+    },
     setUpstreamTransport(server: UpstreamServer, event: Event) {
       const defaults = { dot: 853, doh: 443, doq: 853 }
       const portFor = (mode: UpstreamServer['transport']) =>
@@ -522,6 +538,24 @@ export default defineComponent({
       if (server.port === portFor(server.transport)) server.port = portFor(next)
       server.transport = next
       if (next === 'doh' && !server.doh_path) server.doh_path = '/dns-query'
+    },
+    upstreamHealth(server: UpstreamServer) {
+      if (!this.runtime || this.runtime.revision !== this.setupRevision || this.runtime.state !== 'running') return undefined
+      const address = server.address.includes(':') ? `[${server.address}]:${server.port}` : `${server.address}:${server.port}`
+      return this.runtime.upstream_health?.find(row => row.address === address &&
+        row.transport === (server.transport ?? 'auto') && row.tls_name === (server.tls_name ?? '') &&
+        row.doh_path === (server.doh_path ?? '/dns-query'))
+    },
+    upstreamHealthLabel(health: UpstreamHealth | undefined) {
+      if (!health) return 'Нет данных'
+      if (health.state === 'healthy') return 'Доступен'
+      return health.state === 'degraded' ? 'Частично доступен' : 'Недоступен'
+    },
+    upstreamHealthError(error: string | undefined) {
+      const labels: Record<string, string> = {
+        timeout: 'Таймаут', tls: 'Ошибка TLS', dns_response: 'Непригодный ответ DNS', transport: 'Ошибка соединения',
+      }
+      return labels[error ?? ''] ?? ''
     },
     sectionPath,
     canViewSection(id: string): boolean {
@@ -1173,6 +1207,10 @@ export default defineComponent({
         return
       }
       const upstreams = this.dnsMode === 'forward' ? this.settings.upstreams : []
+      if (upstreams.length && upstreams.every(server => server.priority === 'backup')) {
+        this.dnsError = 'Укажите хотя бы один основной апстрим.'
+        return
+      }
       if (this.dnsMode === 'forward' && (!upstreams.length || upstreams.some(server => !server.address.trim()))) {
         this.dnsError = 'В разделе «Режим DNS» укажите IP-адрес каждого апстрима для пересылки.'
         return

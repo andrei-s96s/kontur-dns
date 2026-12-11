@@ -197,11 +197,12 @@ try:
     settings['upstreams'] = original_upstreams
     settings['upstream_mode'] = 'balanced'
     directory, args, process, helper = runner.activate({'revision':'isolated-balanced', 'settings':settings}, journal=runner_journal)
-    assert helper is None
+    assert helper is not None
     generated = json.loads((Path(directory.name) / 'recursor.yml').read_text())
     assert generated['recursor']['forward_zones_recurse'][-1]['forwarders'] == [f'127.0.0.2:{error[0].server_address[1]}', f'127.0.0.3:{good[0].server_address[1]}']
     print('PASS balanced mode uses native configured forwarders', flush=True)
     runner.terminate(process); process = None
+    runner.terminate(helper); helper = None
     directory.cleanup(); directory = None
     settings['upstreams'] = []
     settings['upstream_mode'] = 'parallel'

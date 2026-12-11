@@ -29,6 +29,7 @@ type upstreamEndpoint struct {
 	Transport string `json:"transport"`
 	TLSName   string `json:"tls_name"`
 	DoHPath   string `json:"doh_path"`
+	Priority  string `json:"priority"`
 
 	tlsConfig *tls.Config
 	http      *http.Client
@@ -79,6 +80,15 @@ func (e *upstreamEndpoint) configureTLS(host string, roots *x509.CertPool) error
 func (e upstreamEndpoint) queryEncrypted(ctx context.Context, query *dns.Msg) result {
 	started := time.Now()
 	request := query.Copy()
+	response, err := e.exchangeEncrypted(ctx, request)
+	if err != nil || !usableResponse(response) {
+		return result{}
+	}
+	response.Id = query.Id
+	return result{message: response, address: e.Address, latency: time.Since(started)}
+}
+
+func (e upstreamEndpoint) exchangeEncrypted(ctx context.Context, request *dns.Msg) (*dns.Msg, error) {
 	var response *dns.Msg
 	var err error
 	if e.Transport == "dot" {
@@ -88,12 +98,10 @@ func (e upstreamEndpoint) queryEncrypted(ctx context.Context, query *dns.Msg) re
 		request.Id = 0
 		response, err = e.exchangeWire(ctx, request)
 	}
-	if err != nil || !validResponse(request, response) || response.Truncated ||
-		(response.Rcode != dns.RcodeSuccess && response.Rcode != dns.RcodeNameError) {
-		return result{}
+	if err == nil && !validResponse(request, response) {
+		return nil, errors.New("upstream response does not match the question")
 	}
-	response.Id = query.Id
-	return result{message: response, address: e.Address, latency: time.Since(started)}
+	return response, err
 }
 
 func (e upstreamEndpoint) exchangeWire(ctx context.Context, query *dns.Msg) (*dns.Msg, error) {
