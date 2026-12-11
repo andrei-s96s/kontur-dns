@@ -53,6 +53,7 @@ PoC не запускается автоматически. Инструкции
 - [План PoC](docs/POC.md)
 - [Статус реализации](docs/STATUS.md)
 - [Режимы upstream и их проверка](docs/UPSTREAM_MODES.md)
+- [Транспорты DNS](docs/DNS_TRANSPORTS.md)
 - [Копии и восстановление DNS](docs/DNS_BACKUPS.md)
 - [Полная зашифрованная копия](docs/FULL_BACKUP.md)
 - [Вход, 2FA и сессии](docs/ACCOUNT_SECURITY.md)

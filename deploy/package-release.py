@@ -40,7 +40,7 @@ def package(version, images, output):
         (bundle / "docs").mkdir()
         for filename in DEPLOY:
             shutil.copyfile(ROOT / "deploy" / filename, bundle / "deploy" / filename)
-        for filename in ("INSTALL_UBUNTU_DEBIAN.txt", "RELEASE.md", "INTEGRATIONS.md"):
+        for filename in ("INSTALL_UBUNTU_DEBIAN.txt", "RELEASE.md", "INTEGRATIONS.md", "DNS_TRANSPORTS.md"):
             shutil.copyfile(ROOT / "docs" / filename, bundle / "docs" / filename)
         shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
         (bundle / "deploy/compose.yml").write_text(yaml.safe_dump(compose, sort_keys=False))

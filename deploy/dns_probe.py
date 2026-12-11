@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import secrets
+import http.client
 import socket
+import ssl
 import struct
 from time import monotonic
 
@@ -93,9 +95,50 @@ def parse(packet, ident, name, kind):
             "answers": answers}
 
 
+def query_message(name, kind, recursive, ident):
+    return struct.pack("!6H", ident, 0x100 if recursive else 0, 1, 0, 0, 0) + name_wire(name) + struct.pack("!HH", kind, 1)
+
+
+def stream_exchange(connection, payload):
+    connection.sendall(len(payload).to_bytes(2, "big") + payload)
+    size = int.from_bytes(receive_exact(connection, 2), "big")
+    return receive_exact(connection, size)
+
+
+def encrypted_query(host, port, name, *, transport, kind=1, ca_file=None, timeout=3):
+    """Probe DoT or DoH without retrying over unencrypted DNS."""
+    if transport not in {"dot", "doh"}:
+        raise ValueError("unsupported encrypted DNS transport")
+    context = ssl.create_default_context(cafile=ca_file)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    ident = 0 if transport == "doh" else secrets.randbits(16)
+    payload = query_message(name, kind, True, ident)
+    started = monotonic()
+    if transport == "dot":
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            with context.wrap_socket(raw, server_hostname=host) as connection:
+                response = stream_exchange(connection, payload)
+    else:
+        connection = http.client.HTTPSConnection(host, port, timeout=timeout, context=context)
+        try:
+            media = "application/dns-message"
+            connection.request("POST", "/dns-query", payload, {"Content-Type": media, "Accept": media})
+            reply = connection.getresponse()
+            if reply.status != 200 or reply.headers.get_content_type() != media:
+                raise ValueError(f"unexpected DoH response: HTTP {reply.status}")
+            response = reply.read(65536)
+            if len(response) > 65535:
+                raise ValueError("oversized DoH response")
+        finally:
+            connection.close()
+    result = parse(response, ident, name, kind)
+    result["latency_ms"] = round((monotonic() - started) * 1000, 3)
+    return result
+
+
 def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3):
     ident = secrets.randbits(16)
-    payload = struct.pack("!6H", ident, 0x100 if recursive else 0, 1, 0, 0, 0) + name_wire(name) + struct.pack("!HH", kind, 1)
+    payload = query_message(name, kind, recursive, ident)
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
     started = monotonic()
     connection = socket.socket(family, socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM)
@@ -105,9 +148,7 @@ def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3):
         connection.connect((host, port))
         exchange_started = monotonic()
         if tcp:
-            connection.sendall(len(payload).to_bytes(2, "big") + payload)
-            size = int.from_bytes(receive_exact(connection, 2), "big")
-            response = receive_exact(connection, size)
+            response = stream_exchange(connection, payload)
         else:
             connection.send(payload)
             response = connection.recv(65535)
@@ -121,3 +162,29 @@ def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3):
     result["dns_exchange_ms"] = round(dns_exchange_ms, 3)
     result["latency_ms"] = round((monotonic() - started) * 1000, 3)
     return result
+
+
+def main():
+    import argparse
+    import json
+
+    parser = argparse.ArgumentParser(description="Validate a DNS-over-TLS or DNS-over-HTTPS endpoint.")
+    parser.add_argument("transport", choices=("dot", "doh"))
+    parser.add_argument("host", help="DNS name or IP present in the server certificate")
+    parser.add_argument("--port", type=int)
+    parser.add_argument("--query", default="example.org")
+    parser.add_argument("--ca-file", help="PEM file for an internal CA")
+    args = parser.parse_args()
+    port = args.port if args.port is not None else (853 if args.transport == "dot" else 443)
+    if not 1 <= port <= 65535:
+        parser.error("port must be between 1 and 65535")
+    try:
+        result = encrypted_query(args.host, port, args.query, transport=args.transport, ca_file=args.ca_file)
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        parser.exit(1, f"{args.transport}: {error}\n")
+    print(json.dumps(result, indent=2))
+    return int(result["rcode"] != 0 or result["truncated"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
