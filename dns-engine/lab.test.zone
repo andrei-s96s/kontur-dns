@@ -1,0 +1,7 @@
+$ORIGIN lab.test.
+$TTL 60
+@ IN SOA ns.lab.test. hostmaster.lab.test. (1 3600 600 86400 60)
+@ IN NS ns.lab.test.
+ns IN A 127.0.0.1
+service IN A 192.0.2.10
+service IN A 192.0.2.11

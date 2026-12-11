@@ -1,0 +1,218 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
+
+defineProps<{ canWrite: boolean }>()
+interface Group { group_dn: string; role: string }
+interface Ldap {
+  enabled: boolean; host: string; port: number; tls: 'ldaps' | 'starttls'; directory_type: 'active_directory' | 'ldap';
+  base_dn: string; bind_dn: string; password_set: boolean; search_filter: string; username_attribute: string;
+  ca_pem: string; nested_groups: boolean; groups: Group[];
+}
+interface Siem { enabled: boolean; host: string; port: number; transport: 'tls' | 'tcp' | 'udp'; ca_pem: string; dns_events: boolean; audit_events: boolean; alert_events: boolean }
+interface Config { revision: string; ldap: Ldap; siem: Siem; roles?: Array<{ id: string; name: string }> }
+interface Status { queue_batches: number; queue_bytes: number; sent: number; dropped: number; last_drop_reason?: string; siem?: { error?: string; last_sent_at?: string }; capture?: { capture_failures?: number; capture_failed_events?: number; capture_error?: string } }
+const api = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/integrations'
+const config = ref<Config | null>(null)
+const roles = ref<Array<{ id: string; name: string }>>([])
+const status = ref<Status | null>(null)
+const secret = ref('')
+const clearSecret = ref(false)
+const busy = ref(false)
+const loading = ref(true)
+const error = ref('')
+const message = ref('')
+const errors: Record<string, string> = {
+  integration_revision_changed: 'Настройки уже изменились. Загрузите сохранённую версию и повторите изменение.',
+  ldap_unknown_role: 'Одна из выбранных ролей больше не существует. Загрузите настройки и выберите роль снова.',
+  ldap_password_required: 'Для включения каталога укажите пароль сервисной учётной записи.',
+  ldap_configuration_incomplete: 'Для проверки укажите сервер, базовый DN, DN и пароль сервисной учётной записи.',
+  ldap_connection_failed: 'Не удалось подключиться к каталогу. Проверьте имя сервера, порт и доступность с сервера «Контур DNS».',
+  ldap_certificate_expired: 'Срок действия сертификата в цепочке LDAP истёк. Обновите просроченный сертификат на сервере каталога или в доверенной цепочке CA.',
+  ldap_certificate_failed: 'Сертификат каталога не прошёл проверку. Проверьте имя сервера, срок действия сертификата и доверенный CA.',
+  ldap_tls_failed: 'Не удалось установить TLS-соединение. Проверьте соответствие порта и режима LDAPS или StartTLS.',
+  ldap_starttls_failed: 'Каталог не согласовал StartTLS. Проверьте, включён ли StartTLS на указанном порту.',
+  ldap_service_bind_failed: 'Каталог отклонил вход сервисной учётной записи. Проверьте её DN, пароль и состояние учётной записи.',
+  ldap_base_unavailable: 'Сервисная учётная запись вошла, но базовый DN недоступен. Проверьте DN и права чтения.',
+  siem_connection_failed: 'Не удалось отправить тест. Проверьте адрес получателя, транспорт и сертификат.',
+  roles_manage_required_for_privileged_ldap: 'Чтобы изменить каталог с группами расширенного доступа, нужно право управления ролями. Настройки SIEM можно сохранить отдельно, оставив каталог без изменений.',
+  roles_manage_required_for_ldap_secret_reuse: 'Для отправки сохранённого пароля на другой сервер или с другими параметрами TLS нужно право управления ролями. Укажите новый пароль сервисной учётной записи или верните прежнее соединение.',
+}
+async function request(path = '', options?: RequestInit) {
+  const response = await fetch(api + path, { cache: 'no-store', ...options })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(errors[result.detail] ?? (response.status === 401 ? 'Войдите в панель повторно.'
+    : response.status === 403 ? 'У вашей роли нет доступа к настройке интеграций.'
+    : response.status === 422 ? errors[result.detail] ?? 'Проверьте обязательные поля, адреса, сертификат и диапазоны чисел.'
+    : 'Не удалось выполнить действие. Повторите попытку.'))
+  return result
+}
+const post = (body: unknown, method = 'POST') => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+function ldapInput() {
+  if (!config.value) return null
+  const { password_set, ...settings } = config.value.ldap
+  return { ...settings, bind_password: secret.value || null, clear_bind_password: clearSecret.value }
+}
+async function load() {
+  loading.value = true
+  error.value = ''
+  try {
+    const data: Config = await request()
+    roles.value = data.roles ?? roles.value
+    config.value = data
+    secret.value = ''
+    clearSecret.value = false
+    await loadStatus()
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось загрузить настройки.' }
+  finally { loading.value = false }
+}
+async function loadStatus() {
+  try { status.value = await request('/status') }
+  catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось загрузить состояние.' }
+}
+async function save() {
+  if (!config.value || busy.value) return
+  busy.value = true
+  error.value = message.value = ''
+  try {
+    const data: Config = await request('', post({ expected_revision: config.value.revision, ldap: ldapInput(), siem: config.value.siem }, 'PUT'))
+    config.value = data
+    secret.value = ''
+    clearSecret.value = false
+    message.value = 'Настройки интеграций сохранены.'
+    await loadStatus()
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось сохранить настройки.' }
+  finally { busy.value = false }
+}
+async function test(kind: 'ldap' | 'siem') {
+  if (!config.value || busy.value) return
+  busy.value = true
+  error.value = message.value = ''
+  try {
+    const result = await request('/' + kind + '/test', post(kind === 'ldap' ? ldapInput() : config.value.siem))
+    message.value = kind === 'ldap' ? 'TLS-соединение, вход сервисной учётной записи и базовый DN проверены.'
+      : result.transport === 'udp' ? 'Тестовая датаграмма отправлена. Проверьте её получение в SIEM.'
+      : 'Тест передан в соединение. Проверьте получение события в SIEM.'
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Проверка не выполнена.' }
+  finally { busy.value = false }
+}
+function directoryType() {
+  if (!config.value) return
+  const ldap = config.value.ldap
+  ldap.nested_groups = false
+  ldap.username_attribute = ldap.directory_type === 'active_directory' ? 'sAMAccountName' : 'uid'
+  ldap.search_filter = '(' + ldap.username_attribute + '={username})'
+}
+function changeTls() {
+  if (!config.value) return
+  if ([389, 636].includes(config.value.ldap.port)) config.value.ldap.port = config.value.ldap.tls === 'ldaps' ? 636 : 389
+}
+function changeTransport() {
+  if (!config.value) return
+  if ([514, 6514].includes(config.value.siem.port)) config.value.siem.port = config.value.siem.transport === 'tls' ? 6514 : 514
+}
+function formattedDate(value?: string) { return value ? new Date(value).toLocaleString('ru-RU') : 'Ещё не было' }
+let timer: ReturnType<typeof setInterval> | undefined
+let active = true
+onMounted(async () => { await load(); if (active) timer = setInterval(loadStatus, 10000) })
+onUnmounted(() => { active = false; clearInterval(timer); secret.value = '' })
+</script>
+
+<template>
+  <div class="integrations">
+    <p v-if="error" class="panel notice error" role="alert">{{ error }}</p>
+    <p v-if="message" class="panel notice success" role="status">{{ message }}</p>
+    <p v-if="loading" class="panel" role="status">Загружаем интеграции…</p>
+    <form v-if="config" @submit.prevent="save">
+      <section class="panel integration-section" aria-labelledby="directory-title">
+        <div class="panel-heading"><div><h2 id="directory-title">Active Directory / LDAP</h2><p>Вход с учётной записью каталога. Доступ определяется первой подходящей группой в таблице.</p></div><span class="integration-state" :class="{ enabled: config.ldap.enabled }">{{ config.ldap.enabled ? 'Включён' : 'Отключён' }}</span></div>
+        <fieldset :disabled="busy || !canWrite">
+          <label class="check"><input v-model="config.ldap.enabled" type="checkbox">Разрешить вход через каталог</label>
+          <div class="integration-grid">
+            <label>Тип каталога<select v-model="config.ldap.directory_type" @change="directoryType"><option value="active_directory">Active Directory</option><option value="ldap">LDAP</option></select></label>
+            <label>Сервер каталога<input v-model.trim="config.ldap.host" autocomplete="off" maxlength="253" placeholder="dc.corp.example" :required="config.ldap.enabled"></label>
+            <label>Защита соединения<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option></select></label>
+            <label>Порт<input v-model.number="config.ldap.port" type="number" min="1" max="65535" required></label>
+            <label>Базовый DN<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
+            <label>DN сервисной учётной записи<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
+            <div class="secret-field"><label>Пароль сервисной учётной записи<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">Удалить сохранённый пароль</label><small v-if="config.ldap.password_set">Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.</small></div>
+            <div class="secret-field"><label>Атрибут имени пользователя<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9-]{0,63}" required></label><small>Например, sAMAccountName для AD или uid для LDAP.</small></div>
+            <label class="wide">Фильтр поиска пользователя<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.</small></label>
+          </div>
+          <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">Учитывать вложенные группы Active Directory</label>
+          <details class="certificate"><summary>Сертификат центра сертификации LDAP</summary><label>CA в формате PEM<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.</p></details>
+          <div class="mapping-heading"><h3>Группы и роли</h3><button v-if="canWrite" type="button" :disabled="config.ldap.groups.length >= 64" @click="config.ldap.groups.push({ group_dn: '', role: roles[roles.length - 1]?.id ?? 'read-only' })">Добавить группу</button></div>
+          <div v-if="config.ldap.groups.length" class="integration-table-wrap"><table class="integration-table mapping-table"><thead><tr><th>DN группы · сверху вниз</th><th>Роль в панели</th><th aria-label="Действие"></th></tr></thead><tbody><tr v-for="(group, index) in config.ldap.groups" :key="index"><td><input v-model.trim="group.group_dn" :aria-label="'DN группы ' + (index + 1)" maxlength="1024" required></td><td><select v-model="group.role" :aria-label="'Роль группы ' + (index + 1)"><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></select></td><td><div class="row-actions"><button v-if="canWrite" type="button" :disabled="index === 0" :aria-label="'Поднять группу ' + (index + 1)" @click="config.ldap.groups.splice(index - 1, 0, config.ldap.groups.splice(index, 1)[0]!)">Выше</button><button v-if="canWrite" type="button" class="quiet" :aria-label="'Удалить группу ' + (index + 1)" @click="config.ldap.groups.splice(index, 1)">Удалить</button></div></td></tr></tbody></table></div>
+          <p v-else class="empty-state">Группы не добавлены. Для входа через каталог нужна хотя бы одна группа с ролью.</p>
+          <p>Пользователь без подходящей группы не получает доступ. Локальные учётные записи и резервный администратор проверяются отдельно.</p>
+          <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">Проверить подключение к каталогу</button><small>Проверка использует введённые параметры без сохранения.</small></div>
+        </fieldset>
+      </section>
+
+      <section class="panel integration-section" aria-labelledby="siem-title">
+        <div class="panel-heading"><div><h2 id="siem-title">SIEM / Syslog</h2><p>События DNS, журнал действий и переходы состояния оповещений в RFC 5424 с JSON-содержимым.</p></div><span class="integration-state" :class="{ enabled: config.siem.enabled }">{{ config.siem.enabled ? 'Включён' : 'Отключён' }}</span></div>
+        <fieldset :disabled="busy || !canWrite">
+          <label class="check"><input v-model="config.siem.enabled" type="checkbox">Отправлять события во внешнюю систему</label>
+          <div class="integration-grid siem-grid"><label>Получатель<input v-model.trim="config.siem.host" maxlength="253" autocomplete="off" placeholder="siem.corp.example" :required="config.siem.enabled"></label><label>Транспорт<select v-model="config.siem.transport" @change="changeTransport"><option value="tls">TLS</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label><label>Порт<input v-model.number="config.siem.port" type="number" min="1" max="65535" required></label></div>
+          <div class="event-options"><label class="check"><input v-model="config.siem.dns_events" type="checkbox">DNS-запросы</label><label class="check"><input v-model="config.siem.audit_events" type="checkbox">Действия пользователей</label><label class="check"><input v-model="config.siem.alert_events" type="checkbox">Оповещения</label></div>
+          <details v-if="config.siem.transport === 'tls'" class="certificate"><summary>Сертификат центра сертификации SIEM</summary><label>CA в формате PEM<textarea v-model.trim="config.siem.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>При пустом поле используются системные доверенные CA. Имя получателя и сертификат проверяются всегда.</p></details>
+          <p v-if="config.siem.transport !== 'tls'" class="transport-note">{{ config.siem.transport === 'udp' ? 'UDP не шифрует события и не подтверждает доставку.' : 'TCP передаёт события без шифрования.' }} Для защищённой передачи выберите TLS.</p>
+          <p>TCP и TLS используют framing по длине сообщения. При сетевой ошибке очередь повторяет отправку; получатель может увидеть повтор с тем же event_id.</p>
+          <div class="section-actions"><button v-if="canWrite" type="button" :disabled="!config.siem.host" @click="test('siem')">Отправить тестовое событие</button><small>Только тест отправляется сразу, даже если экспорт ещё отключён.</small></div>
+        </fieldset>
+      </section>
+      <div v-if="canWrite" class="save-actions"><button type="button" :disabled="busy || loading" @click="load">Загрузить сохранённые</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? 'Выполняем…' : 'Сохранить интеграции' }}</button></div>
+    </form>
+
+    <section v-if="status" class="panel integration-section" aria-labelledby="delivery-title"><div class="panel-heading"><div><h2 id="delivery-title">Доставка событий</h2><p>Очередь ограничена 128 пакетами и 20 МБ. При переполнении новые события учитываются как пропущенные.</p></div><button type="button" :disabled="busy" @click="loadStatus">Обновить состояние</button></div><dl class="delivery-status"><div><dt>В очереди</dt><dd>{{ status.queue_batches }} пакетов · {{ (status.queue_bytes / 1024).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) }} КБ</dd></div><div><dt>Передано в транспорт</dt><dd>{{ status.sent.toLocaleString('ru-RU') }}</dd></div><div><dt>Пропущено</dt><dd :class="{ error: status.dropped > 0 }">{{ status.dropped.toLocaleString('ru-RU') }}</dd></div><div><dt>Последняя отправка</dt><dd>{{ formattedDate(status.siem?.last_sent_at) }}</dd></div></dl><p v-if="status.siem?.error" class="error" role="status">Получатель недоступен или отклонил соединение. Пакеты остаются в очереди до следующей попытки.</p><p v-if="status.last_drop_reason">Последний пропуск: {{ status.last_drop_reason === 'destination_changed' ? 'изменился получатель; старые пакеты не направляются на новый адрес' : 'очередь заполнена' }}.</p><p v-if="status.capture?.capture_failures" class="error" role="status">Сбоев записи очереди: {{ status.capture.capture_failures }}; событий в затронутых пакетах: {{ status.capture.capture_failed_events }}. Передача в ClickHouse продолжалась. Автоматическая доставка этих событий в SIEM не гарантируется.</p></section>
+  </div>
+</template>
+
+<style scoped>
+.integrations, .integrations form { display: grid; gap: 18px; min-width: 0; }
+.integration-section { padding: clamp(18px, 3vw, 28px); }
+.panel-heading { align-items: flex-start; }
+.panel-heading > div { flex: 1 1 360px; min-width: 0; }
+h2 { font-size: 17px; }
+h3 { margin: 0; font-size: 14px; }
+p, small { color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+p { margin: 8px 0 0; }
+.notice { margin: 0; }
+.error { color: var(--error); }
+.success { color: var(--ok); }
+.integration-state { padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--muted); font-size: 12px; white-space: nowrap; }
+.integration-state.enabled { color: var(--ok); }
+fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.integration-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; margin: 20px 0; }
+.siem-grid { grid-template-columns: minmax(0, 2fr) minmax(120px, 1fr) minmax(90px, .6fr); }
+label { display: grid; gap: 6px; min-width: 0; font-size: 13px; }
+input, select, textarea { width: 100%; min-width: 0; color: var(--text); }
+button, input:not([type='checkbox']), select { min-height: 38px; }
+input:not([type='checkbox']), textarea { font-family: var(--mono); font-size: 12px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+.wide { grid-column: 1 / -1; }
+.check { display: flex; align-items: center; gap: 10px; min-height: 38px; color: var(--text); }
+.check input { flex: 0 0 17px; width: 17px; height: 17px; min-height: 17px; margin: 0; padding: 0; accent-color: var(--accent); }
+.secret-field { display: grid; align-content: start; gap: 7px; }
+.secret-field small, label small { font-size: 12px; }
+.certificate { margin: 16px 0 20px; padding-block: 12px; border-block: 1px solid var(--line); }
+.certificate summary { display: list-item; min-height: 38px; padding: 8px 0; color: var(--text); cursor: pointer; font-size: 13px; }
+.certificate label { margin-top: 8px; }
+.mapping-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
+.integration-table-wrap { overflow-x: auto; max-width: 100%; }
+.integration-table { width: 100%; text-align: left; border-collapse: collapse; font-size: 13px; }
+.integration-table :is(th, td) { border-bottom: 1px solid var(--line); padding: 12px 12px 12px 0; font-weight: 400; }
+.integration-table th { color: var(--muted); font-size: 12px; }
+.integration-table :is(th,td):last-child { padding-right: 0; }
+.mapping-table { min-width: 610px; }
+.mapping-table td:first-child { width: 50%; }
+.row-actions, .event-options, .section-actions, .save-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.row-actions { flex-wrap: nowrap; justify-content: flex-end; }
+.section-actions { margin-top: 20px; }
+.event-options { gap: 12px 28px; margin-bottom: 12px; }
+.save-actions { justify-content: flex-end; }
+.delivery-status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 22px 0 0; font-size: 13px; }
+.delivery-status dt { color: var(--muted); font-size: 12px; }
+.delivery-status dd { margin: 5px 0 0; overflow-wrap: anywhere; font: 14px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
+@media (max-width: 700px) { .integration-grid, .siem-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; } .delivery-status { grid-template-columns: repeat(2, minmax(0, 1fr)); } .save-actions button { flex: 1 1 200px; } }
+@media (max-width: 390px) { .delivery-status { grid-template-columns: minmax(0, 1fr); } .section-actions button { width: 100%; } }
+</style>

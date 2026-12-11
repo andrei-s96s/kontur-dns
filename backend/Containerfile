@@ -1,0 +1,15 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY pyproject.toml ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > /tmp/dns-security-deps \
+    && pip install -r /tmp/dns-security-deps
+COPY README.md ./
+COPY policy-engine ./policy-engine
+COPY backend ./backend
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-deps . && mkdir -m 700 /var/lib/dns-security
+COPY migrations/clickhouse/0001_initial.sql /app/0001_initial.sql
+ENV DNS_SECURITY_MIGRATION=/app/0001_initial.sql
+EXPOSE 8080
+CMD ["uvicorn", "dns_security_api.main:app", "--host", "0.0.0.0", "--port", "8080"]

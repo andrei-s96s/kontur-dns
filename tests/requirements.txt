@@ -1,0 +1,2 @@
+# Additional client for the isolated ASGI integration checks.
+httpx>=0.28,<1

@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Assemble the installer archive from the exact image digests published by CI."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import tarfile
+from tempfile import TemporaryDirectory
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGES = ("api", "web", "dns-recursor", "clickhouse")
+IMAGE = r"[a-z0-9][a-z0-9./_:-]*@sha256:[a-f0-9]{64}"
+RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?"
+DEPLOY = ("install.py", "prepare-host.py", "preflight.py", "dns_probe.py",
+          "compose.lan.yml", "nginx-lan.conf", "node-sync.py")
+
+
+def package(version, images, output):
+    if not re.fullmatch(RELEASE, version):
+        raise ValueError("invalid release tag")
+    if not isinstance(images, dict) or images.keys() != set(IMAGES) or any(
+        not isinstance(image, str) or not re.fullmatch(IMAGE, image) for image in images.values()
+    ):
+        raise ValueError("every release image must be pinned by SHA-256 digest")
+    compose = yaml.safe_load((ROOT / "deploy/compose.yml").read_text())
+    for service, image in images.items():
+        compose["services"][service].pop("build", None)
+        compose["services"][service]["image"] = image
+
+    output.mkdir(parents=True, exist_ok=True)
+    name = f"kontur-dns-{version}-linux-amd64"
+    archive = output / f"{name}.tar.gz"
+    with TemporaryDirectory() as temporary:
+        bundle = Path(temporary) / name
+        (bundle / "deploy").mkdir(parents=True)
+        (bundle / "docs").mkdir()
+        for filename in DEPLOY:
+            shutil.copyfile(ROOT / "deploy" / filename, bundle / "deploy" / filename)
+        for filename in ("INSTALL_UBUNTU_DEBIAN.txt", "RELEASE.md", "INTEGRATIONS.md"):
+            shutil.copyfile(ROOT / "docs" / filename, bundle / "docs" / filename)
+        shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
+        (bundle / "deploy/compose.yml").write_text(yaml.safe_dump(compose, sort_keys=False))
+        manifest = {"version": version, "platform": "linux/amd64", "images": images}
+        (bundle / "release-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        with tarfile.open(archive, "w:gz") as release:
+            release.add(bundle, arcname=name)
+    with archive.open("rb") as stream:
+        checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+    (output / "SHA256SUMS").write_text(f"{checksum}  {archive.name}\n")
+    return archive
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--images", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    print(package(args.version, json.loads(args.images.read_text()), args.output))

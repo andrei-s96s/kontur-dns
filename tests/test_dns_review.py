@@ -1,0 +1,72 @@
+"""Settings validation and worker restore safety, without live DNS state."""
+import asyncio
+from contextlib import nullcontext
+import unittest
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from dns_security_api import dns_settings, feeds, full_backup, storage, users
+
+
+class DnsReviewTests(unittest.TestCase):
+    def test_feed_names_cannot_break_lua_or_overflow_policy_tags(self):
+        for name in ("  ", "source\x00name", "source\nname", "я" * 64):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                dns_settings.BlocklistFeed(name=name, url="https://feed.example/list")
+        self.assertEqual(dns_settings.BlocklistFeed(name="  Корпоративный список  ", url="https://feed.example/list").name, "Корпоративный список")
+
+    def test_relative_record_owner_keeps_ascii_validation_after_lowercasing(self):
+        with self.assertRaises(ValueError):
+            dns_settings.ZoneRecord(owner="İ", kind="A", content="192.0.2.1")
+        self.assertEqual(dns_settings.ZoneRecord(owner="_SIP._TCP", kind="SRV", content="0 1 5060 sip.example").owner, "_sip._tcp")
+
+    def test_invalid_cname_zones_rejected_before_staging(self):
+        records = [
+            [{"owner": "@", "kind": "CNAME", "content": "elsewhere.example"}],
+            [{"owner": "www", "kind": "CNAME", "content": "one.example"}, {"owner": "www", "kind": "CNAME", "content": "two.example"}],
+            [{"owner": "ns1", "kind": "CNAME", "content": "elsewhere.example"}],
+            [{"owner": ".".join(["a" * 63] * 3), "kind": "A", "content": "192.0.2.1"}],
+        ]
+        for rows in records:
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                dns_settings.Settings(authoritative_zones=[{"name": "b" * 63 + ".example", "records": rows}])
+        valid = dns_settings.Settings(authoritative_zones=[{"name": "corp.example", "records": [
+            {"owner": "www", "kind": "CNAME", "content": "one.example"}]}])
+        self.assertEqual(valid.authoritative_zones[0].records[0].owner, "www")
+
+    def test_feed_worker_skips_restore_and_balances_registration(self):
+        with patch.object(full_backup, "begin_mutation", return_value=False), patch.object(full_backup, "end_mutation") as end, patch.object(feeds, "refresh") as refresh:
+            self.assertFalse(feeds.refresh_registered())
+            refresh.assert_not_called()
+            end.assert_not_called()
+        with patch.object(full_backup, "begin_mutation", return_value=True), patch.object(full_backup, "end_mutation") as end, patch.object(feeds, "refresh", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                feeds.refresh_registered()
+            end.assert_called_once()
+
+    def test_feed_refresh_rechecks_revoked_session_before_publishing(self):
+        settings = dns_settings.Snapshot(revision="test", settings=dns_settings.Settings(feeds=[
+            {"name": "Fixture", "url": "https://feed.example/list"}]))
+        authorized = [True]
+        def current_session(cookie):
+            if not authorized[0]:
+                raise HTTPException(401, "login_required")
+            return {"id": "operator", "role": "operator", "username": "operator"}
+        def download(url):
+            authorized[0] = False  # Revocation while the external download runs.
+            return b"blocked.example\n"
+        with patch.object(dns_settings, "require_setup_token"), patch.object(dns_settings, "settings", return_value=settings), \
+                patch.object(feeds, "read_json", return_value={}), patch.object(feeds, "download", side_effect=download), \
+                patch.object(users, "security_transaction", side_effect=nullcontext), \
+                patch.object(users, "require_current_session", side_effect=current_session) as recheck, \
+                patch.object(dns_settings, "publish") as publish, patch.object(storage, "write_private") as write:
+            with self.assertRaises(HTTPException) as failure:
+                asyncio.run(feeds.refresh_feed(feeds.RefreshRequest(url="https://feed.example/list"), "setup", "cookie"))
+            self.assertEqual(failure.exception.status_code, 401)
+            self.assertEqual(recheck.call_count, 2)
+            publish.assert_not_called()
+            write.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

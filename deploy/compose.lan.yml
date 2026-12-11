@@ -1,0 +1,37 @@
+services:
+  dns-recursor:
+    user: "0:0"
+    cap_add:
+      - NET_BIND_SERVICE
+      - SETUID
+      - SETGID
+    entrypoint:
+      - setpriv
+      - --reuid=pdns
+      - --regid=pdns
+      - --clear-groups
+      - --inh-caps=+net_bind_service
+      - --ambient-caps=+net_bind_service
+      - python3
+      - /etc/dns-security/run-recursor.py
+    environment:
+      DNS_SECURITY_DNS_LAN_IP: ${DNS_SECURITY_LAN_IP:-192.168.50.10}
+      DNS_SECURITY_DNS_LAN_NETWORK: ${DNS_SECURITY_DNS_LAN_NETWORK:-192.168.50.0/24}
+    healthcheck:
+      test: ["CMD", "setpriv", "--reuid=pdns", "--regid=pdns", "--clear-groups", "rec_control", "--socket-dir=/tmp", "ping"]
+  web:
+    environment:
+      DNS_SECURITY_TLS_ENABLED: "1"
+    ports:
+      - "${DNS_SECURITY_LAN_IP:-192.168.50.10}:${DNS_SECURITY_WEB_PORT:-18741}:443"
+    volumes:
+      - ./nginx-lan.conf:/etc/nginx/conf.d/lan.conf:ro
+      - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/panel.crt:/etc/nginx/lan.crt:ro
+      - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/panel.key:/etc/nginx/lan.key:ro
+      - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/operator.conf:/etc/nginx/lan-operator.conf:ro
+  api:
+    environment:
+      DNS_SECURITY_DNS_LAN_IP: ${DNS_SECURITY_LAN_IP:-192.168.50.10}
+      DNS_SECURITY_TLS_ENABLED: "1"
+    volumes:
+      - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/password:/run/secrets/dns-console-password:ro

@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Plan or install Контур DNS on a fresh Ubuntu/Debian host."""
+import argparse
+from datetime import datetime, timezone
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent
+spec = importlib.util.spec_from_file_location('prepare_host', HERE / 'prepare-host.py')
+host = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(host)
+
+
+def command(args, *, capture=False, timeout=1200):
+    result = subprocess.run(args, cwd=PROJECT, text=True, capture_output=capture, timeout=timeout)
+    if result.returncode:
+        raise RuntimeError('Command failed: ' + args[0] + ' (exit ' + str(result.returncode) + ')')
+    return result.stdout.strip() if capture else ''
+
+
+def compose(directory, project_name):
+    return ['docker', 'compose', '--project-name', project_name, '--env-file', str(directory / 'host.env'),
+            '-f', str(HERE / 'compose.yml'), '-f', str(HERE / 'compose.lan.yml')]
+
+
+def host_checks(address, web_port):
+    release = {}
+    for line in Path('/etc/os-release').read_text().splitlines():
+        if '=' in line:
+            key, value = line.split('=', 1)
+            release[key] = value.strip('"')
+    if release.get('ID') not in {'ubuntu', 'debian'}:
+        raise ValueError('This installer supports Ubuntu and Debian')
+    command(['docker', 'info'], capture=True, timeout=15)
+    command(['docker', 'compose', 'version'], capture=True, timeout=15)
+    addresses = json.loads(command(['ip', '-j', '-4', 'address', 'show'], capture=True, timeout=10))
+    if address not in {item['local'] for interface in addresses for item in interface.get('addr_info', [])}:
+        raise ValueError('The chosen address is not assigned to this host')
+    for bind_address, port, kind in [(address, 53, socket.SOCK_DGRAM), (address, 53, socket.SOCK_STREAM),
+                                      (address, web_port, socket.SOCK_STREAM), ('127.0.0.1', web_port, socket.SOCK_STREAM)]:
+        with socket.socket(socket.AF_INET, kind) as probe:
+            try:
+                probe.bind((bind_address, port))
+            except OSError as error:
+                raise ValueError(f'Address/port unavailable: {bind_address}:{port}; existing services were not stopped') from error
+
+
+def install(address, network, web_port, directory, project_name, *, apply=False):
+    address, network, web_port = host.validate(address, network, web_port)
+    if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', project_name):
+        raise ValueError('Invalid Compose project name')
+    directory = Path(directory).resolve()
+    released = (PROJECT / 'release-manifest.json').is_file()
+    image_step = 'pull' if released else 'build'
+    plan = host.prepare(address, network, web_port, directory)
+    plan.update({'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
+        'stages': ['Check Ubuntu/Debian, Docker, local IP and free ports', 'Create fresh private credentials and TLS',
+                   'Pull release images' if released else 'Build images',
+                   'Start and wait for ClickHouse, API and DNS', 'Link private API key to nginx',
+                   'Start and wait for HTTPS panel', 'Check DNS over UDP and TCP'],
+        'next': 'Log in locally using the private password file, import an encrypted backup if migrating, then validate before changing DHCP/DNS clients.'})
+    if not apply:
+        return plan
+    if directory.exists():
+        raise ValueError('Installation directory exists; use its Compose commands to inspect or continue; credentials will not be overwritten')
+    host_checks(address, web_port)
+    # Refuse an existing project even when its ports happen to be free.
+    if command(['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project_name], capture=True, timeout=15):
+        raise ValueError('Compose project already exists; choose another name or inspect the existing installation')
+    host.prepare(address, network, web_port, directory, write=True)
+    state = {'project': project_name, 'stage': 'prepared', 'status': 'running'}
+    def save(stage, status='running'):
+        state.update(stage=stage, status=status, updated_at=datetime.now(timezone.utc).isoformat())
+        temporary = directory / '.install-state.tmp'
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, 'w') as stream:
+            json.dump(state, stream, ensure_ascii=False, indent=2)
+        temporary.replace(directory / 'install-state.json')
+    args = compose(directory, project_name)
+    try:
+        save(image_step)
+        command(args + (['pull', 'clickhouse', 'api', 'dns-recursor', 'web'] if released else ['build']))
+        save('services')
+        command(args + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180', 'clickhouse', 'api', 'dns-recursor'])
+        save('link-panel')
+        host.link_panel(directory, PROJECT, project_name)
+        save('panel')
+        command(args + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'web'])
+        save('dns-check')
+        command(['python3', str(HERE / 'preflight.py'), '--resolver', address, '--port', '53',
+                 '--output', str(directory / 'dns-check.json')], capture=True, timeout=60)
+        save('ready-for-setup', 'ready')
+    except Exception:
+        save(state['stage'], 'failed')
+        raise
+    return plan
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--address', required=True)
+    parser.add_argument('--network', required=True)
+    parser.add_argument('--web-port', type=int, default=18741)
+    parser.add_argument('--directory', type=Path, default=HERE / '.installation')
+    parser.add_argument('--project-name', default='kontur-dns')
+    parser.add_argument('--apply', action='store_true', help='execute the plan on this fresh host')
+    args = parser.parse_args()
+    try:
+        result = install(args.address, args.network, args.web_port, args.directory, args.project_name, apply=args.apply)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        parser.exit(2, str(error) + '\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+if __name__ == '__main__':
+    main()

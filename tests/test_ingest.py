@@ -1,0 +1,66 @@
+"""Ensure optional SIEM failures preserve analytics and restore drains delivery."""
+from contextlib import ExitStack
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+
+from dns_security_api import full_backup, ingest, integrations, storage
+
+
+class IngestTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.spool = self.root / 'spool'
+        self.spool.mkdir()
+        self.config = self.root / 'clickhouse.json'
+        self.config.write_text('{}')
+        self.batch = self.spool / 'batch-00000000000000000000000000000001.json'
+        self.batch.write_text(json.dumps([{'time': '2026-12-06T00:00:00Z'}]))
+        self.patches = ExitStack()
+        self.addCleanup(self.patches.close)
+        self.patches.enter_context(patch.multiple(ingest, SPOOL=self.spool, NODE_ID=self.root / 'node-id'))
+        self.patches.enter_context(patch.multiple(storage, STATE=self.root, CONFIG=self.config))
+        self.client = Mock()
+        self.patches.enter_context(patch.object(storage, 'write_client', return_value=self.client))
+        self.patches.enter_context(patch.object(ingest, 'row_for', return_value=['fixture']))
+
+    def test_siem_capture_precedes_analytics_and_batch_removal(self):
+        order = []
+        def capture(batch, events):
+            self.assertTrue(batch.exists())
+            order.append('siem')
+            return True
+        def insert(*args, **kwargs):
+            self.assertTrue(self.batch.exists())
+            order.append('clickhouse')
+        self.client.insert.side_effect = insert
+        with patch.object(integrations, 'capture_dns_batch', side_effect=capture):
+            self.assertTrue(ingest.send_batch())
+        self.assertEqual(order, ['siem', 'clickhouse'])
+        self.assertFalse(self.batch.exists())
+
+    def test_disk_spool_failure_is_recorded_without_stopping_clickhouse(self):
+        error = OSError('fixture disk failure')
+        with patch.object(integrations, 'capture_dns_batch', side_effect=error), patch.object(integrations, 'record_capture_failure') as record:
+            self.assertTrue(ingest.send_batch())
+        record.assert_called_once_with(1, error)
+        self.client.insert.assert_called_once()
+        self.assertFalse(self.batch.exists())
+
+    def test_background_delivery_obeys_restore_barrier_and_releases_on_failure(self):
+        with patch.object(full_backup, 'begin_mutation', return_value=False), patch.object(ingest, 'send_batch') as send, patch.object(full_backup, 'end_mutation') as end:
+            self.assertFalse(ingest.send_registered_batch())
+            send.assert_not_called()
+            end.assert_not_called()
+        with patch.object(full_backup, 'begin_mutation', return_value=True), patch.object(ingest, 'send_batch', side_effect=OSError('fixture')), patch.object(full_backup, 'end_mutation') as end:
+            with self.assertRaises(OSError):
+                ingest.send_registered_batch()
+            end.assert_called_once()
+
+
+if __name__ == '__main__':
+    unittest.main()

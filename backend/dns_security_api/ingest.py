@@ -1,0 +1,123 @@
+"""Send bounded batches from the Recursor spool to ClickHouse."""
+import asyncio
+import json
+import logging
+from datetime import datetime
+from ipaddress import IPv6Address, ip_address
+from uuid import UUID, uuid4, uuid5
+
+from starlette.concurrency import run_in_threadpool
+
+from . import dns_settings, storage
+
+SPOOL = dns_settings.STATUS / "analytics-spool"
+NODE_ID = storage.STATE / "analytics-node-id"
+LOG = logging.getLogger(__name__)
+COLUMNS = [
+    "event_id", "timestamp", "node_uuid", "sensor_name", "client_ip", "domain", "query_type",
+    "response_code", "action", "categories", "rule_name", "cache_hit", "upstream_servers",
+    "upstream_latency_ms",
+    "outgoing_queries", "response_time_ms",
+    "config_revision",
+]
+RULES = {
+    "dga-block": ("block", "Защита DGA · блокировка"),
+    "dga-review": ("review", "Защита DGA · на экспертизу"),
+    "geo-block": ("block", "Геоблокировка"),
+    "blocklist": ("block", "Список блокировки"),
+    "category-block": ("block", "Категория доменов"),
+    "block-page": ("allow", "Страница блокировки"),
+    "allowlist": ("allow", "Исключение блокировки"),
+    "local-record": ("allow", "Локальная запись"),
+}
+TAG_PREFIX = "dns-security:"
+CATEGORY_PREFIX = TAG_PREFIX + "category:"
+FEED_PREFIX = TAG_PREFIX + "feed:"
+
+
+def row_for(event, event_id, node_id):
+    tags = event["tags"]
+    action, rule = next(
+        (decision for tag, decision in RULES.items() if TAG_PREFIX + tag in tags),
+        ("allow", ""),
+    )
+    score = next((tag[len(TAG_PREFIX + "dga-score:"):] for tag in tags
+                  if tag.startswith(TAG_PREFIX + "dga-score:")), None)
+    if score is not None and rule.startswith("Защита DGA"):
+        rule += f" · балл {score}"
+    for tag in tags:
+        if tag.startswith(TAG_PREFIX + "rule:"):
+            _, _, rule_action, rule_name = tag.split(":", 3)
+            if rule_action in {"allow", "block", "monitor"}:
+                action, rule = rule_action, rule_name
+                break
+    categories = [tag[len(CATEGORY_PREFIX):] for tag in tags if tag.startswith(CATEGORY_PREFIX)]
+    feed_sources = list(dict.fromkeys(tag[len(FEED_PREFIX):] for tag in tags if tag.startswith(FEED_PREFIX)))
+    if action == "block" and rule == "Список блокировки" and feed_sources:
+        rule = "Список: " + ", ".join(feed_sources[:4])
+        if len(feed_sources) > 4:
+            rule += f" и ещё {len(feed_sources) - 4}"
+    address = ip_address(event["client"])
+    if address.version == 4:
+        address = IPv6Address("::ffff:" + str(address))
+    revision = event["revision"]
+    return (
+        event_id, datetime.fromisoformat(event["time"]), node_id, "powerdns-" + node_id.hex[:12],
+        address, event["name"].rstrip(".").lower(), event["qtype"], event["rcode"], action,
+        categories, rule, event["cache_hit"], event.get("upstream_servers", []),
+        event.get("upstream_latency_ms", []),
+        event.get("outgoing_queries"), event["latency_ms"],
+        int(revision[:16], 16) if revision != "initial" else 0,
+    )
+
+
+def send_batch():
+    if not storage.CONFIG.exists():
+        return False
+    batch = min(SPOOL.glob("*.json"), default=None)
+    if batch is None:
+        return False
+    try:
+        node_id = UUID(NODE_ID.read_text().strip())
+    except FileNotFoundError:
+        node_id = uuid4()
+        storage.write_private(NODE_ID, str(node_id))
+    batch_id = UUID(batch.stem.rsplit("-", 1)[1])
+    events = json.loads(batch.read_text())
+    try:
+        from . import integrations
+        integrations.capture_dns_batch(batch, events)
+    except Exception as error:
+        # Delivery to analytics must continue if the optional SIEM queue fails.
+        integrations.record_capture_failure(len(events), error)
+        LOG.warning("Could not spool DNS events for SIEM (%s)", type(error).__name__)
+    client = storage.write_client()
+    client.insert(
+        "dns_events",
+        [row_for(event, uuid5(batch_id, str(index)), node_id) for index, event in enumerate(events)],
+        column_names=COLUMNS,
+    )
+    batch.unlink()
+    return True
+
+
+def send_registered_batch():
+    from . import full_backup
+    if not full_backup.begin_mutation():
+        return False
+    try:
+        return send_batch()
+    finally:
+        full_backup.end_mutation()
+
+
+async def run():
+    while True:
+        try:
+            if await run_in_threadpool(send_registered_batch):
+                await asyncio.sleep(0)
+                continue
+            await asyncio.sleep(2)
+        except Exception as error:
+            LOG.warning("DNS analytics delivery failed (%s), retrying", type(error).__name__)
+            await asyncio.sleep(15)

@@ -1,0 +1,15 @@
+FROM golang:1.26-alpine AS upstream-build
+WORKDIR /src
+COPY upstream-forwarder/go.mod upstream-forwarder/go.sum ./
+RUN go mod download
+COPY upstream-forwarder/*.go ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /upstream-forwarder .
+
+FROM powerdns/pdns-recursor-54@sha256:6c79f7d1677454b68add3d12ba8d5dfe5005c474010632f2d392eb9bfaf9f34e
+COPY --from=upstream-build /upstream-forwarder /etc/dns-security/upstream-forwarder
+COPY recursor.yml policy.lua lab.test.zone run-recursor.py query_journal.py managed_health.py /etc/dns-security/
+USER root
+RUN mkdir -p /var/lib/dns-config /var/lib/dns-status && chown pdns:pdns /var/lib/dns-status
+USER pdns
+EXPOSE 5354/udp 5354/tcp
+ENTRYPOINT ["python3", "/etc/dns-security/run-recursor.py"]

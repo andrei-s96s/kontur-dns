@@ -1,0 +1,1400 @@
+import { defineComponent } from 'vue'
+import Journal from './Journal.vue'
+import ThemePicker from './ThemePicker.vue'
+import Backups from './Backups.vue'
+import FullBackup from './FullBackup.vue'
+import AccountSecurity from './AccountSecurity.vue'
+import MfaReset from './MfaReset.vue'
+import DnsClient from './DnsClient.vue'
+import Certificates from './Certificates.vue'
+import Integrations from './Integrations.vue'
+import Alerts from './Alerts.vue'
+import NavIcon from './NavIcon.vue'
+import { applyTheme, savedTheme } from './theme'
+import { downloadCsv } from './download'
+import { confirmNavigation } from './navigation'
+import countryCodes from './countries.json'
+
+interface Bucket {
+  start: string
+  queries: number
+  blocked: number
+  cache_hits: number
+  cache_known: number
+  latency_p95_ms: number | null
+  latency_p50_ms: number | null
+  latency_p99_ms: number | null
+}
+
+interface TrafficReport {
+  start: string
+  end: string
+  bucket_seconds: number
+  buckets: Bucket[]
+  latency_p95_ms: number | null
+  latency_p50_ms: number | null
+  latency_p99_ms: number | null
+}
+interface RankedCount { name: string; count: number; avg_latency_ms?: number | null }
+interface RankedClient { name: string; queries: number; blocked: number }
+interface RankedBlocked { name: string; blocked: number }
+interface DashboardStats {
+  query_types: RankedCount[]
+  response_codes: RankedCount[]
+  upstreams: RankedCount[]
+  clients: RankedClient[]
+  blocked_clients: RankedBlocked[]
+  domains: RankedClient[]
+  blocked_domains: RankedBlocked[]
+  sources: RankedCount[]
+  start: string
+  end: string
+}
+
+interface Server { address: string; port: number }
+type DnsMode = 'recursive' | 'forward'
+type UpstreamMode = 'balanced' | 'parallel'
+interface Forwarding { zone: string; servers: Server[]; recursive: boolean; unsigned_zone: boolean }
+interface ZoneRecord { owner: string; kind: 'A' | 'AAAA' | 'CNAME' | 'MX' | 'NS' | 'PTR' | 'SRV' | 'TXT'; content: string; ttl: number }
+interface AuthoritativeZone {
+  name: string; ttl: number; nameserver: string; responsible: string; serial: number
+  refresh: number; retry: number; expire: number; minimum_ttl: number; records: ZoneRecord[]
+}
+interface Subscription { url: string; enabled: boolean; refresh_hours: number }
+interface Category { name: string; domains: string[]; block: boolean; subscription?: Subscription | null }
+interface Feed extends Subscription { name: string }
+type CategoryDraft = Omit<Category, 'domains'> & { domainsText: string }
+interface FeedStatus { error?: string; updated_at?: number; count?: number }
+interface GeoStatus { error?: string; updated_at?: number; ipv4_count?: number; ipv6_count?: number }
+interface LocalRecord { name: string; address: string; ttl: number }
+interface AccessRole { id: string; name: string; description: string; permissions: string[]; system: boolean; assigned_users: number }
+interface AccessCapabilities {
+  mfa_enrollment_required?: boolean
+  user: { id: string; username: string }
+  role: { id: string; name: string; system: boolean }
+  permissions: string[]
+  capabilities: Record<string, boolean>
+  password_policy?: SecurityPolicy['password']
+}
+interface SecurityPolicy {
+  mfa_required?: boolean
+  password: { min_length: number; require_uppercase: boolean; require_lowercase: boolean; require_digit: boolean; require_symbol: boolean }
+  session_ttl_minutes: number
+  lockout: { max_failed_attempts: number; lockout_minutes: number }
+}
+interface DnsRule {
+  id?: string
+  name: string
+  target_type: 'domain' | 'category' | 'any'
+  target: string
+  source_networks: string[]
+  qtype: string
+  action: 'allow' | 'block' | 'monitor' | 'log_continue'
+  enabled: boolean
+}
+type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks'; networksText: string }
+interface Settings {
+  upstreams: Server[]
+  upstream_mode: UpstreamMode
+  forwarding: Forwarding[]
+  authoritative_zones: AuthoritativeZone[]
+  blacklist: string[]
+  allowlist: string[]
+  local_records: LocalRecord[]
+  categories: Category[]
+  rules?: DnsRule[]
+  feeds: Feed[]
+  blocking_enabled: boolean
+  blocking_response: "nxdomain" | "refused"
+  cache: {
+    packet_enabled: boolean
+    packet_entries: number
+    record_entries: number
+    record_ttl: number
+    negative_ttl: number
+    refresh_on_ttl_perc: number
+    packet_exclusions: string[]
+  }
+  log_queries: boolean
+  geo_blocking: { enabled: boolean; countries: string[] }
+  dga: { enabled: boolean; review_threshold: number; block_threshold: number }
+}
+interface Runtime {
+  updated_at?: number
+  state: string
+  revision: string | null
+  attempted_revision: string | null
+  error: string | null
+  stats: Record<string, number>
+  logs: string[]
+  cache_operation?: { id: string; error: string | null }
+}
+
+const sections = [
+  { id: 'overview', title: 'Обзор', icon: '▤' },
+  { id: 'queries', title: 'DNS-запросы', icon: '≡' },
+  { id: 'audit', title: 'Действия пользователей', icon: '◫' },
+  { id: 'logs', title: 'Журналы', icon: '≡' },
+  { id: 'alerts', title: 'Оповещения', icon: '' },
+  { id: 'upstreams', title: 'Режим DNS', icon: '↗' },
+  { id: 'rules', title: 'Правила DNS', icon: '≡' },
+  { id: 'geo', title: 'Геоблокировка', icon: '◎' },
+  { id: 'dga', title: 'Защита от DGA', icon: '⌁' },
+  { id: 'forwarding', title: 'Пересылки', icon: '⇄' },
+  { id: 'zones', title: 'Свои зоны', icon: '⌂' },
+  { id: 'feeds', title: 'Внешние списки', icon: '↻' },
+  { id: 'categories', title: 'Категории доменов', icon: '◈' },
+  { id: 'records', title: 'Локальные записи', icon: '⌘' },
+  { id: 'allowlist', title: 'Исключения блокировки', icon: '✓' },
+  { id: 'blacklist', title: 'Список блокировки', icon: '⊘' },
+  { id: 'cache', title: 'Кэши', icon: '▱' },
+  { id: 'dns-client', title: 'DNS Client', icon: '' },
+  { id: 'storage', title: 'ClickHouse', icon: '◫' },
+  { id: 'backups', title: 'Копии и восстановление', icon: '' },
+  { id: 'integrations', title: 'Интеграции', icon: '' },
+  { id: 'access', title: 'Доступ и безопасность', icon: '♙' },
+]
+const dnsSections = ['upstreams', 'rules', 'geo', 'dga', 'forwarding', 'zones', 'blacklist', 'allowlist', 'records', 'categories', 'feeds', 'cache', 'logs']
+const permissionOptions = [
+  { id: 'dns_read', label: 'Просмотр DNS', description: 'Запросы, правила, категории и состояние резолвера' },
+  { id: 'dns_write', label: 'Изменение DNS', description: 'Правила, зоны, пересылки и сетевые настройки' },
+  { id: 'cache_flush', label: 'Очистка кэша', description: 'Сброс пакетного и доменного кэша' },
+  { id: 'feeds_update', label: 'Обновление списков', description: 'Запуск загрузки внешних списков' },
+  { id: 'analytics_read', label: 'Аналитика', description: 'Графики трафика, задержек и блокировок' },
+  { id: 'audit_read', label: 'Журнал действий', description: 'Просмотр входов и изменений в панели' },
+  { id: 'users_manage', label: 'Пользователи', description: 'Создание и отключение учётных записей' },
+  { id: 'roles_manage', label: 'Роли', description: 'Создание ролей и назначение разрешений' },
+  { id: 'security_policy_manage', label: 'Безопасность', description: 'Пароли, срок сессии и блокировка входа' },
+  { id: 'clickhouse_manage', label: 'Хранилище событий', description: 'Подключение и настройка ClickHouse' },
+]
+const sectionFromLocation = () => {
+  const path = window.location.pathname.replace(/\/$/, '') || '/'
+  if (path === '/') return 'overview'
+  return sections.find(item => '/' + item.id === path)?.id ?? 'overview'
+}
+const queryRangeFromLocation = () => window.location.pathname.replace(/\/$/, '') === '/queries'
+  ? window.location.search.slice(1) : ''
+const sectionPath = (id: string) => id === 'overview' ? '/' : '/' + id
+const newServer = () => ({ address: '', port: 53 })
+
+const api = import.meta.env.VITE_API_URL ?? ''
+const formatNumber = new Intl.NumberFormat('ru-RU')
+const formatTime = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+})
+type ChartPoint = { x: number; y: number }
+
+function smoothPath(points: ChartPoint[]) {
+  if (!points.length) return ''
+  const slopes = points.slice(0, -1).map((point, index) =>
+    (points[index + 1].y - point.y) / (points[index + 1].x - point.x))
+  const tangents = points.map((_, index) => index === 0 ? slopes[0]
+    : index === points.length - 1 ? slopes.at(-1)!
+      : slopes[index - 1] * slopes[index] <= 0 ? 0 : (slopes[index - 1] + slopes[index]) / 2)
+  for (let index = 0; index < slopes.length; index++) {
+    const slope = slopes[index]
+    if (slope === 0) {
+      tangents[index] = 0
+      tangents[index + 1] = 0
+      continue
+    }
+    const alpha = tangents[index] / slope
+    const beta = tangents[index + 1] / slope
+    const magnitude = alpha * alpha + beta * beta
+    if (magnitude > 9) {
+      const scale = 3 / Math.sqrt(magnitude)
+      tangents[index] = scale * alpha * slope
+      tangents[index + 1] = scale * beta * slope
+    }
+  }
+  let path = `M ${points[0].x},${points[0].y}`
+  for (let index = 0; index < points.length - 1; index++) {
+    const current = points[index]
+    const next = points[index + 1]
+    const step = (next.x - current.x) / 3
+    path += ` C ${current.x + step},${current.y + tangents[index] * step}`
+    path += ` ${next.x - step},${next.y - tangents[index + 1] * step} ${next.x},${next.y}`
+  }
+  return path
+}
+
+export default defineComponent({
+  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, NavIcon },
+  data: () => ({
+    api,
+    sections,
+    section: sectionFromLocation(),
+    activeLocation: window.location.pathname + window.location.search + window.location.hash,
+    queryRange: queryRangeFromLocation(),
+    theme: savedTheme(),
+    settings: null as Settings | null,
+    dnsMode: 'recursive' as DnsMode,
+    savedRouteSummary: null as { upstreams: number; upstreamMode: UpstreamMode; zones: number; authoritativeZones: number } | null,
+    blacklistText: '',
+    allowlistText: '',
+    menuOpen: false,
+    packetExclusionsText: '',
+    feedStatus: {} as Record<string, FeedStatus>,
+    refreshingFeeds: {} as Record<string, boolean>,
+    geoStatus: {} as Record<string, GeoStatus>,
+    geoCountryDraft: '',
+    countryCodes,
+    categoryDrafts: [] as CategoryDraft[],
+    ruleDrafts: [] as RuleDraft[],
+    previewDomain: '' as string,
+    previewClient: '127.0.0.1' as string,
+    previewType: 'A' as string,
+    previewBusy: false,
+    previewError: '' as string,
+    previewResult: null as null | { decision: { action: string; rule_name?: string; reason?: string }; warnings: Array<{ message: string }>; limitations: string[] },
+    setupRevision: '',
+    runtime: null as Runtime | null,
+    runtimeQps: null as number | null,
+    lastQpsSample: null as { count: number; time: number; revision: string | null } | null,
+    dnsMessage: '',
+    dnsError: '',
+    savingDns: false,
+    canWrite: false,
+    canManageUsers: false,
+    canManageClickhouse: false,
+    accessReady: false,
+    capabilitiesError: '',
+    currentUserId: '',
+    currentUsername: '',
+    currentRole: '',
+    accessTab: new URLSearchParams(window.location.search).has('setup_2fa') ? 'signin' : 'profile',
+    accessCapabilities: null as AccessCapabilities | null,
+    accessRoles: [] as AccessRole[],
+    permissionOptions,
+    securityPolicy: null as SecurityPolicy | null,
+    accessLoading: false,
+    accessSaving: false,
+    accessError: '',
+    accessMessage: '',
+    roleDraft: { id: '', name: '', description: '', permissions: [] as string[] },
+    profileMfaEnabled: false,
+    profileMfaKnown: false,
+    profileDirectoryManaged: false,
+    profileDraft: { username: '', current_password: '', code: '', new_password: '', confirm_password: '', full_name: '', phone: '', office: '', position: '', email: '' },
+    users: [] as Array<{ id: string; username: string; role: string; active: boolean; bootstrap?: boolean; directory_managed?: boolean; mfa_enabled?: boolean; auth_source?: string; created_at?: string | null; last_login?: string | null; full_name?: string; phone?: string; office?: string; position?: string; email?: string }>,
+    userProfileDrafts: {} as Record<string, { full_name: string; phone: string; office: string; position: string; email: string }>,
+    usersLoading: false,
+    usersSaving: false,
+    userError: '',
+    userMessage: '',
+    newUser: { username: '', password: '', role: 'read-only', full_name: '', phone: '', office: '', position: '', email: '' },
+    passwordDrafts: {} as Record<string, string>,
+    userRoleLabels: { administrator: 'Администратор', operator: 'Оператор', 'read-only': 'Только просмотр' } as Record<string, string>,
+    cacheDomain: '',
+    flushingCache: false,
+    cacheMessage: '',
+    cacheError: '',
+    poll: undefined as number | undefined,
+    logFilter: '',
+    blockedPage: window.location.pathname === '/blocked',
+    hours: '24',
+    loading: false,
+    message: '',
+    report: null as TrafficReport | null,
+    dashboardStats: null as DashboardStats | null,
+    dashboardError: false,
+    selectedBucket: null as string | null,
+    storage: { host: '', port: 8443, username: '', password: '', secure: true, database: 'dns_security',
+      reader_username: '', reader_password: '', writer_username: '', writer_password: '' },
+    setupMessage: '',
+    saving: false,
+  }),
+  computed: {
+    currentTitle() {
+      return sections.find(item => item.id === this.section)?.title ?? 'Обзор'
+    },
+    profilePasswordRequired() {
+      return this.profileDraft.username !== this.currentUsername || !!this.profileDraft.new_password
+    },
+    visibleSettingsSections() {
+      return sections.filter(item => !['overview', 'queries', 'audit', 'logs', 'alerts'].includes(item.id))
+        .filter(item => this.canViewSection(item.id))
+    },
+    monitoringSections() {
+      return sections.filter(item => ['overview', 'queries', 'audit', 'logs', 'alerts'].includes(item.id))
+        .filter(item => this.canViewSection(item.id))
+    },
+    canReadDns() {
+      return this.accessCapabilities?.capabilities.dns_read === true
+    },
+    enrollmentOnly() {
+      return this.accessCapabilities?.mfa_enrollment_required === true
+    },
+    canReadAudit() {
+      return this.accessCapabilities?.capabilities.audit_read === true
+    },
+    canReadAnalytics() {
+      return this.accessCapabilities?.capabilities.analytics_read === true
+    },
+    sectionAllowed() {
+      return this.canViewSection(this.section)
+    },
+    canManageFullBackup() {
+      const permissions = this.accessCapabilities?.capabilities
+      return !!(permissions?.users_manage && permissions.roles_manage && permissions.security_policy_manage)
+    },
+    canManageRoles() {
+      return this.accessCapabilities?.capabilities.roles_manage === true
+    },
+    canManageSecurityPolicy() {
+      return this.accessCapabilities?.capabilities.security_policy_manage === true
+    },
+    canFlushCache() {
+      return this.accessCapabilities?.capabilities.cache_flush === true
+    },
+    canRefreshFeeds() {
+      return this.accessCapabilities?.capabilities.feeds_update === true
+    },
+    refreshableLists(): Array<{ name: string; url: string; enabled: boolean }> {
+      if (this.section === 'feeds') return this.settings?.feeds ?? []
+      if (this.section === 'categories') return this.categoryDrafts.flatMap(group => group.subscription
+        ? [{ name: group.name, ...group.subscription }] : [])
+      return []
+    },
+    visibleAccessTabs() {
+      if (this.enrollmentOnly) return [{ id: 'signin', title: 'Настройка 2FA' }]
+      const tabs: Array<{ id: string; title: string }> = [{ id: 'profile', title: 'Моя учётная запись' }, { id: 'signin', title: 'Вход и сессии' }]
+      if (this.accessCapabilities?.capabilities.users_manage) tabs.push({ id: 'users', title: 'Пользователи' })
+      if (this.accessCapabilities?.capabilities.roles_manage) tabs.push({ id: 'roles', title: 'Роли' })
+      if (this.accessCapabilities?.capabilities.security_policy_manage) tabs.push({ id: 'security', title: 'Безопасность' })
+      return tabs
+    },
+    assignedPermissions() {
+      const permissions = this.accessCapabilities?.permissions ?? []
+      return this.permissionOptions.filter(item => permissions.includes(item.id))
+    },
+    managedUserCount() {
+      return this.users.filter(user => !user.bootstrap && !user.directory_managed).length
+    },
+    assignableRoles() {
+      return this.accessRoles.filter(role => this.canManageRoles || !this.isPrivilegedRole(role.id))
+    },
+    showsDnsForm() {
+      return this.canReadDns && dnsSections.includes(this.section)
+    },
+    visibleLogs() {
+      const term = this.logFilter.trim().toLowerCase()
+      return (this.runtime?.logs ?? []).filter(line => line.toLowerCase().includes(term)).slice().reverse()
+    },
+    runtimeLabel() {
+      if (this.runtime?.state === 'error') return 'Ошибка конфигурации DNS'
+      if (this.runtime?.state === 'running') return 'DNS-сервис доступен'
+      if (this.runtime?.state === 'offline') return 'DNS-сервис недоступен'
+      return 'Проверка доступности DNS'
+    },
+    runtimeRateLabel() {
+      if (this.runtime?.state !== 'running' || this.runtimeQps === null) return ''
+      return `${this.runtimeQps.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} запр./с`
+    },
+    totals() {
+      const buckets = this.report?.buckets ?? []
+      return {
+        queries: buckets.reduce((sum, row) => sum + row.queries, 0),
+        blocked: buckets.reduce((sum, row) => sum + row.blocked, 0),
+        cacheHits: buckets.reduce((sum, row) => sum + row.cache_hits, 0),
+        cacheKnown: buckets.reduce((sum, row) => sum + row.cache_known, 0),
+      }
+    },
+    chartTicks() {
+      const peak = Math.max(1, ...this.report?.buckets.map(row => row.queries) ?? [])
+      const step = Math.ceil(peak / 4)
+      return [step * 4, step * 3, step * 2, step, 0]
+    },
+    latencyPeak() {
+      return Math.max(1, ...this.report?.buckets.map(row => row.latency_p95_ms ?? 0) ?? [])
+    },
+    sparkPaths() {
+      const buckets = this.report?.buckets ?? []
+      const pathFor = (values: (number | null)[]) => {
+        const numbers = values.filter((value): value is number => value != null)
+        const peak = Math.max(1, ...numbers)
+        const points = values.flatMap((value, index) => value == null ? [] : [{
+          x: (index + .5) / values.length * 100,
+          y: 28 - value / peak * 24,
+        }])
+        return smoothPath(points)
+      }
+      return {
+        queries: pathFor(buckets.map(row => row.queries)),
+        latency: pathFor(buckets.map(row => row.latency_p95_ms)),
+        blocked: pathFor(buckets.map(row => row.blocked)),
+        cache: pathFor(buckets.map(row => row.cache_hits)),
+      }
+    },
+    maxClientRank(): number {
+      return Math.max(1, ...this.dashboardStats?.clients.map(row => row.queries) ?? [])
+    },
+    maxBlockedClientRank(): number {
+      return Math.max(1, ...this.dashboardStats?.blocked_clients.map(row => row.blocked) ?? [])
+    },
+    maxDomainRank(): number {
+      return Math.max(1, ...this.dashboardStats?.domains.map(row => row.queries) ?? [])
+    },
+    maxBlockedDomainRank(): number {
+      return Math.max(1, ...this.dashboardStats?.blocked_domains.map(row => row.blocked) ?? [])
+    },
+    maxResponseCodeRank(): number {
+      return Math.max(1, ...this.dashboardStats?.response_codes.map(row => row.count) ?? [])
+    },
+    maxUpstreamRank(): number {
+      return Math.max(1, ...this.dashboardStats?.upstreams.map(row => row.count) ?? [])
+    },
+    trafficPaths() {
+      const buckets = this.report?.buckets ?? []
+      const points = (blocked: boolean) => buckets.map((row, index) => ({
+        x: (index + .5) / buckets.length * 240,
+        y: 100 - (blocked ? row.blocked : row.queries) / this.chartTicks[0] * 100,
+      }))
+      const total = points(false)
+      const blocked = points(true)
+      const totalPath = smoothPath(total)
+      return {
+        total: totalPath,
+        blocked: smoothPath(blocked),
+        area: total.length ? `${totalPath} L ${total.at(-1)!.x},100 L ${total[0].x},100 Z` : '',
+      }
+    },
+    latencyPath() {
+      const buckets = this.report?.buckets ?? []
+      const points = buckets.flatMap((row, index) => row.latency_p95_ms == null ? [] : [{
+        x: (index + .5) / buckets.length * 240,
+        y: 100 - row.latency_p95_ms / this.latencyPeak * 100,
+      }])
+      if (!points.length) return { line: '', area: '' }
+      const line = smoothPath(points)
+      return { line, area: `${line} L ${points.at(-1)!.x},100 L ${points[0].x},100 Z` }
+    },
+    highlightedBucket() {
+      const buckets = this.report?.buckets ?? []
+      return buckets.find(row => row.start === this.selectedBucket)
+        ?? buckets.findLast(row => row.queries > 0)
+        ?? null
+    },
+  },
+  watch: {},
+  mounted() {
+    applyTheme(this.theme, false)
+    if (!this.blockedPage) {
+      window.addEventListener('popstate', this.onNavigate)
+      this.migrateLegacyHash()
+      this.fetchAccess()
+      this.poll = window.setInterval(() => {
+        this.refreshRuntime()
+        this.fetchFeedStatus()
+      }, 4000)
+    }
+  },
+  beforeUnmount() {
+    window.removeEventListener('popstate', this.onNavigate)
+    window.clearInterval(this.poll)
+  },
+  methods: {
+    newServer,
+    sectionPath,
+    canViewSection(id: string): boolean {
+      if (!this.accessCapabilities) return false
+      if (this.enrollmentOnly) return id === 'access'
+      if (id === 'access') return true
+      if (id === 'storage') return this.canManageClickhouse
+      if (id === 'integrations') return this.canManageSecurityPolicy
+      if (id === 'alerts') return this.canReadDns || this.canManageSecurityPolicy
+      if (id === 'overview') return this.canReadDns || this.canReadAnalytics
+      if (id === 'audit') return this.canReadAudit
+      if (id === 'cache') return this.canReadDns || this.canFlushCache
+      if (id === 'backups') return this.canReadDns || this.canManageFullBackup
+      return this.canReadDns
+    },
+    onNavigate(event?: PopStateEvent) {
+      if (event && !confirmNavigation()) {
+        window.history.pushState(null, '', this.activeLocation)
+        return
+      }
+      this.activeLocation = window.location.pathname + window.location.search + window.location.hash
+      this.section = sectionFromLocation()
+      this.queryRange = queryRangeFromLocation()
+      if (this.section === 'rules') this.consumeRuleQuickAction()
+      this.menuOpen = false
+      if (this.section === 'access') this.fetchAccessData()
+      void this.$nextTick(() => {
+        (this.$refs.mainContent as HTMLElement | undefined)?.focus({ preventScroll: true })
+        window.scrollTo({ top: 0, behavior: 'instant' })
+      })
+    },
+    migrateLegacyHash() {
+      const legacy = window.location.hash.slice(1)
+      if (!legacy) return
+      const [id, query = ''] = legacy.split('?', 2)
+      if (!sections.some(item => item.id === id)) return
+      const next = sectionPath(id) + (query ? '?' + query : '')
+      window.history.replaceState(null, '', next)
+      this.onNavigate()
+    },
+    navigateInternal(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const target = event.target as Element | null
+      const anchor = target?.closest('a[href]') as HTMLAnchorElement | null
+      if (!anchor || anchor.target || anchor.hasAttribute('download')) return
+      const url = new URL(anchor.href, window.location.href)
+      if (url.origin !== window.location.origin || !sections.some(item => sectionPath(item.id) === (url.pathname.replace(/\/$/, '') || '/'))) return
+      event.preventDefault()
+      if (!confirmNavigation()) return
+      const next = url.pathname + url.search + url.hash
+      if (next !== window.location.pathname + window.location.search + window.location.hash) {
+        window.history.pushState(null, '', next)
+        this.onNavigate()
+      }
+    },
+    intervalLink(bucket: Bucket, blocked = false) {
+      const start = new Date(bucket.start)
+      const end = new Date(start.getTime() + (this.report?.bucket_seconds ?? 0) * 1000)
+      const params = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() })
+      if (blocked) params.set('blocked', 'true')
+      return '/queries?' + params.toString()
+    },
+    setSnapshot(snapshot: { settings: Settings; revision: string }) {
+      this.settings = { ...snapshot.settings, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced' }
+      this.dnsMode = snapshot.settings.upstreams.length ? 'forward' : 'recursive'
+      this.savedRouteSummary = {
+        upstreams: snapshot.settings.upstreams.length,
+        upstreamMode: this.settings.upstream_mode,
+        zones: snapshot.settings.forwarding.length,
+        authoritativeZones: snapshot.settings.authoritative_zones?.length ?? 0,
+      }
+      this.blacklistText = snapshot.settings.blacklist.join('\n')
+      this.allowlistText = snapshot.settings.allowlist.join('\n')
+      this.packetExclusionsText = (snapshot.settings.cache.packet_exclusions ?? []).join('\n')
+      this.categoryDrafts = snapshot.settings.categories.map(group => ({
+        name: group.name, block: group.block, domainsText: group.domains.join('\n'),
+        subscription: group.subscription ? { ...group.subscription } : null,
+      }))
+      this.ruleDrafts = (snapshot.settings.rules ?? []).map(({ source_networks, ...rule }) => ({
+        ...rule, sourceMode: source_networks.length ? 'networks' : 'any',
+        networksText: source_networks.join('\n'),
+      }))
+      this.setupRevision = snapshot.revision
+      if (this.section === 'rules') this.consumeRuleQuickAction()
+    },
+    consumeRuleQuickAction() {
+      if (!this.settings || !this.canWrite || this.section !== 'rules') return
+      const params = new URLSearchParams(window.location.search)
+      const domain = (params.get('new_domain') ?? '').trim().replace(/\.$/, '').toLowerCase()
+      const action = params.get('action')
+      if (!domain || !['allow', 'block'].includes(action ?? '') || domain.length > 253
+          || !domain.split('.').every(label => /^[a-z0-9-]{1,63}$/.test(label))) return
+      this.ruleDrafts.push({ name: `${action === 'allow' ? 'Разрешить' : 'Блокировать'} ${domain}`.slice(0, 48),
+        target_type: 'domain', target: domain, sourceMode: 'any', networksText: '', qtype: '',
+        action: action as 'allow' | 'block', enabled: true })
+      params.delete('new_domain'); params.delete('action')
+      window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params : ''))
+      this.activeLocation = window.location.pathname + window.location.search
+      this.dnsMessage = 'Черновик правила добавлен. Проверьте параметры и нажмите «Сохранить».'
+      this.openNewListEditor()
+    },
+    async fetchSettings() {
+      try {
+        const response = await fetch(api + '/api/v1/dns/settings')
+        if (!response.ok) throw new Error()
+        this.setSnapshot(await response.json())
+      } catch {
+        this.dnsError = 'Не удалось загрузить настройки DNS.'
+      }
+    },
+    async importCategoryDomains(group: CategoryDraft, event: Event) {
+      const input = event.target as HTMLInputElement
+      const file = input.files?.[0]
+      input.value = ''
+      if (!file) return
+      this.dnsError = ''
+      try {
+        if (file.size > 2_000_000) throw new Error('Файл должен быть не больше 2 МБ.')
+        const text = await file.text()
+        const domains = text.split(/\r?\n/).flatMap(line => {
+          const value = line.split('#', 1)[0].trim().replace(/^"|"$/g, '')
+          if (!value || /^(domain|домен)$/i.test(value)) return []
+          const fields = value.split(/\s+/)
+          return fields.length > 1 && /^(?:\d{1,3}\.){3}\d{1,3}$|^[0-9a-f:]*:[0-9a-f:]*$/i.test(fields[0])
+            ? fields.slice(1) : [value]
+        })
+        if (!domains.length) throw new Error('В файле нет доменов.')
+        group.domainsText = [...new Set([
+          ...group.domainsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean), ...domains,
+        ])].join('\n')
+      } catch (error) {
+        this.dnsError = error instanceof Error ? error.message : 'Не удалось прочитать список доменов.'
+      }
+    },
+    addRule() {
+      this.ruleDrafts.push({
+        name: '', target_type: 'domain', target: '', sourceMode: 'any', networksText: '',
+        qtype: '', action: 'block', enabled: true,
+      })
+      this.openNewListEditor()
+    },
+    async previewRules() {
+      if (!this.settings || !this.canReadDns || this.previewBusy) return
+      this.previewBusy = true
+      this.previewError = ''
+      this.previewResult = null
+      try {
+        const settings = {
+          ...this.settings,
+          categories: this.categoryDrafts.map(group => ({ name: group.name, block: group.block,
+            subscription: group.subscription ?? null, domains: group.domainsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean) })),
+          rules: this.ruleDrafts.map(({ sourceMode, networksText, ...rule }) => ({ ...rule,
+            source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/).filter(Boolean) : [] })),
+          allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+          blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
+        }
+        const response = await fetch(api + '/api/v1/dns/rules/preview', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings,
+            query: { name: this.previewDomain.trim(), qtype: this.previewType, client_ip: this.previewClient.trim() } }) })
+        if (!response.ok) throw new Error(response.status === 422 ? 'Проверьте черновик правил, домен и IP-адрес клиента.' : 'Не удалось проверить правила.')
+        this.previewResult = await response.json()
+      } catch (error) { this.previewError = error instanceof Error ? error.message : 'Не удалось проверить правила.' }
+      finally { this.previewBusy = false }
+    },
+    addAuthoritativeZone() {
+      if (!this.settings || this.settings.authoritative_zones.length >= 64) return
+      this.settings.authoritative_zones.push({ name: '', ttl: 300, nameserver: '', responsible: '', serial: Math.floor(Date.now() / 1000), refresh: 604800, retry: 86400, expire: 2419200, minimum_ttl: 604800, records: [] })
+      void this.$nextTick(() => {
+        const editors = document.querySelectorAll<HTMLDetailsElement>('.auth-zone-editor')
+        const editor = editors[editors.length - 1]
+        if (!editor) return
+        editor.open = true
+        editor.querySelector('input')?.focus()
+      })
+    },
+    addList(kind: 'categories' | 'feeds') {
+      if (kind === 'categories') this.categoryDrafts.push({ name: '', domainsText: '', block: false })
+      else this.settings?.feeds.push({ name: '', url: '', enabled: true, refresh_hours: 24 })
+      this.openNewListEditor()
+    },
+    openNewListEditor() {
+      void this.$nextTick(() => {
+        const rows = document.querySelectorAll<HTMLDetailsElement>('.list-editor')
+        const row = rows[rows.length - 1]
+        if (!row) return
+        row.open = true
+        row.querySelector('input')?.focus()
+      })
+    },
+    revealInvalidField(event: Event) {
+      let row = (event.target as HTMLElement).closest('details')
+      while (row) {
+        row.open = true
+        row = row.parentElement?.closest('details') ?? null
+      }
+    },
+    listStatus(source: Subscription) {
+      if (!source.enabled) return 'Выключен'
+      const status = this.feedStatus[source.url]
+      if (status?.error) return 'Ошибка загрузки'
+      if (status?.count != null) return this.number(status.count) + ' доменов'
+      return this.canWrite ? 'Ожидает загрузки' : 'Подписка'
+    },
+    moveRule(index: number, offset: number) {
+      const nextIndex = index + offset
+      if (nextIndex < 0 || nextIndex >= this.ruleDrafts.length) return
+      const [rule] = this.ruleDrafts.splice(index, 1)
+      this.ruleDrafts.splice(nextIndex, 0, rule)
+    },
+    async fetchStorage() {
+      try {
+        const response = await fetch(api + '/api/v1/settings/clickhouse')
+        if (!response.ok) throw new Error()
+        const configured = await response.json()
+        if (configured) this.storage = { ...configured, password: '',
+          reader_username: configured.reader_username ?? '', reader_password: '',
+          writer_username: configured.writer_username ?? '', writer_password: '' }
+      } catch {
+        this.setupMessage = 'Не удалось загрузить текущие параметры ClickHouse.'
+      }
+    },
+    async refreshRuntime() {
+      if (!this.canReadDns) return
+      try {
+        const response = await fetch(api + '/api/v1/dns/status', { cache: 'no-store' })
+        if (!response.ok) throw new Error()
+        const runtime: Runtime = await response.json()
+        const count = Number(runtime.stats?.questions)
+        const sampleTime = Number(runtime.updated_at)
+        const previous = this.lastQpsSample
+        if (runtime.state === 'running' && Number.isFinite(count) && Number.isFinite(sampleTime)) {
+          if (previous && previous.revision === runtime.revision && sampleTime > previous.time && count >= previous.count) {
+            this.runtimeQps = (count - previous.count) / (sampleTime - previous.time)
+          }
+          this.lastQpsSample = { count, time: sampleTime, revision: runtime.revision }
+        } else {
+          this.lastQpsSample = null
+        }
+        this.runtime = runtime
+      } catch {
+        this.runtime = null
+        this.lastQpsSample = null
+      }
+    },
+    async fetchFeedStatus() {
+      if (!this.accessCapabilities?.capabilities.dns_read || !['feeds', 'categories', 'geo'].includes(this.section)) return
+      try {
+        if (this.section === 'geo') {
+          const response = await fetch(api + '/api/v1/dns/geo-status', { cache: 'no-store' })
+          if (response.ok) this.geoStatus = await response.json()
+        } else {
+          const response = await fetch(api + '/api/v1/dns/feed-status', { cache: 'no-store' })
+          if (response.ok) this.feedStatus = await response.json()
+        }
+      } catch {
+        // Keep the last known feed status while reconnecting.
+      }
+    },
+    async refreshFeed(url: string) {
+      if (!this.canRefreshFeeds || this.refreshingFeeds[url]) return
+      this.refreshingFeeds[url] = true
+      this.dnsError = ''
+      try {
+        const response = await fetch(api + '/api/v1/dns/feed-refresh', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url }), cache: 'no-store',
+        })
+        if (!response.ok) throw new Error('Не удалось обновить список.')
+        const status: FeedStatus = await response.json()
+        this.feedStatus[url] = status
+        if (status.error) this.dnsError = `Список не обновлён: ${status.error}`
+      } catch (error) {
+        this.dnsError = error instanceof Error ? error.message : 'Не удалось обновить список.'
+      } finally {
+        this.refreshingFeeds[url] = false
+      }
+    },
+    addGeoCountry() {
+      const code = this.geoCountryDraft.toUpperCase()
+      if (!this.settings || !this.countryCodes.includes(code) || this.settings.geo_blocking.countries.includes(code)) return
+      if (this.settings.geo_blocking.countries.length >= 12) return
+      this.settings.geo_blocking.countries.push(code)
+      this.geoCountryDraft = ''
+    },
+    countryName(code: string) {
+      return new Intl.DisplayNames(['ru'], { type: 'region' }).of(code) ?? code
+    },
+    async fetchAccess() {
+      this.accessReady = false
+      this.capabilitiesError = ''
+      try {
+        const capabilitiesResponse = await fetch(api + '/api/v1/access/capabilities', { cache: 'no-store' })
+        if (!capabilitiesResponse.ok) throw new Error(capabilitiesResponse.status === 401
+          ? 'Сессия завершена. Войдите в панель повторно.' : 'Не удалось загрузить права доступа. Повторите попытку.')
+        const access: AccessCapabilities = await capabilitiesResponse.json()
+        this.currentUserId = access.user.id
+        this.currentUsername = access.user.username
+        this.currentRole = access.role.id
+        this.accessCapabilities = access
+        this.canManageUsers = access.capabilities.users_manage === true
+        this.canManageClickhouse = access.capabilities.clickhouse_manage === true
+        this.canWrite = access.capabilities.dns_write === true
+        if (access.mfa_enrollment_required) {
+          this.accessTab = 'signin'
+          this.section = 'access'
+          window.history.replaceState(null, '', '/access?setup_2fa=1')
+          this.activeLocation = '/access?setup_2fa=1'
+        }
+      } catch (failure) {
+        this.capabilitiesError = failure instanceof Error ? failure.message : 'Не удалось связаться с API.'
+        this.accessCapabilities = null
+        this.canWrite = false
+        this.canManageUsers = false
+        this.canManageClickhouse = false
+        this.currentUserId = ''
+        this.currentUsername = ''
+      } finally {
+        this.accessReady = true
+      }
+      if (this.section === 'access') await this.fetchAccessData()
+      if (this.canReadDns) {
+        if (!this.settings) void this.fetchSettings()
+        void this.refreshRuntime()
+      }
+      if (this.canManageClickhouse) void this.fetchStorage()
+      if (this.canReadAnalytics && !this.report) void this.load()
+    },
+    async fetchAccessData() {
+      this.accessLoading = true
+      this.accessError = ''
+      try {
+        const response = await fetch(api + '/api/v1/access/capabilities', { cache: 'no-store' })
+        if (!response.ok) throw new Error('Не удалось загрузить права доступа.')
+        const data: AccessCapabilities = await response.json()
+        this.accessCapabilities = data
+        this.currentUserId = data.user.id
+        this.currentUsername = data.user.username
+        this.currentRole = data.role.id
+        this.profileDraft.username = data.user.username
+        const profile = await fetch(api + '/api/v1/users/me', { cache: 'no-store' })
+        if (profile.ok) {
+          const user = await profile.json()
+          this.profileDirectoryManaged = user.auth_source === 'ldap'
+          for (const field of ['full_name', 'phone', 'office', 'position', 'email'] as const) this.profileDraft[field] = user[field] || ''
+        }
+        await this.fetchProfileSecurity()
+        this.canManageUsers = data.capabilities.users_manage === true
+        this.canManageClickhouse = data.capabilities.clickhouse_manage === true
+        this.canWrite = data.capabilities.dns_write === true
+        if (!this.visibleAccessTabs.some(tab => tab.id === this.accessTab)) this.accessTab = this.enrollmentOnly ? 'signin' : 'profile'
+        if (this.canManageUsers || this.canManageRoles) await this.fetchRoles()
+        if (this.accessTab === 'users' && this.canManageUsers) await this.fetchUsers()
+        if (this.accessTab === 'security' && this.canManageSecurityPolicy) await this.fetchSecurityPolicy()
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось загрузить настройки доступа.'
+      } finally {
+        this.accessLoading = false
+      }
+    },
+    async fetchProfileSecurity() {
+      this.profileMfaKnown = false
+      try {
+        const response = await fetch(api + '/api/v1/auth/security', { cache: 'no-store' })
+        if (!response.ok) return
+        this.profileMfaEnabled = (await response.json()).enabled === true
+        this.profileMfaKnown = true
+      } catch {
+        // Contacts remain editable while credential changes require known MFA state.
+      }
+    },
+    roleLabel(id: string) {
+      if (id === this.currentRole && this.accessCapabilities?.role.name) return this.accessCapabilities.role.name
+      return this.accessRoles.find(role => role.id === id)?.name ?? this.userRoleLabels[id] ?? id
+    },
+    isPrivilegedRole(id: string): boolean {
+      const role = this.accessRoles.find(role => role.id === id)
+      return !role || role.permissions.some(permission => ['users_manage', 'roles_manage', 'security_policy_manage', 'clickhouse_manage'].includes(permission))
+    },
+    canEditUser(user: { role: string; directory_managed?: boolean }): boolean {
+      return !user.directory_managed && this.canManageUsers && (this.canManageRoles || !this.isPrivilegedRole(user.role))
+    },
+    canResetMfa(user: { id: string; role: string }): boolean {
+      return user.id !== this.currentUserId && this.canManageUsers && (this.canManageRoles || !this.isPrivilegedRole(user.role))
+    },
+    async completeMfaEnrollment() {
+      await this.fetchAccessData()
+      if (this.canReadDns) { void this.fetchSettings(); void this.refreshRuntime() }
+      if (this.canManageClickhouse) void this.fetchStorage()
+      if (this.canReadAnalytics) void this.load()
+    },
+    async selectAccessTab(id: string) {
+      if (id !== this.accessTab && !confirmNavigation()) return
+      this.accessTab = id
+      this.accessError = ''
+      if (id === 'users' && this.canManageUsers) await this.fetchUsers()
+      if (id === 'roles' && this.canManageRoles) await this.fetchRoles()
+      if (id === 'security' && this.canManageSecurityPolicy) {
+        try { await this.fetchSecurityPolicy() } catch (error) {
+          this.accessError = error instanceof Error ? error.message : 'Не удалось загрузить политику безопасности.'
+        }
+      }
+    },
+    async fetchRoles() {
+      try {
+        const response = await fetch(api + '/api/v1/access/roles', { cache: 'no-store' })
+        if (!response.ok) throw new Error('Не удалось загрузить роли.')
+        const data = await response.json()
+        this.accessRoles = data.roles
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось загрузить роли.'
+      }
+    },
+    async fetchSecurityPolicy() {
+      const response = await fetch(api + '/api/v1/access/security-policy', { cache: 'no-store' })
+      if (!response.ok) throw new Error('Не удалось загрузить политику безопасности.')
+      this.securityPolicy = await response.json()
+    },
+    async saveMyProfile() {
+      if (this.accessSaving || this.profileDirectoryManaged) return
+      if (this.profilePasswordRequired && !this.profileMfaKnown) {
+        this.accessError = 'Сначала загрузите состояние двухфакторной защиты. Изменение данных входа пока недоступно.'
+        return
+      }
+      if (this.profilePasswordRequired && !this.profileDraft.current_password) {
+        this.accessError = 'Введите текущий пароль для изменения данных входа.'
+        return
+      }
+      if (this.profileDraft.confirm_password && !this.profileDraft.new_password) {
+        this.accessError = 'Введите новый пароль или очистите поле подтверждения.'
+        return
+      }
+      if (this.currentUserId === 'bootstrap-admin' && this.profilePasswordRequired
+          && (!this.profileDraft.new_password || !this.profileDraft.username.trim())) {
+        this.accessError = 'Для перехода со встроенной учётной записи задайте имя пользователя и новый пароль.'
+        return
+      }
+      if (this.profileDraft.new_password && this.profileDraft.new_password !== this.profileDraft.confirm_password) {
+        this.accessError = 'Новый пароль и подтверждение не совпадают.'
+        return
+      }
+      if (this.profilePasswordRequired && this.profileMfaEnabled && !this.profileDraft.code.trim()) {
+        this.accessError = 'Введите код приложения или резервный код для изменения данных входа.'
+        return
+      }
+      this.accessError = ''
+      this.accessMessage = ''
+      this.accessSaving = true
+      try {
+        const body: Record<string, string> = {
+          username: this.profileDraft.username,
+          full_name: this.profileDraft.full_name, phone: this.profileDraft.phone,
+          office: this.profileDraft.office, position: this.profileDraft.position, email: this.profileDraft.email,
+        }
+        if (this.profilePasswordRequired) body.current_password = this.profileDraft.current_password
+        if (this.profilePasswordRequired && this.profileMfaEnabled) body.code = this.profileDraft.code.trim()
+        if (this.profileDraft.new_password) body.password = this.profileDraft.new_password
+        const response = await fetch(api + '/api/v1/users/me', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) {
+          const detail = String(result.detail || '')
+          if (detail.includes('current_password_invalid')) throw new Error('Текущий пароль введён неверно.')
+          if (detail.includes('mfa_code_invalid')) throw new Error('Код недействителен или уже использован. Введите следующий код приложения или резервный код.')
+          if (detail.includes('mfa_temporarily_locked')) throw new Error('Слишком много неверных кодов. Повторите позже.')
+          if (detail.includes('bootstrap_account_is_not_editable')) throw new Error('Сначала создайте личную учётную запись администратора.')
+          if (detail === 'password_policy_not_satisfied') throw new Error('Новый пароль не соответствует политике безопасности.')
+          throw new Error('Не удалось обновить учётную запись.')
+        }
+        this.currentUsername = result.username || this.profileDraft.username
+        this.profileDraft = { username: this.currentUsername, current_password: '', code: '', new_password: '', confirm_password: '', full_name: result.full_name || '', phone: result.phone || '', office: result.office || '', position: result.position || '', email: result.email || '' }
+        this.accessMessage = 'Учётная запись обновлена.'
+        await this.fetchAccessData()
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось обновить учётную запись.'
+      } finally {
+        this.accessSaving = false
+      }
+    },
+    async saveRole() {
+      if (!this.canManageRoles || this.accessSaving) return
+      this.accessError = ''
+      this.accessMessage = ''
+      this.accessSaving = true
+      try {
+        const editing = !!this.roleDraft.id
+        const endpoint = editing ? `/api/v1/access/roles/${encodeURIComponent(this.roleDraft.id)}` : '/api/v1/access/roles'
+        const response = await fetch(api + endpoint, { method: editing ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: this.roleDraft.name, description: this.roleDraft.description, permissions: this.roleDraft.permissions }) })
+        if (!response.ok) {
+          const result = await response.json().catch(() => ({}))
+          throw new Error(result.detail === 'last_administrator_permissions_required'
+            ? 'Нельзя лишить последнего администратора прав управления пользователями и ролями.'
+            : 'Не удалось сохранить роль. Проверьте название и выбранные права.')
+        }
+        this.roleDraft = { id: '', name: '', description: '', permissions: [] }
+        this.accessMessage = editing ? 'Роль обновлена.' : 'Роль создана.'
+        await this.fetchRoles()
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось сохранить роль.'
+      } finally {
+        this.accessSaving = false
+      }
+    },
+    editRole(role: AccessRole) {
+      if (role.system) return
+      this.roleDraft = { id: role.id, name: role.name, description: role.description, permissions: [...role.permissions] }
+      document.querySelector('.role-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    },
+    async deleteRole(role: AccessRole) {
+      if (!this.canManageRoles || role.system || this.accessSaving || !window.confirm(`Удалить роль «${role.name}»?`)) return
+      this.accessError = ''
+      this.accessSaving = true
+      try {
+        const response = await fetch(`${api}/api/v1/access/roles/${encodeURIComponent(role.id)}`, { method: 'DELETE' })
+        const result = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(result.detail === 'role_is_assigned' ? 'Нельзя удалить роль, назначенную пользователям.' : 'Не удалось удалить роль.')
+        this.accessMessage = 'Роль удалена.'
+        await this.fetchRoles()
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось удалить роль.'
+      } finally {
+        this.accessSaving = false
+      }
+    },
+    async saveSecurityPolicy() {
+      if (!this.canManageSecurityPolicy || !this.securityPolicy || this.accessSaving) return
+      this.accessError = ''
+      this.accessMessage = ''
+      this.accessSaving = true
+      try {
+        const response = await fetch(api + '/api/v1/access/security-policy', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.securityPolicy) })
+        if (!response.ok) throw new Error('Не удалось сохранить политику безопасности.')
+        this.securityPolicy = await response.json()
+        this.accessMessage = 'Политика безопасности сохранена.'
+      } catch (error) {
+        this.accessError = error instanceof Error ? error.message : 'Не удалось сохранить политику безопасности.'
+      } finally {
+        this.accessSaving = false
+      }
+    },
+    async fetchUsers() {
+      this.usersLoading = true
+      this.userError = ''
+      try {
+        const response = await fetch(api + '/api/v1/users')
+        if (!response.ok) throw new Error(response.status === 403 ? 'Управлять пользователями может только администратор.' : 'Не удалось загрузить пользователей.')
+        this.users = await response.json()
+        for (const user of this.users) {
+          this.userProfileDrafts[user.id] = {
+            full_name: user.full_name || '', phone: user.phone || '', office: user.office || '',
+            position: user.position || '', email: user.email || '',
+          }
+        }
+      } catch (error) {
+        this.userError = error instanceof Error ? error.message : 'Не удалось загрузить пользователей.'
+      } finally {
+        this.usersLoading = false
+      }
+    },
+    async createUser() {
+      if (!this.canManageUsers || this.usersSaving) return
+      this.userError = ''
+      this.userMessage = ''
+      this.usersSaving = true
+      try {
+        const response = await fetch(api + '/api/v1/users', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(this.newUser) })
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.detail === 'username_already_exists' ? 'Такое имя уже используется.' : body.detail === 'user_limit_reached' ? 'Достигнут предел в 256 пользователей.' : body.detail === 'password_policy_not_satisfied' ? 'Пароль не соответствует политике безопасности.' : 'Не удалось создать пользователя. Проверьте имя и пароль.')
+        }
+        this.newUser = { username: '', password: '', role: 'read-only', full_name: '', phone: '', office: '', position: '', email: '' }
+        this.userMessage = 'Пользователь создан.'
+        await this.fetchUsers()
+      } catch (error) {
+        this.userError = error instanceof Error ? error.message : 'Не удалось создать пользователя.'
+      } finally {
+        this.usersSaving = false
+      }
+    },
+    updateUserRole(user: { id: string; role: string; active: boolean }, event: Event) {
+      const role = (event.target as HTMLSelectElement).value
+      return this.patchUser(user, { role })
+    },
+    toggleUserActive(user: { id: string; role: string; active: boolean }) {
+      return this.patchUser(user, { active: !user.active })
+    },
+    async patchUser(user: { id: string; role: string; active: boolean }, changes: Record<string, unknown>) {
+      if (!this.canEditUser(user) || this.usersSaving) return
+      this.userError = ''
+      this.userMessage = ''
+      this.usersSaving = true
+      try {
+        const response = await fetch(`${api}/api/v1/users/${encodeURIComponent(user.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(changes) })
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          const messages: Record<string, string> = { last_administrator_cannot_be_removed: 'Нельзя отключить или понизить последнего активного администратора.', cannot_delete_current_user: 'Нельзя удалить собственную учётную запись.' }
+          throw new Error(body.detail === 'password_policy_not_satisfied' ? 'Новый пароль не соответствует политике безопасности.' : messages[body.detail] || 'Не удалось сохранить изменения пользователя.')
+        }
+        if (user.id === this.currentUserId && ['role', 'username', 'active', 'password'].some(key => key in changes)) {
+          window.location.assign('/login?next=' + encodeURIComponent(window.location.pathname + window.location.search))
+          return
+        }
+        this.userMessage = 'Изменения сохранены.'
+        if ('password' in changes) this.passwordDrafts[user.id] = ''
+        await this.fetchUsers()
+      } catch (error) {
+        this.userError = error instanceof Error ? error.message : 'Не удалось сохранить изменения.'
+      } finally {
+        this.usersSaving = false
+      }
+    },
+    async saveUserProfile(user: { id: string; role: string; active: boolean }) {
+      const draft = this.userProfileDrafts[user.id]
+      if (!draft || this.usersSaving) return
+      await this.patchUser(user, { ...draft })
+    },
+    async deleteUser(user: { id: string; username: string; role: string; bootstrap?: boolean }) {
+      if (!this.canEditUser(user) || this.usersSaving || user.bootstrap || !window.confirm(`Удалить пользователя «${user.username}»?`)) return
+      this.userError = ''
+      this.userMessage = ''
+      this.usersSaving = true
+      try {
+        const response = await fetch(`${api}/api/v1/users/${encodeURIComponent(user.id)}`, { method: 'DELETE' })
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}))
+          throw new Error(body.detail === 'last_administrator_cannot_be_removed' ? 'Нельзя удалить последнего активного администратора.' : 'Не удалось удалить пользователя.')
+        }
+        this.userMessage = 'Пользователь удалён.'
+        await this.fetchUsers()
+      } catch (error) {
+        this.userError = error instanceof Error ? error.message : 'Не удалось удалить пользователя.'
+      } finally {
+        this.usersSaving = false
+      }
+    },
+    async saveDns() {
+      if (!this.settings || !this.canWrite) return
+      this.dnsError = ''
+      this.dnsMessage = ''
+      if (this.settings.dga.enabled && this.settings.dga.review_threshold >= this.settings.dga.block_threshold) {
+        this.dnsError = 'Порог экспертизы DGA должен быть ниже порога блокировки.'
+        return
+      }
+      const upstreams = this.dnsMode === 'forward' ? this.settings.upstreams : []
+      if (this.dnsMode === 'forward' && (!upstreams.length || upstreams.some(server => !server.address.trim()))) {
+        this.dnsError = 'В разделе «Режим DNS» укажите IP-адрес каждого апстрима для пересылки.'
+        return
+      }
+      this.savingDns = true
+      try {
+        const data = {
+          ...this.settings,
+          upstreams,
+          cache: {
+            ...this.settings.cache,
+            packet_exclusions: this.packetExclusionsText.split(/\r?\n/).map(line => line.trim())
+              .filter(line => line && !line.startsWith('#')),
+          },
+          categories: this.categoryDrafts.map(group => ({
+            name: group.name,
+            block: group.block,
+            subscription: group.subscription ?? null,
+            domains: group.domainsText.split(/\r?\n/).map(line => line.trim())
+              .filter(line => line && !line.startsWith('#')),
+          })),
+          rules: this.ruleDrafts.map(({ sourceMode, networksText, ...rule }) => ({
+            ...rule,
+            source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/) : [],
+          })),
+          allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim())
+            .filter(line => line && !line.startsWith('#')),
+          blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim())
+            .filter(line => line && !line.startsWith('#')),
+        }
+        const response = await fetch(api + '/api/v1/dns/settings', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        })
+        const result = await response.json()
+        if (!response.ok) {
+          if (response.status === 403) {
+            this.dnsError = 'Для изменений войдите в панель через HTTPS.'
+          } else if (Array.isArray(result.detail)) {
+            this.dnsError = result.detail.map((item: { loc: string[]; msg: string }) =>
+              item.loc.slice(1).join('.') + ' — ' + item.msg).join(' · ')
+          } else {
+            this.dnsError = 'Не удалось сохранить настройки DNS.'
+          }
+          return
+        }
+        this.setSnapshot(result)
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await this.refreshRuntime()
+          if (this.runtime?.attempted_revision === this.setupRevision && this.runtime.error) {
+            this.dnsError = 'PowerDNS отклонил настройки. ' + this.runtime.error
+            return
+          }
+          if (this.runtime?.revision === this.setupRevision && this.runtime.state === 'running') {
+            this.dnsMessage = 'Настройки применены.'
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, 500))
+        }
+        this.dnsMessage = 'Настройки сохранены. Резолвер ещё не подтвердил применение.'
+      } catch {
+        this.dnsError = 'Не удалось связаться с API.'
+      } finally {
+        this.savingDns = false
+      }
+    },
+    async flushCache() {
+      if (!this.canFlushCache) return
+      this.cacheMessage = ''
+      this.cacheError = ''
+      this.flushingCache = true
+      try {
+        const response = await fetch(api + '/api/v1/dns/cache/flush', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ domain: this.cacheDomain.trim() }),
+        })
+        if (!response.ok) {
+          this.cacheError = response.status === 403 ? 'Для изменений войдите в панель через HTTPS.'
+            : response.status === 422 ? 'Укажите действительное доменное имя.'
+            : 'Не удалось отправить запрос на очистку.'
+          return
+        }
+        const { id, domain } = await response.json()
+        for (let attempt = 0; attempt < 20; attempt++) {
+          await this.refreshRuntime()
+          const operation = this.runtime?.cache_operation
+          if (operation && operation.id === id) {
+            if (operation.error) {
+              this.cacheError = 'PowerDNS не очистил кэш. ' + operation.error
+            } else {
+              this.cacheMessage = 'Кэш для ' + domain + ' и поддоменов очищен.'
+              this.cacheDomain = ''
+            }
+            return
+          }
+          await new Promise(resolve => setTimeout(resolve, 500))
+        }
+        this.cacheMessage = 'Запрос отправлен. PowerDNS ещё не подтвердил очистку.'
+      } catch {
+        this.cacheError = 'Не удалось связаться с API.'
+      } finally {
+        this.flushingCache = false
+      }
+    },
+    number: (value: number) => formatNumber.format(value),
+    time: (value: string) => formatTime.format(new Date(value)),
+    donutStyle(kind: 'query_types' | 'sources') {
+      const rows = this.dashboardStats?.[kind] ?? []
+      const total = rows.reduce((sum, row) => sum + row.count, 0)
+      if (!total) return { background: 'var(--line)' }
+      const colors = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)',
+        'var(--chart-5)', 'var(--chart-6)', 'var(--chart-7)', 'var(--chart-8)']
+      let start = 0
+      const segments = rows.map((row, index) => {
+        const end = start + row.count / total * 100
+        const segment = `${colors[index % colors.length]} ${start.toFixed(2)}% ${end.toFixed(2)}%`
+        start = end
+        return segment
+      })
+      return { background: `conic-gradient(from -90deg, ${segments.join(', ')})` }
+    },
+    donutTotal(kind: 'query_types' | 'sources') {
+      return (this.dashboardStats?.[kind] ?? []).reduce((sum, row) => sum + row.count, 0)
+    },
+    segmentColor(index: number) {
+      return `var(--chart-${index % 8 + 1})`
+    },
+    dashboardLink(filters: Record<string, string>) {
+      const stats = this.dashboardStats
+      if (!stats) return '/queries'
+      return '/queries?' + new URLSearchParams({ start: stats.start, end: stats.end, ...filters }).toString()
+    },
+    domainLink(domain: string, blocked = false) {
+      return this.dashboardLink({ domain, ...(blocked ? { blocked: 'true' } : {}) })
+    },
+    clientLink(client: string, blocked = false) {
+      return this.dashboardLink({ client, ...(blocked ? { blocked: 'true' } : {}) })
+    },
+    upstreamLink(upstream: string) {
+      return this.dashboardLink({ source: 'upstream', upstream })
+    },
+    queryTypeLink(qtype: string) {
+      return this.dashboardLink({ qtype })
+    },
+    sourceLink(source: string) {
+      const ids: Record<string, string> = {
+        'Пакетный кэш': 'packet-cache',
+        'Правило блокировки': 'policy',
+        'Внешний DNS': 'upstream',
+        'DNS-кэш или локальная запись': 'dns-cache',
+      }
+      return this.dashboardLink({ source: ids[source] ?? 'other' })
+    },
+    responseCodeLink(rcode: string) {
+      return this.dashboardLink({ rcode })
+    },
+    responseCodeTone(rcode: string) {
+      if (rcode === 'NOERROR') return 'rcode-success'
+      if (rcode === 'SERVFAIL' || rcode === 'NETWORK_ERROR') return 'rcode-error'
+      if (rcode === 'NXDOMAIN' || rcode === 'REFUSED') return 'rcode-warning'
+      return 'rcode-other'
+    },
+    async loadDashboard() {
+      this.dashboardError = false
+      try {
+        const response = await fetch(`${api}/api/v1/analytics/dashboard?hours=${this.hours}`)
+        if (!response.ok) throw new Error()
+        this.dashboardStats = await response.json()
+      } catch {
+        this.dashboardStats = null
+        this.dashboardError = true
+      }
+    },
+    async load() {
+      if (!this.canReadAnalytics) return
+      this.loading = true
+      this.message = ''
+      const dashboard = this.loadDashboard()
+      try {
+        const response = await fetch(`${api}/api/v1/analytics/traffic?hours=${this.hours}&source=powerdns`)
+        if (response.status === 503) {
+          this.report = null
+          this.message = 'ClickHouse не подключён или временно недоступен.'
+        } else if (response.ok) {
+          this.report = await response.json()
+        } else {
+          throw new Error('Analytics request failed')
+        }
+      } catch {
+        this.report = null
+        this.message = 'Не удалось загрузить аналитику.'
+      } finally {
+        await dashboard
+        this.loading = false
+      }
+    },
+    async saveStorage() {
+      if (!this.canManageClickhouse) return
+      this.saving = true
+      this.setupMessage = ''
+      try {
+        if ((this.storage.reader_username && !this.storage.reader_password)
+            || (this.storage.writer_username && !this.storage.writer_password)) {
+          this.setupMessage = 'Для отдельных учётных записей укажите имя и пароль каждой. Сохранённые пароли не показываются.'
+          return
+        }
+        if (Boolean(this.storage.reader_username) !== Boolean(this.storage.writer_username)) {
+          this.setupMessage = 'Для раздельного доступа укажите обе учётные записи: чтения и записи.'
+          return
+        }
+        if (this.storage.reader_username && new Set([this.storage.username,
+            this.storage.reader_username, this.storage.writer_username]).size !== 3) {
+          this.setupMessage = 'Администратор схемы, читатель и писатель должны быть разными пользователями.'
+          return
+        }
+        const payload = { ...this.storage,
+          reader_username: this.storage.reader_username || null,
+          reader_password: this.storage.reader_username ? this.storage.reader_password : null,
+          writer_username: this.storage.writer_username || null,
+          writer_password: this.storage.writer_username ? this.storage.writer_password : null }
+        const response = await fetch(`${api}/api/v1/settings/clickhouse`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        if (response.ok) {
+          this.setupMessage = 'Соединение проверено. Схема инициализирована, настройки сохранены.'
+          this.storage.password = ''
+          this.storage.reader_password = ''
+          this.storage.writer_password = ''
+          await this.load()
+        } else {
+          const { detail } = await response.json()
+          const errors: Record<string, string> = {
+            invalid_setup_token: 'Для изменений войдите в панель через HTTPS.',
+            clickhouse_connection_failed: 'ClickHouse не принял соединение. Проверьте адрес, TLS и учётные данные.',
+            clickhouse_initialization_failed: 'Соединение установлено, но схема не создана. Проверьте права пользователя ClickHouse.',
+            clickhouse_role_permissions_invalid: 'У отдельных пользователей нет нужных прав SELECT или INSERT на таблицу dns_events.',
+            clickhouse_role_connection_failed: 'Не удалось подключиться от имени пользователя чтения или записи.',
+          }
+          this.setupMessage = typeof detail === 'string' && errors[detail] ||
+            'Не удалось сохранить настройки. Проверьте заполненные поля.'
+        }
+      } catch {
+        this.setupMessage = 'API недоступен. Проверьте состояние стенда.'
+      } finally {
+        this.saving = false
+      }
+    },
+    download() {
+      if (!this.report) return
+      const rows = this.report.buckets.map(row =>
+        [row.start, row.queries, row.blocked, row.cache_hits, row.cache_known,
+          row.latency_p50_ms, row.latency_p95_ms, row.latency_p99_ms].join(','),
+      )
+      const csv = ['start_utc,queries,blocked,cache_hits,cache_known,latency_p50_ms,latency_p95_ms,latency_p99_ms', ...rows].join('\r\n')
+      downloadCsv('dns-traffic.csv', csv)
+    },
+  },
+})

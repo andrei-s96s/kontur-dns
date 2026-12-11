@@ -1,0 +1,104 @@
+services:
+  dns-recursor:
+    build:
+      context: ../dns-engine
+      dockerfile: Containerfile
+    network_mode: host
+    command:
+      - "--forward-zones-recurse=${DNS_FORWARD_ZONES_RECURSE:-}"
+    volumes:
+      - dns-config:/var/lib/dns-config:ro
+      - dns-status:/var/lib/dns-status
+    tmpfs:
+      - /tmp
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "rec_control", "--socket-dir=/tmp", "ping"]
+      interval: 5s
+      timeout: 4s
+      retries: 6
+      start_period: 35s
+
+  web:
+    build:
+      context: ../frontend
+      dockerfile: Containerfile
+    ports:
+      - "127.0.0.1:${DNS_SECURITY_WEB_PORT:-18741}:80"
+    environment:
+      DNS_SECURITY_TLS_ENABLED: "0"
+    volumes:
+      - tls-config:/var/lib/dns-tls:ro
+      - tls-status:/var/lib/dns-tls-status
+    tmpfs:
+      - /run/dns-tls:rw,mode=0700
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Containerfile
+    networks:
+      - default
+      - analytics
+    volumes:
+      - api-state:/var/lib/dns-security
+      - dns-config:/var/lib/dns-config
+      - dns-status:/var/lib/dns-status
+      - tls-config:/var/lib/dns-tls
+      - tls-status:/var/lib/dns-tls-status:ro
+    environment:
+      DNS_FORWARD_ZONES_RECURSE: ${DNS_FORWARD_ZONES_RECURSE:-}
+      DNS_SECURITY_TLS_ENABLED: "0"
+    ports:
+      - "127.0.0.1:8088:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/healthz', timeout=2).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    profiles: [analytics]
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+    networks:
+      - analytics
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--host", "127.0.0.1", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  analytics:
+    internal: true
+
+volumes:
+  api-state:
+  clickhouse-data:
+  dns-config:
+  dns-status:
+  tls-config:
+  tls-status:

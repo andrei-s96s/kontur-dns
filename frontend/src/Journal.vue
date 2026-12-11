@@ -1,0 +1,447 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { downloadCsv } from './download'
+
+const props = defineProps<{ kind: 'queries' | 'audit'; canRead: boolean; canWrite?: boolean; range: string }>()
+interface Answer { name: string; type: string | number; data: string; ttl: number | null }
+interface Entry {
+  time: string | number
+  client?: string
+  name?: string
+  qtype?: string | number
+  rcode?: string | number
+  answers?: Answer[]
+  latency_ms?: number | null
+  cache_hit?: boolean | 0 | 1 | null
+  upstream_servers?: string[]
+  upstream_latency_ms?: number[]
+  outgoing_queries?: number | null
+  transport?: string | null
+  resolver?: string | null
+  tags?: string[]
+  action?: string
+  rule_name?: string
+  actor?: string
+  status?: number
+}
+
+const entries = ref<Entry[]>([])
+const enabled = ref<boolean | null>(null)
+const failed = ref(false)
+const truncated = ref(false)
+const detailDialog = ref<HTMLDialogElement | null>(null)
+const selected = ref<Entry | null>(null)
+const search = ref('')
+const queryType = ref(new URLSearchParams(props.range).get('qtype') ?? '')
+const responseCode = ref(new URLSearchParams(props.range).get('rcode') ?? '')
+const page = ref(1)
+const pageSize = 20
+const formatNumber = new Intl.NumberFormat('ru-RU')
+const rangeParams = computed(() => new URLSearchParams(props.range))
+const historyInterval = computed(() => {
+  const start = new Date(rangeParams.value.get('start') ?? '')
+  const end = new Date(rangeParams.value.get('end') ?? '')
+  if (Number.isNaN(+start) || Number.isNaN(+end) || end < start) return 'Некорректный интервал'
+  const format = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' })
+  return format.formatRange(start, end)
+})
+const historyFilters = computed(() => {
+  const params = rangeParams.value
+  const filters: string[] = []
+  if (params.get('client')) filters.push('Клиент: ' + params.get('client'))
+  if (params.get('domain')) filters.push('Домен: ' + params.get('domain'))
+  if (params.get('qtype')) filters.push('Тип: ' + params.get('qtype'))
+  if (params.get('rcode')) filters.push('Код ответа: ' + params.get('rcode'))
+  if (params.get('upstream')) filters.push('Upstream: ' + params.get('upstream'))
+  const sourceNames: Record<string, string> = {
+    'packet-cache': 'Пакетный кэш', 'dns-cache': 'DNS-кэш или локальный ответ',
+    upstream: 'Внешний DNS', policy: 'Блокировка политикой',
+  }
+  if (params.get('source')) filters.push('Источник: ' + (sourceNames[params.get('source')!] ?? params.get('source')))
+  if (params.get('blocked') === 'true') filters.push('Только блокировки')
+  return filters
+})
+function filterOptions(field: 'qtype' | 'rcode', selected: string) {
+  const values = entries.value.map(row => String(row[field] ?? ''))
+  return [...new Set([...values, selected].filter(Boolean))].sort()
+}
+const queryTypes = computed(() => filterOptions('qtype', queryType.value))
+const responseCodes = computed(() => filterOptions('rcode', responseCode.value))
+const activeFilterCount = computed(() => historyFilters.value.length
+  + [search.value.trim(), queryType.value, responseCode.value].filter(Boolean).length)
+const lines = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return entries.value.filter(row =>
+    (!queryType.value || String(row.qtype) === queryType.value) &&
+    (!responseCode.value || String(row.rcode) === responseCode.value) &&
+    (!term || JSON.stringify(row).toLowerCase().includes(term)),
+  )
+})
+const pages = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)))
+const visible = computed(() => lines.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const categoryPrefix = 'dns-security:category:'
+function verdict(row: Entry) {
+  if (row.rule_name) return row.rule_name
+  const ruleLabels: Record<string, string> = { allow: 'Разрешено', block: 'Заблокировано', log_continue: 'Отмечено' }
+  const policy = row.tags?.flatMap(tag => {
+    const match = /^dns-security:rule:(allow|block|log_continue):(.+)$/.exec(tag)
+    return match ? [ruleLabels[match[1]] + ' · ' + match[2]] : []
+  })
+  if (policy?.length) return policy.join(' · ')
+  const geoCountry = row.tags?.find(tag => tag.startsWith('dns-security:geo:'))?.split(':').at(-1)
+  if (row.tags?.includes('dns-security:geo-block')) return geoCountry ? `Геоблокировка · ${geoCountry}` : 'Геоблокировка'
+  const dgaScore = row.tags?.find(tag => tag.startsWith('dns-security:dga-score:'))?.split(':').at(-1)
+  if (row.tags?.includes('dns-security:dga-block')) return `Защита DGA · блокировка${dgaScore ? ` · балл ${dgaScore}` : ''}`
+  if (row.tags?.includes('dns-security:dga-review')) return `Защита DGA · на экспертизу${dgaScore ? ` · балл ${dgaScore}` : ''}`
+  if (row.tags?.includes('dns-security:local-record')) return 'Локальная запись'
+  if (row.tags?.includes('dns-security:allowlist')) return 'Исключение блокировки'
+  if (row.tags?.includes('dns-security:blocklist')) {
+    const sources = (row.tags ?? []).filter(tag => tag.startsWith('dns-security:feed:'))
+      .map(tag => tag.slice('dns-security:feed:'.length))
+    return sources.length ? `Список: ${sources.join(' · ')}` : 'Список блокировки'
+  }
+  if (row.tags?.includes('dns-security:category-block')) return 'Категория доменов'
+  return ''
+}
+const categories = (row: Entry) => (row.tags ?? []).filter(tag => tag.startsWith(categoryPrefix)).map(tag => tag.slice(categoryPrefix.length))
+function responseSource(row: Entry) {
+  if (row.cache_hit === true || row.cache_hit === 1) return 'Пакетный кэш'
+  if (row.tags?.includes('dns-security:local-record')) return 'Локальная запись'
+  if (row.tags?.includes('dns-security:geo-block')) return 'Геоблокировка'
+  if (row.action === 'block' || row.tags?.some(tag => tag.startsWith('dns-security:rule:block:'))
+      || row.tags?.includes('dns-security:blocklist') || row.tags?.includes('dns-security:category-block')) return 'Правило DNS'
+  if (row.tags?.includes('dns-security:dga-block') || row.tags?.includes('dns-security:dga-review')) return 'Анализ DGA'
+  if (row.upstream_servers?.length) return row.upstream_servers.join(', ')
+  if (row.outgoing_queries === 0) return 'DNS-кэш'
+  if (row.outgoing_queries != null && row.outgoing_queries > 0) return 'Внешний DNS · сервер не определён'
+  if (row.cache_hit === false || row.cache_hit === 0) return 'Нет данных'
+  return 'Нет данных'
+}
+const timestamp = (value: string | number) => new Date(typeof value === 'number' && value < 20_000_000_000 ? value * 1000 : value)
+const detailTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'medium' })
+const latency = (row: Entry) => row.latency_ms == null ? '—' : row.latency_ms.toFixed(2) + ' мс'
+const upstreamDetails = (row: Entry) => (row.upstream_servers ?? []).map((server, index) => {
+  const ms = row.upstream_latency_ms?.[index]
+  return server + (ms != null && ms > 0 ? ` · ${ms.toFixed(2)} мс` : '')
+}).join('  /  ')
+function policyOutcome(row: Entry) {
+  const tags = row.tags ?? []
+  if (row.action === 'block' || tags.some(tag => tag.startsWith('dns-security:rule:block:'))
+      || tags.includes('dns-security:blocklist') || tags.includes('dns-security:category-block')
+      || tags.includes('dns-security:geo-block') || tags.includes('dns-security:dga-block')) return 'Заблокировано политикой'
+  if (row.action === 'review' || tags.includes('dns-security:dga-review')) return 'Отправлено на экспертизу'
+  if (row.action === 'allow' || tags.some(tag => tag.startsWith('dns-security:rule:allow:'))
+      || tags.includes('dns-security:allowlist') || tags.includes('dns-security:local-record')) return 'Разрешено политикой'
+  return '—'
+}
+function responseTone(code: string | number | undefined) {
+  if (code === 'NOERROR' || code === 0 || code === '0') return 'is-success'
+  if (code === 'SERVFAIL' || code === 'NETWORK_ERROR') return 'is-error'
+  if (code === 'NXDOMAIN' || code === 'REFUSED') return 'is-warning'
+  return 'is-neutral'
+}
+
+async function openDetails(row: Entry) {
+  selected.value = row
+  await nextTick()
+  if (detailDialog.value && !detailDialog.value.open) detailDialog.value.showModal()
+}
+
+function csvCell(value: string | number | boolean | null | undefined) {
+  const text = String(value ?? '')
+  // Keep DNS-controlled text from being interpreted as a spreadsheet formula.
+  const safeText = typeof value === 'string' && /^\s*[=+@-]|^[\t\r\n]/.test(text) ? "'" + text : text
+  return '"' + safeText.replaceAll('"', '""') + '"'
+}
+
+function exportQueries() {
+  const rows = lines.value.map(row => [
+    timestamp(row.time).toISOString(), row.client, row.name, row.qtype, row.rcode,
+    JSON.stringify(row.answers ?? []), row.latency_ms, row.cache_hit, JSON.stringify(row.tags ?? []), row.action, row.rule_name,
+    JSON.stringify(row.upstream_servers ?? []), JSON.stringify(row.upstream_latency_ms ?? []),
+  ].map(csvCell).join(','))
+  downloadCsv('dns-queries.csv', '\uFEFF' + [
+    'time_utc,client,name,qtype,rcode,answers,latency_ms,cache_hit,tags,action,rule_name,upstream_servers,upstream_latency_ms',
+    ...rows,
+  ].join('\r\n'))
+}
+
+async function load() {
+  if (!props.canRead) return
+  try {
+    const path = props.kind === 'queries' ? '/api/v1/dns/queries' : '/api/v1/audit'
+    const response = await fetch(path + (props.range ? '?' + props.range : ''), { cache: 'no-store' })
+    if (!response.ok) throw new Error()
+    const data = await response.json()
+    entries.value = data.events
+    enabled.value = data.enabled ?? true
+    truncated.value = data.truncated ?? false
+    page.value = Math.min(page.value, pages.value)
+    failed.value = false
+  } catch {
+    failed.value = true
+  }
+}
+
+let timer: number | undefined
+watch(() => props.canRead, load, { immediate: true })
+onMounted(() => {
+  if (!props.range) timer = window.setInterval(load, 4000)
+})
+onUnmounted(() => window.clearInterval(timer))
+</script>
+
+<template>
+  <section class="panel" aria-label="Журнал">
+    <div v-if="range" class="panel-heading journal-period">
+      <div>
+        <h2>{{ rangeParams.get('blocked') === 'true' ? 'Блокировки за интервал' : 'Запросы за интервал' }}</h2>
+        <p>{{ historyInterval }}</p>
+        <div v-if="historyFilters.length" class="active-filter-list" aria-label="Активные фильтры">
+          <span v-for="filter in historyFilters" :key="filter">{{ filter }}</span>
+        </div>
+      </div>
+      <div class="controls">
+        <a href="/">К графику</a>
+        <a href="/queries">Последние запросы</a>
+      </div>
+    </div>
+    <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
+    <template v-else>
+      <div class="journal-toolbar">
+        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? 'запросов' : 'действий' }}</span></p>
+        <div class="controls">
+          <details class="journal-filter-menu">
+            <summary>Фильтры<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
+            <div class="journal-filter-popover">
+              <label>Поиск по журналу<input v-model="search" type="search" @input="page = 1" placeholder="Домен, IP-адрес или правило"></label>
+              <template v-if="kind === 'queries'">
+                <label>Тип запроса
+                  <select v-model="queryType" @change="page = 1">
+                    <option value="">Все типы</option>
+                    <option v-for="type in queryTypes" :key="type">{{ type }}</option>
+                  </select>
+                </label>
+                <label>Код ответа
+                  <select v-model="responseCode" @change="page = 1">
+                    <option value="">Все коды</option>
+                    <option v-for="code in responseCodes" :key="code">{{ code }}</option>
+                  </select>
+                </label>
+              </template>
+            </div>
+          </details>
+          <button v-if="kind === 'queries'" type="button" :disabled="failed || !enabled || !lines.length" @click="exportQueries">Скачать CSV</button>
+          <button type="button" @click="load">Обновить</button>
+        </div>
+      </div>
+      <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
+      <p v-if="failed" class="empty-state" role="status">Не удалось загрузить журнал.</p>
+      <p v-else-if="enabled === null" class="empty-state" role="status">Загружаем журнал…</p>
+      <p v-else-if="enabled === false" class="empty-state">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
+      <p v-else-if="!visible.length" class="empty-state">Нет записей для отображения.</p>
+      <div v-else class="journal-scroll" tabindex="0">
+        <table class="journal-table">
+          <colgroup v-if="kind === 'queries'">
+            <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
+            <col class="col-answer"><col class="col-source"><col class="col-latency">
+          </colgroup>
+          <colgroup v-else><col><col><col><col></colgroup>
+          <thead><tr v-if="kind === 'queries'">
+            <th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">DNS-запрос</th><th scope="col">Категория · правило</th>
+            <th scope="col">Ответ DNS</th><th scope="col">Источник ответа</th><th scope="col">Задержка</th>
+          </tr><tr v-else>
+            <th scope="col">Время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
+          </tr></thead>
+          <tbody><tr v-for="(row, index) in visible" :key="index" :class="{ 'query-row': kind === 'queries' }"
+              @click="kind === 'queries' && openDetails(row)">
+            <template v-if="kind === 'queries'">
+              <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
+              <td><code>{{ row.client || '—' }}</code></td>
+              <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code>{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
+              <td class="policy-cell">
+                <div v-if="categories(row).length" class="category-labels"><span>Категория</span>{{ categories(row).join(' · ') }}</div>
+                <div v-if="verdict(row)" class="policy-label"><span>Политика</span>{{ verdict(row) }}</div>
+                <span v-if="!categories(row).length && !verdict(row)" class="muted">Без совпадений</span>
+              </td>
+              <td><strong>{{ row.rcode }}</strong><small v-if="row.answers?.length" class="journal-subline"><code>{{ row.answers[0].data }}</code><span v-if="row.answers.length > 1"> +{{ row.answers.length - 1 }}</span></small></td>
+              <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ responseSource(row) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
+              <td>{{ latency(row) }}</td>
+            </template><template v-else>
+              <td>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</td>
+              <td>{{ row.actor }}</td><td>{{ row.action }}</td><td>{{ row.status }}</td>
+            </template>
+          </tr></tbody>
+        </table>
+      </div>
+      <div v-if="pages > 1" class="controls">
+        <button type="button" :disabled="page === 1" @click="page--">Назад</button>
+        <span>{{ page }} / {{ pages }}</span>
+        <button type="button" :disabled="page === pages" @click="page++">Далее</button>
+      </div>
+    </template>
+    <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null">
+      <template v-if="selected">
+        <header class="query-detail-heading">
+          <div class="query-detail-title-block">
+            <div class="detail-meta">
+              <span class="detail-chip">{{ selected.qtype || 'DNS' }}</span>
+              <span class="detail-chip" :class="responseTone(selected.rcode)">{{ selected.rcode || '—' }}</span>
+              <time>{{ detailTime.format(timestamp(selected.time)) }}</time>
+            </div>
+            <h2 id="query-detail-title">{{ selected.name }}</h2>
+            <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || 'DNS-запрос' }}</p>
+          </div>
+          <button class="detail-close" type="button" aria-label="Закрыть карточку" autofocus @click="detailDialog?.close()">×</button>
+        </header>
+
+        <section class="answer-summary" :class="responseTone(selected.rcode)" aria-label="Результат DNS-запроса">
+          <div class="answer-summary-head">
+            <div><span>Ответ резолвера</span><strong>{{ selected.rcode || 'Без кода' }}</strong></div>
+            <div class="answer-latency"><span>Задержка</span><strong>{{ latency(selected) }}</strong></div>
+          </div>
+          <ul v-if="selected.answers?.length" class="query-answers">
+            <li v-for="(answer, index) in selected.answers" :key="index">
+              <div><span class="answer-type">{{ answer.type }}</span><code>{{ answer.name }}</code></div>
+              <code class="answer-data">{{ answer.data }}</code>
+              <span v-if="answer.ttl != null" class="answer-ttl">TTL {{ answer.ttl }} с</span>
+            </li>
+          </ul>
+          <p v-else-if="selected.answers == null">Историческая запись содержит код ответа, но не сами DNS-записи.</p>
+          <p v-else-if="selected.rcode === 'NXDOMAIN' && policyOutcome(selected) === 'Заблокировано политикой'">Домен отклонён политикой: адресные записи не возвращались.</p>
+          <p v-else-if="selected.rcode === 'NXDOMAIN'">Домен не существует, поэтому DNS-записей нет.</p>
+          <p v-else-if="selected.rcode === 'NOERROR'">Записей запрошенного типа нет.</p>
+          <p v-else>В ответе нет DNS-записей.</p>
+        </section>
+
+        <div class="query-detail-grid">
+          <section class="query-detail-card">
+            <span class="detail-section-label">Источник ответа</span>
+            <strong>{{ responseSource(selected) }}</strong>
+            <small v-if="selected.upstream_servers?.length">DNS-серверы: {{ upstreamDetails(selected) }}</small>
+            <small v-else-if="selected.cache_hit === true || selected.cache_hit === 1">Ответ взят из пакетного кэша.</small>
+            <small v-else-if="selected.outgoing_queries === 0">Внешний запрос для этого ответа не понадобился.</small>
+          </section>
+          <section class="query-detail-card" :class="{ 'policy-blocked': policyOutcome(selected) === 'Заблокировано политикой' }">
+            <span class="detail-section-label">Решение политики</span>
+            <strong>{{ policyOutcome(selected) === '—' ? 'Без совпадений' : policyOutcome(selected) }}</strong>
+            <small>{{ verdict(selected) || 'Правило DNS не применялось.' }}</small>
+            <small v-if="categories(selected).length">Категории: {{ categories(selected).join(' · ') }}</small>
+          </section>
+        </div>
+        <nav v-if="canWrite && selected.name" class="query-rule-actions" aria-label="Создать правило для домена">
+          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=allow'">Разрешить домен</a>
+          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=block'">Блокировать домен</a>
+          <span class="field-hint">Откроется черновик. Проверьте его и сохраните DNS-настройки.</span>
+        </nav>
+
+        <details class="query-technical-details">
+          <summary>Сетевые сведения</summary>
+          <dl class="query-facts">
+            <div><dt>Пакетный кэш</dt><dd>{{ selected.cache_hit == null ? 'Нет данных' : selected.cache_hit ? 'Попадание' : 'Промах' }}</dd></div>
+            <div v-if="selected.outgoing_queries != null"><dt>Запросы к внешним DNS</dt><dd>{{ selected.outgoing_queries }}</dd></div>
+            <div v-if="selected.resolver"><dt>Резолвер</dt><dd><code>{{ selected.resolver }}</code></dd></div>
+          </dl>
+        </details>
+      </template>
+    </dialog>
+  </section>
+</template>
+
+<style scoped>
+.journal-scroll { overflow: auto; margin-bottom: 12px; }
+.journal-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.journal-result-count { margin: 0; color: var(--text); font: 500 14px/1.3 var(--mono); }
+.journal-result-count span { color: var(--muted); font: 400 13px/1.3 var(--sans); }
+.journal-filter-menu { position: relative; }
+.journal-filter-menu summary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--text); cursor: pointer; list-style: none; font-size: 13px; }
+.journal-filter-menu summary::-webkit-details-marker { display: none; }
+.journal-filter-menu summary::after { content: '⌄'; color: var(--muted); }
+.journal-filter-menu[open] summary { border-color: var(--accent); }
+.filter-count { display: inline-grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; border-radius: 99px; background: var(--accent-wash); color: var(--accent); font: 500 11px/1 var(--mono); }
+.journal-filter-popover { position: absolute; z-index: 10; top: calc(100% + 8px); right: 0; display: grid; gap: 12px; width: min(360px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: 0 16px 42px rgb(0 0 0 / .25); }
+.journal-filter-popover label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
+.journal-filter-popover input, .journal-filter-popover select { width: 100%; }
+.active-filter-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.active-filter-list span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 11px; }
+.journal-table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }
+.col-time { width: 9%; }
+.col-client { width: 12%; }
+.col-query { width: 21%; }
+.col-policy { width: 23%; }
+.col-answer { width: 14%; }
+.col-source { width: 15%; }
+.col-latency { width: 6%; }
+.journal-table th, .journal-table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.journal-table th { background: var(--sidebar); color: var(--muted); }
+.category-labels, .policy-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 4px; }
+.category-labels { color: var(--accent); }
+.category-labels span, .policy-label span { color: var(--muted); font-size: 11px; }
+.policy-label { color: var(--text); }
+.journal-subline { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.qtype-label { display: inline-block; margin-left: 7px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); font-size: 11px; }
+.source-label { overflow-wrap: anywhere; }
+.source-cache { color: var(--ok); }
+.muted { color: var(--muted); }
+.journal-table code { overflow-wrap: anywhere; }
+.journal-table td:first-child, .journal-table td:last-child { white-space: nowrap; }
+.query-row { cursor: pointer; }
+.query-row:hover, .query-row:focus-within { background: var(--hover); }
+.query-link { display: inline-flex; align-items: baseline; gap: 6px; min-height: 30px; padding: 0 3px; border: 0; background: transparent; color: var(--accent); text-align: left; font: 500 14px/1.4 var(--sans); }
+.query-link code { font: inherit; }
+.query-link span { font-size: 11px; }
+.query-detail { position: fixed; width: min(760px, calc(100% - 32px)); max-width: 760px; max-height: min(88dvh, 860px); margin: auto; padding: 0 0 22px; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 28px 90px rgb(0 0 0 / .35); }
+.query-detail::backdrop { background: rgb(5 10 7 / .62); backdrop-filter: blur(4px); }
+.query-detail-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 24px 26px 18px; }
+.query-detail-title-block { min-width: 0; }
+.query-detail-heading h2 { margin: 10px 0 7px; font-size: clamp(20px, 3vw, 27px); letter-spacing: -.025em; overflow-wrap: anywhere; }
+.detail-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
+.detail-chip { padding: 4px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--text); font: 500 11px/1 var(--mono); }
+.detail-chip.is-success { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); color: var(--ok); }
+.detail-chip.is-warning { border-color: #e9ae6580; color: #e9ae65; }
+.detail-chip.is-error { border-color: color-mix(in srgb, var(--error) 45%, var(--line)); color: var(--error); }
+.detail-client { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: 12px; }
+.detail-client code { color: var(--text); font: 400 12px/1.4 var(--mono); }
+.detail-close { display: grid; flex: 0 0 auto; width: 36px; min-height: 36px; place-items: center; padding: 0; border-radius: 50%; color: var(--muted); font-size: 23px; line-height: 1; }
+.detail-close:hover { color: var(--text); background: var(--hover); }
+.answer-summary { margin: 0 26px; padding: 17px 18px; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 12px; background: var(--input); }
+.answer-summary.is-success { border-inline-start-color: var(--ok); }
+.answer-summary.is-warning { border-inline-start-color: #e9ae65; }
+.answer-summary.is-error { border-inline-start-color: var(--error); }
+.answer-summary.is-neutral { border-inline-start-color: var(--muted); }
+.answer-summary-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
+.answer-summary-head > div { display: grid; gap: 4px; }
+.answer-summary-head span { color: var(--muted); font-size: 11px; }
+.answer-summary-head strong { color: var(--text); font: 500 14px/1.35 var(--mono); }
+.answer-summary-head .answer-latency { text-align: right; }
+.answer-summary > p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.query-answers { list-style: none; margin: 0; padding: 0; }
+.query-answers li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.query-answers li > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.answer-type { flex: 0 0 auto; align-self: flex-start; padding: 3px 6px; border-radius: 5px; background: var(--accent-wash); color: var(--accent); font: 500 10px/1 var(--mono); white-space: nowrap; overflow-wrap: normal; }
+.query-answers li > div code { min-width: 0; overflow-wrap: anywhere; }
+.query-answers li code { color: var(--text); font: 400 12px/1.4 var(--mono); }
+.query-answers .answer-data { grid-column: 1; overflow-wrap: anywhere; }
+.answer-ttl { grid-column: 2; grid-row: 2; color: var(--muted); font-size: 11px; }
+.query-detail-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 26px 0; }
+.query-detail-card { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--panel) 82%, var(--input)); }
+.query-detail-card.policy-blocked { border-color: color-mix(in srgb, var(--error) 35%, var(--line)); }
+.detail-section-label { color: var(--muted); font-size: 11px; }
+.query-detail-card strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }
+.query-detail-card small { color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.query-technical-details { margin: 14px 26px 0; border: 1px solid var(--line); border-radius: 12px; }
+.query-technical-details summary { padding: 12px 14px; color: var(--muted); cursor: pointer; font-size: 12px; }
+.query-technical-details[open] summary { border-bottom: 1px solid var(--line); }
+.query-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; margin: 20px 0 0; }
+.query-technical-details .query-facts { margin: 0; padding: 14px; }
+.query-facts dt { color: var(--muted); font-size: 11px; }
+.query-facts dd { margin: 3px 0 0; color: var(--text); font: 500 12px/1.45 var(--sans); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .query-detail { width: calc(100% - 16px); max-height: 94dvh; border-radius: 14px; }
+  .query-detail-heading { padding: 18px 16px 14px; }
+  .answer-summary { margin-inline: 16px; padding: 14px; }
+  .query-detail-grid { grid-template-columns: 1fr; margin-inline: 16px; }
+  .query-technical-details { margin-inline: 16px; }
+  .query-facts { grid-template-columns: 1fr 1fr; gap: 12px; }
+}
+</style>

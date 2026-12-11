@@ -1,0 +1,51 @@
+"""API compatibility for default-upstream selection modes."""
+
+import unittest
+
+from pydantic import ValidationError
+
+from dns_security_api.dns_settings import Settings, Snapshot
+
+
+class UpstreamSettingsTests(unittest.TestCase):
+    def test_old_snapshot_keeps_native_balanced_selection(self):
+        snapshot = Snapshot.model_validate({
+            "revision": "before-upstream-modes",
+            "settings": {"upstreams": [{"address": "192.0.2.53"}]},
+        })
+        self.assertEqual(snapshot.settings.upstream_mode, "balanced")
+        self.assertEqual(snapshot.settings.upstreams[0].port, 53)
+
+    def test_modes_round_trip_without_changing_forwarding_zones(self):
+        for mode in ("balanced", "parallel"):
+            with self.subTest(mode=mode):
+                settings = Settings.model_validate({
+                    "upstream_mode": mode,
+                    "upstreams": [{"address": "192.0.2.53"}, {"address": "2001:db8::53"}],
+                    "forwarding": [{
+                        "zone": "1.168.192.in-addr.arpa",
+                        "servers": [{"address": "192.168.1.53"}],
+                        "recursive": False,
+                    }],
+                })
+                restored = Settings.model_validate_json(settings.model_dump_json())
+                self.assertEqual(restored, settings)
+                self.assertEqual(restored.forwarding[0].zone, "1.168.192.in-addr.arpa")
+                self.assertFalse(restored.forwarding[0].recursive)
+
+    def test_independent_recursion_preserves_saved_selection(self):
+        settings = Settings(upstreams=[], upstream_mode="parallel")
+        self.assertEqual(settings.upstreams, [])
+        self.assertEqual(settings.upstream_mode, "parallel")
+
+    def test_unknown_mode_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            Settings(upstream_mode="fastest-ip")
+
+    def test_duplicate_upstream_does_not_amplify_parallel_queries(self):
+        with self.assertRaises(ValidationError):
+            Settings(upstreams=[{"address": "192.0.2.53"}, {"address": "192.0.2.53", "port": 53}])
+
+
+if __name__ == "__main__":
+    unittest.main()

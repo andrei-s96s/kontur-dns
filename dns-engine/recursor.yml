@@ -1,0 +1,12 @@
+{
+  "incoming": {
+    "listen": ["127.0.0.1:5354"],
+    "allow_from": ["127.0.0.0/8"]
+  },
+  "recursor": {
+    "lua_dns_script": "/etc/dns-security/policy.lua",
+    "socket_dir": "/tmp",
+    "auth_zones": [{"zone": "lab.test", "file": "/etc/dns-security/lab.test.zone"}]
+  },
+  "logging": {"quiet": true}
+}

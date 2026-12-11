@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!README.md
+!backend/
+!backend/**
+!policy-engine/
+!policy-engine/**
+!migrations/
+!migrations/clickhouse/
+!migrations/clickhouse/0001_initial.sql
+**/__pycache__/
