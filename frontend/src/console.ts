@@ -52,6 +52,7 @@ interface DashboardStats {
 }
 
 interface Server { address: string; port: number }
+interface UpstreamServer extends Server { transport?: 'auto' | 'udp' | 'tcp' | 'udp_tcp' | 'udp_tcp_parallel' }
 type DnsMode = 'recursive' | 'forward'
 type UpstreamMode = 'balanced' | 'parallel'
 interface Forwarding { zone: string; servers: Server[]; recursive: boolean; unsigned_zone: boolean }
@@ -94,7 +95,7 @@ interface DnsRule {
 }
 type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks'; networksText: string }
 interface Settings {
-  upstreams: Server[]
+  upstreams: UpstreamServer[]
   upstream_mode: UpstreamMode
   forwarding: Forwarding[]
   authoritative_zones: AuthoritativeZone[]
@@ -495,6 +496,9 @@ export default defineComponent({
   },
   methods: {
     newServer,
+    setUpstreamTransport(server: UpstreamServer, event: Event) {
+      server.transport = (event.target as HTMLSelectElement).value as UpstreamServer['transport']
+    },
     sectionPath,
     canViewSection(id: string): boolean {
       if (!this.accessCapabilities) return false

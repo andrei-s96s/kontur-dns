@@ -15,6 +15,18 @@ class UpstreamSettingsTests(unittest.TestCase):
         })
         self.assertEqual(snapshot.settings.upstream_mode, "balanced")
         self.assertEqual(snapshot.settings.upstreams[0].port, 53)
+        self.assertEqual(snapshot.settings.upstreams[0].transport, "auto")
+
+    def test_explicit_transports_require_parallel_mode_and_can_be_mixed(self):
+        upstreams = [
+            {"address": "192.0.2.53", "transport": "tcp"},
+            {"address": "192.0.2.54", "transport": "udp_tcp_parallel"},
+        ]
+        with self.assertRaises(ValidationError):
+            Settings.model_validate({"upstreams": upstreams})
+        settings = Settings.model_validate({"upstream_mode": "parallel", "upstreams": upstreams})
+        restored = Settings.model_validate_json(settings.model_dump_json())
+        self.assertEqual([server.transport for server in restored.upstreams], ["tcp", "udp_tcp_parallel"])
 
     def test_modes_round_trip_without_changing_forwarding_zones(self):
         for mode in ("balanced", "parallel"):

@@ -119,6 +119,11 @@ function responseSource(row: Entry) {
 }
 const timestamp = (value: string | number) => new Date(typeof value === 'number' && value < 20_000_000_000 ? value * 1000 : value)
 const detailTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'medium' })
+const auditTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' })
+function auditTimestamp(value: Entry['time']) {
+  const date = timestamp(value)
+  return Number.isNaN(+date) ? '—' : auditTime.format(date)
+}
 const latency = (row: Entry) => row.latency_ms == null ? '—' : row.latency_ms.toFixed(2) + ' мс'
 const upstreamDetails = (row: Entry) => (row.upstream_servers ?? []).map((server, index) => {
   const ms = row.upstream_latency_ms?.[index]
@@ -251,7 +256,7 @@ onUnmounted(() => window.clearInterval(timer))
             <th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">DNS-запрос</th><th scope="col">Категория · правило</th>
             <th scope="col">Ответ DNS</th><th scope="col">Источник ответа</th><th scope="col">Задержка</th>
           </tr><tr v-else>
-            <th scope="col">Время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
+            <th scope="col">Дата и время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
           </tr></thead>
           <tbody><tr v-for="(row, index) in visible" :key="index" :class="{ 'query-row': kind === 'queries' }"
               @click="kind === 'queries' && openDetails(row)">
@@ -268,7 +273,7 @@ onUnmounted(() => window.clearInterval(timer))
               <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ responseSource(row) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
               <td>{{ latency(row) }}</td>
             </template><template v-else>
-              <td>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</td>
+              <td><time :datetime="typeof row.time === 'string' ? row.time : undefined">{{ auditTimestamp(row.time) }}</time></td>
               <td>{{ row.actor }}</td><td>{{ row.action }}</td><td>{{ row.status }}</td>
             </template>
           </tr></tbody>

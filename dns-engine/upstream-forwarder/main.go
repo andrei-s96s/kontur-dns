@@ -24,10 +24,11 @@ import (
 const maxInflight = 1024
 
 type config struct {
-	Servers        []string `json:"servers"`
-	TimeoutMS      int      `json:"timeout_ms"`
-	Telemetry      string   `json:"telemetry"`
-	TelemetryToken string   `json:"telemetry_token"`
+	Servers        []string          `json:"servers"`
+	Transports     map[string]string `json:"transports"`
+	TimeoutMS      int               `json:"timeout_ms"`
+	Telemetry      string            `json:"telemetry"`
+	TelemetryToken string            `json:"telemetry_token"`
 }
 
 type result struct {
@@ -56,11 +57,12 @@ type telemetry struct {
 }
 
 type forwarder struct {
-	servers []string
-	timeout time.Duration
-	slots   chan struct{}
-	events  chan telemetry
-	token   string
+	servers    []string
+	transports map[string]string
+	timeout    time.Duration
+	slots      chan struct{}
+	events     chan telemetry
+	token      string
 }
 
 func validResponse(query, response *dns.Msg) bool {
@@ -91,12 +93,12 @@ func exchange(ctx context.Context, query *dns.Msg, address, transport string) (*
 	return response, nil
 }
 
-func queryServer(ctx context.Context, query *dns.Msg, address, transport string, extraAttempts *atomic.Int32) result {
+func queryServer(ctx context.Context, query *dns.Msg, address, transport string, tcpOnTruncation bool, extraAttempts *atomic.Int32) result {
 	started := time.Now()
 	copy := query.Copy()
 	copy.Id = dns.Id()
 	response, err := exchange(ctx, copy, address, transport)
-	if err == nil && response.Truncated && transport == "udp" {
+	if err == nil && response.Truncated && transport == "udp" && tcpOnTruncation {
 		extraAttempts.Add(1)
 		response, err = exchange(ctx, copy, address, "tcp")
 	}
@@ -112,17 +114,42 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 	defer cancel()
 	results := make(chan result, 2*len(f.servers))
 	var extraAttempts atomic.Int32
-	var baseAttempts atomic.Int32
-	launch := func(network string) {
-		baseAttempts.Add(int32(len(f.servers)))
-		for _, server := range f.servers {
-			go func(address string) { results <- queryServer(ctx, query, address, network, &extraAttempts) }(server)
+	baseAttempts, remaining := 0, 0
+	launch := func(address, network string, tcpOnTruncation bool) {
+		baseAttempts++
+		remaining++
+		go func() { results <- queryServer(ctx, query, address, network, tcpOnTruncation, &extraAttempts) }()
+	}
+	var legacyFallback []string
+	for _, server := range f.servers {
+		switch f.transports[server] {
+		case "udp", "tcp":
+			launch(server, f.transports[server], false)
+		case "udp_tcp_parallel":
+			launch(server, "udp", false)
+			launch(server, "tcp", false)
+		case "udp_tcp":
+			baseAttempts++
+			remaining++
+			go func(address string) {
+				udpCtx, stopUDP := context.WithTimeout(ctx, f.timeout/2)
+				response := queryServer(udpCtx, query, address, "udp", false, &extraAttempts)
+				stopUDP()
+				if response.message == nil && ctx.Err() == nil {
+					extraAttempts.Add(1)
+					response = queryServer(ctx, query, address, "tcp", false, &extraAttempts)
+				}
+				results <- response
+			}(server)
+		default:
+			launch(server, transport, true)
+			if transport == "udp" {
+				legacyFallback = append(legacyFallback, server)
+			}
 		}
 	}
-	launch(transport)
-	remaining := len(f.servers)
 	var fallback <-chan time.Time
-	if transport == "udp" {
+	if len(legacyFallback) > 0 {
 		timer := time.NewTimer(f.timeout / 2)
 		defer timer.Stop()
 		fallback = timer.C
@@ -132,18 +159,19 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 		case response := <-results:
 			remaining--
 			if response.message != nil {
-				response.attempts = int(baseAttempts.Load() + extraAttempts.Load())
+				response.attempts = baseAttempts + int(extraAttempts.Load())
 				return response
 			}
 		case <-fallback:
 			fallback = nil
-			remaining += len(f.servers)
-			launch("tcp")
+			for _, address := range legacyFallback {
+				launch(address, "tcp", false)
+			}
 		case <-ctx.Done():
-			return result{attempts: int(baseAttempts.Load() + extraAttempts.Load())}
+			return result{attempts: baseAttempts + int(extraAttempts.Load())}
 		}
 	}
-	return result{attempts: int(baseAttempts.Load() + extraAttempts.Load())}
+	return result{attempts: baseAttempts + int(extraAttempts.Load())}
 }
 
 func (f *forwarder) ServeDNS(writer dns.ResponseWriter, query *dns.Msg) {
@@ -230,6 +258,11 @@ func readConfig(path string) (config, error) {
 		if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
 			return cfg, errors.New("upstreams must be IP addresses with a valid port")
 		}
+		switch cfg.Transports[address] {
+		case "", "auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel":
+		default:
+			return cfg, errors.New("unsupported upstream transport")
+		}
 	}
 	if cfg.TimeoutMS == 0 {
 		cfg.TimeoutMS = 1200
@@ -271,7 +304,7 @@ func run(path, listen string) error {
 			return errors.New("upstream points to the forwarding helper")
 		}
 	}
-	handler := &forwarder{servers: cfg.Servers, timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond,
+	handler := &forwarder{servers: cfg.Servers, transports: cfg.Transports, timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond,
 		slots: make(chan struct{}, maxInflight), token: cfg.TelemetryToken}
 	if cfg.Telemetry != "" {
 		handler.events = make(chan telemetry, 2048)

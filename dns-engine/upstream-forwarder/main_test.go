@@ -266,3 +266,34 @@ func TestUDPResponseSizeIsHonouredAndTCPRetainsFullAnswer(t *testing.T) {
 		t.Fatalf("TCP did not retain the complete response: %v", err)
 	}
 }
+
+func TestExplicitTransportModes(t *testing.T) {
+	for _, test := range []struct {
+		mode     string
+		success  bool
+		attempts int
+	}{
+		{"udp", false, 1},
+		{"tcp", true, 1},
+		{"udp_tcp", true, 2},
+		{"udp_tcp_parallel", true, 2},
+	} {
+		t.Run(test.mode, func(t *testing.T) {
+			server := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) {
+				if _, tcp := w.RemoteAddr().(*net.TCPAddr); tcp {
+					_ = w.WriteMsg(answer(q, dns.RcodeSuccess))
+				} else {
+					response := answer(q, dns.RcodeSuccess)
+					response.Truncated = true
+					_ = w.WriteMsg(response)
+				}
+			})
+			f := resolver(server)
+			f.transports = map[string]string{server: test.mode}
+			result := f.resolve(question(), "udp")
+			if (result.message != nil) != test.success || result.attempts != test.attempts {
+				t.Fatalf("unexpected result for transport %s: %+v", test.mode, result)
+			}
+		})
+	}
+}

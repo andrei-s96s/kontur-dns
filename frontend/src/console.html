@@ -346,7 +346,8 @@
                   <legend>Выбор апстрима</legend>
                   <div class="mode-options">
                     <label class="mode-option">
-                      <input v-model="settings.upstream_mode" type="radio" name="upstream-mode" value="balanced">
+                      <input v-model="settings.upstream_mode" type="radio" name="upstream-mode" value="balanced"
+                        :disabled="settings.upstreams.some(server => server.transport && server.transport !== 'auto')">
                       <span><strong>Распределение нагрузки</strong><small>Один сервер за раз, с учётом скорости и доступности.</small></span>
                     </label>
                     <label class="mode-option">
@@ -356,14 +357,24 @@
                   </div>
                   <p v-if="settings.upstream_mode === 'parallel'" id="upstream-mode-hint" class="mode-hint">Ошибка или таймаут одного сервера не прерывают ожидание остальных. Каждый запрос без ответа в кэше отправляется всем апстримам.</p>
                   <p v-else id="upstream-mode-hint" class="mode-hint">PowerDNS выбирает сервер по статистике ответов и пробует другие при сбоях.</p>
-                  <p v-if="settings.upstreams.length === 1" class="mode-hint">С одним апстримом оба режима работают одинаково. Добавьте второй для параллельных запросов.</p>
+                  <p v-if="settings.upstreams.some(server => server.transport && server.transport !== 'auto')" class="mode-hint">Чтобы вернуться к распределению нагрузки, выберите «Авто» для всех серверов.</p>
                 </fieldset>
                 <div class="panel-heading"><h2>Серверы по умолчанию</h2><button type="button" :disabled="settings.upstreams.length >= 8" @click="settings.upstreams.push(newServer())">Добавить сервер</button></div>
                 <p v-if="!settings.upstreams.length" class="field-hint">Добавьте хотя бы один сервер, чтобы применить этот режим.</p>
                 <p v-else class="field-hint">Поддерживаются IPv4 и IPv6. Стандартный порт DNS — 53.</p>
-                <div v-for="(server, index) in settings.upstreams" :key="index" class="endpoint">
+                <div v-for="(server, index) in settings.upstreams" :key="index" class="endpoint"
+                  :class="{ 'endpoint-with-transport': settings.upstream_mode === 'parallel' }">
                   <label>IP-адрес <input v-model.trim="server.address" required placeholder="192.0.2.53" spellcheck="false"></label>
                   <label>Порт <input v-model.number="server.port" required type="number" min="1" max="65535"></label>
+                  <label v-if="settings.upstream_mode === 'parallel'" class="upstream-transport">Транспорт
+                    <select :value="server.transport ?? 'auto'" @change="setUpstreamTransport(server, $event)">
+                      <option value="auto">Авто</option>
+                      <option value="udp">Только UDP</option>
+                      <option value="tcp">Только TCP</option>
+                      <option value="udp_tcp">UDP, затем TCP при сбое</option>
+                      <option value="udp_tcp_parallel">UDP и TCP одновременно</option>
+                    </select>
+                  </label>
                   <button type="button" class="quiet" :aria-label="'Удалить сервер ' + (index + 1)" @click="settings.upstreams.splice(index, 1)">Удалить</button>
                 </div>
               </div>

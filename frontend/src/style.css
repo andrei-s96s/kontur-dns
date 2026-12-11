@@ -466,6 +466,7 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .fields > label { align-content: start; }
 .endpoint { align-items: end; }
 .endpoint { grid-template-columns: minmax(0, 1fr) minmax(70px, 95px); margin: 0 0 12px; }
+.endpoint-with-transport .upstream-transport { grid-column: 1 / -1; }
 .endpoint button { grid-column: 1 / -1; justify-self: start; }
 .endpoint.zone { grid-template-columns: minmax(0, 1fr); }
 .forward-rule { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -493,6 +494,8 @@ p.field-hint { margin: 0 0 12px; }
   .panel, .metrics > div { padding: 20px; }
   .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .endpoint { grid-template-columns: minmax(0, 1fr) 96px auto; }
+  .endpoint-with-transport { grid-template-columns: minmax(0, 1fr) 86px minmax(180px, 1fr) auto; }
+  .endpoint-with-transport .upstream-transport { grid-column: auto; }
   .endpoint.zone { grid-template-columns: minmax(0, 1fr) minmax(0, 180px) auto; }
   .endpoint button { grid-column: auto; }
 }

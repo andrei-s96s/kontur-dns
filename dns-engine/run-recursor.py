@@ -380,12 +380,13 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
         return None
     path = Path(directory) / "upstreams.json"
     telemetry_token = token_hex(32)
+    servers = {
+        (f"[{item['address']}]:{item['port']}" if ":" in item["address"] else f"{item['address']}:{item['port']}"):
+        item.get("transport", "auto") for item in settings["upstreams"]
+    }
     payload = {
-        "servers": [
-            f"[{item['address']}]:{item['port']}" if ":" in item["address"]
-            else f"{item['address']}:{item['port']}"
-            for item in settings["upstreams"]
-        ],
+        "servers": list(servers),
+        "transports": servers,
         # Leave time for the local response before Recursor's 1500ms deadline.
         "timeout_ms": 1200,
         "telemetry": getattr(journal, "telemetry_address", "") if settings.get("log_queries") else "",

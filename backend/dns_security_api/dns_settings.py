@@ -62,6 +62,10 @@ class Server(BaseModel):
         return self
 
 
+class UpstreamServer(Server):
+    transport: Literal["auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel"] = "auto"
+
+
 class Forwarding(BaseModel):
     zone: str
     servers: list[Server] = Field(min_length=1, max_length=8)
@@ -313,7 +317,7 @@ class DgaProtection(BaseModel):
 
 
 class Settings(BaseModel):
-    upstreams: list[Server] = Field(default_factory=list, max_length=8)
+    upstreams: list[UpstreamServer] = Field(default_factory=list, max_length=8)
     upstream_mode: Literal["balanced", "parallel"] = "balanced"
     forwarding: list[Forwarding] = Field(default_factory=list, max_length=128)
     authoritative_zones: list[AuthoritativeZone] = Field(default_factory=list, max_length=64)
@@ -348,6 +352,8 @@ class Settings(BaseModel):
             raise ValueError("DNS rule IDs must be unique")
         if len({(server.address, server.port) for server in self.upstreams}) != len(self.upstreams):
             raise ValueError("upstream servers must be unique by address and port")
+        if self.upstream_mode != "parallel" and any(server.transport != "auto" for server in self.upstreams):
+            raise ValueError("explicit upstream transports require parallel upstream mode")
         if len({rule.zone for rule in self.forwarding}) != len(self.forwarding):
             raise ValueError("forwarding zones must be unique")
         if len({zone.name for zone in self.authoritative_zones}) != len(self.authoritative_zones):
@@ -441,7 +447,7 @@ def initial() -> Snapshot:
                 address, _, port_text = address.rpartition(":")
                 address = address.strip("[]")
                 port = int(port_text)
-            servers.append(Server(address=address, port=port))
+            servers.append((UpstreamServer if zone == "." else Server)(address=address, port=port))
         if zone == ".":
             upstreams = servers
         else:
