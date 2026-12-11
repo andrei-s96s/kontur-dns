@@ -24,11 +24,12 @@ import (
 const maxInflight = 1024
 
 type config struct {
-	Servers        []string          `json:"servers"`
-	Transports     map[string]string `json:"transports"`
-	TimeoutMS      int               `json:"timeout_ms"`
-	Telemetry      string            `json:"telemetry"`
-	TelemetryToken string            `json:"telemetry_token"`
+	Servers        []string           `json:"servers"`
+	Transports     map[string]string  `json:"transports"`
+	Upstreams      []upstreamEndpoint `json:"upstreams"`
+	TimeoutMS      int                `json:"timeout_ms"`
+	Telemetry      string             `json:"telemetry"`
+	TelemetryToken string             `json:"telemetry_token"`
 }
 
 type result struct {
@@ -59,6 +60,7 @@ type telemetry struct {
 type forwarder struct {
 	servers    []string
 	transports map[string]string
+	upstreams  []upstreamEndpoint
 	timeout    time.Duration
 	slots      chan struct{}
 	events     chan telemetry
@@ -76,6 +78,10 @@ func validResponse(query, response *dns.Msg) bool {
 // exchange closes pending sockets when a winner cancels the shared context.
 func exchange(ctx context.Context, query *dns.Msg, address, transport string) (*dns.Msg, error) {
 	client := &dns.Client{Net: transport, UDPSize: dns.MaxMsgSize}
+	return exchangeClient(ctx, query, address, client)
+}
+
+func exchangeClient(ctx context.Context, query *dns.Msg, address string, client *dns.Client) (*dns.Msg, error) {
 	conn, err := client.DialContext(ctx, address)
 	if err != nil {
 		return nil, err
@@ -112,7 +118,13 @@ func queryServer(ctx context.Context, query *dns.Msg, address, transport string,
 func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 	ctx, cancel := context.WithTimeout(context.Background(), f.timeout)
 	defer cancel()
-	results := make(chan result, 2*len(f.servers))
+	upstreams := f.upstreams
+	if len(upstreams) == 0 {
+		for _, address := range f.servers {
+			upstreams = append(upstreams, upstreamEndpoint{Address: address, Transport: f.transports[address]})
+		}
+	}
+	results := make(chan result, 2*len(upstreams))
 	var extraAttempts atomic.Int32
 	baseAttempts, remaining := 0, 0
 	launch := func(address, network string, tcpOnTruncation bool) {
@@ -121,10 +133,15 @@ func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 		go func() { results <- queryServer(ctx, query, address, network, tcpOnTruncation, &extraAttempts) }()
 	}
 	var legacyFallback []string
-	for _, server := range f.servers {
-		switch f.transports[server] {
+	for _, endpoint := range upstreams {
+		server := endpoint.Address
+		switch endpoint.Transport {
 		case "udp", "tcp":
-			launch(server, f.transports[server], false)
+			launch(server, endpoint.Transport, false)
+		case "dot", "doh", "doq":
+			baseAttempts++
+			remaining++
+			go func() { results <- endpoint.queryEncrypted(ctx, query) }()
 		case "udp_tcp_parallel":
 			launch(server, "udp", false)
 			launch(server, "tcp", false)
@@ -249,17 +266,28 @@ func readConfig(path string) (config, error) {
 	if err = json.Unmarshal(payload, &cfg); err != nil {
 		return cfg, err
 	}
-	if len(cfg.Servers) < 1 || len(cfg.Servers) > 8 {
+	if len(cfg.Upstreams) == 0 {
+		for _, address := range cfg.Servers {
+			cfg.Upstreams = append(cfg.Upstreams, upstreamEndpoint{Address: address, Transport: cfg.Transports[address]})
+		}
+	}
+	if len(cfg.Upstreams) < 1 || len(cfg.Upstreams) > 8 {
 		return cfg, errors.New("configure between one and eight upstreams")
 	}
-	for _, address := range cfg.Servers {
+	for index := range cfg.Upstreams {
+		endpoint := &cfg.Upstreams[index]
+		address := endpoint.Address
 		host, port, err := net.SplitHostPort(address)
 		number, portErr := strconv.Atoi(port)
 		if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
 			return cfg, errors.New("upstreams must be IP addresses with a valid port")
 		}
-		switch cfg.Transports[address] {
+		switch endpoint.Transport {
 		case "", "auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel":
+		case "dot", "doh", "doq":
+			if err := endpoint.configureTLS(host, nil); err != nil {
+				return cfg, err
+			}
 		default:
 			return cfg, errors.New("unsupported upstream transport")
 		}
@@ -299,12 +327,12 @@ func run(path, listen string) error {
 		return err
 	}
 	defer udpListener.Close()
-	for _, address := range cfg.Servers {
-		if address == endpoint {
+	for _, upstream := range cfg.Upstreams {
+		if upstream.Address == endpoint {
 			return errors.New("upstream points to the forwarding helper")
 		}
 	}
-	handler := &forwarder{servers: cfg.Servers, transports: cfg.Transports, timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond,
+	handler := &forwarder{upstreams: cfg.Upstreams, timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond,
 		slots: make(chan struct{}, maxInflight), token: cfg.TelemetryToken}
 	if cfg.Telemetry != "" {
 		handler.events = make(chan telemetry, 2048)

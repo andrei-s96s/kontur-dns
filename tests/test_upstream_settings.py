@@ -28,6 +28,26 @@ class UpstreamSettingsTests(unittest.TestCase):
         restored = Settings.model_validate_json(settings.model_dump_json())
         self.assertEqual([server.transport for server in restored.upstreams], ["tcp", "udp_tcp_parallel"])
 
+    def test_encrypted_transports_can_share_address_and_port(self):
+        settings = Settings.model_validate({
+            "upstream_mode": "parallel",
+            "upstreams": [
+                {"address": "2001:db8::53", "transport": "dot"},
+                {"address": "2001:db8::53", "transport": "doq", "tls_name": "RESOLVER.EXAMPLE."},
+                {"address": "2001:db8::53", "transport": "doh", "doh_path": "/resolver"},
+                {"address": "2001:db8::53", "transport": "udp"},
+            ],
+        })
+        self.assertEqual([server.port for server in settings.upstreams], [853, 853, 443, 53])
+        self.assertEqual(settings.upstreams[0].tls_name, "2001:db8::53")
+        self.assertEqual(settings.upstreams[1].tls_name, "resolver.example")
+        self.assertEqual(Settings.model_validate_json(settings.model_dump_json()), settings)
+        with self.assertRaises(ValidationError):
+            Settings.model_validate({
+                "upstream_mode": "parallel",
+                "upstreams": [{"address": "192.0.2.53", "transport": "doh", "doh_path": "/dns-query?x=1"}],
+            })
+
     def test_modes_round_trip_without_changing_forwarding_zones(self):
         for mode in ("balanced", "parallel"):
             with self.subTest(mode=mode):

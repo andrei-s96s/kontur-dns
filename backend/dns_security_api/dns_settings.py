@@ -63,7 +63,30 @@ class Server(BaseModel):
 
 
 class UpstreamServer(Server):
-    transport: Literal["auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel"] = "auto"
+    transport: Literal["auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel", "dot", "doh", "doq"] = "auto"
+    tls_name: str = Field(default="", max_length=253)
+    doh_path: str = Field(default="/dns-query", max_length=1024)
+
+    @model_validator(mode="before")
+    @classmethod
+    def default_transport_port(cls, data):
+        if isinstance(data, dict) and "port" not in data and isinstance(data.get("transport"), str):
+            return {**data, "port": {"dot": 853, "doh": 443, "doq": 853}.get(data["transport"], 53)}
+        return data
+
+    @model_validator(mode="after")
+    def validate_tls(self):
+        if self.transport in {"dot", "doh", "doq"}:
+            name = self.tls_name.strip() or self.address
+            if "%" in name:
+                raise ValueError("TLS name must not contain an address scope")
+            try:
+                self.tls_name = str(ip_address(name))
+            except ValueError:
+                self.tls_name = normalize_zone(name)
+        if self.transport == "doh" and not re.fullmatch(r"/[A-Za-z0-9._~!$&'()*+,;=:@/-]*", self.doh_path):
+            raise ValueError("DoH path must be an absolute URL path without query or fragment")
+        return self
 
 
 class Forwarding(BaseModel):
@@ -350,8 +373,10 @@ class Settings(BaseModel):
                 rule.id = uuid5(NAMESPACE_URL, f"kontur-dns/rule/{index}/{identity}")
         if len({rule.id for rule in self.rules}) != len(self.rules):
             raise ValueError("DNS rule IDs must be unique")
-        if len({(server.address, server.port) for server in self.upstreams}) != len(self.upstreams):
-            raise ValueError("upstream servers must be unique by address and port")
+        if len({(server.address, server.port, server.transport,
+                 server.tls_name if server.transport in {"dot", "doh", "doq"} else "",
+                 server.doh_path if server.transport == "doh" else "") for server in self.upstreams}) != len(self.upstreams):
+            raise ValueError("upstream endpoints must be unique")
         if self.upstream_mode != "parallel" and any(server.transport != "auto" for server in self.upstreams):
             raise ValueError("explicit upstream transports require parallel upstream mode")
         if len({rule.zone for rule in self.forwarding}) != len(self.forwarding):

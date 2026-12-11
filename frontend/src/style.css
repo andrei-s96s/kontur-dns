@@ -192,6 +192,13 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .resolver-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 12px 16px; margin: 16px 0; }
 .resolver-facts dt { font-size: 13px; }
 .resolver-facts dd { margin-top: 4px; font: 600 17px/1.4 var(--sans); letter-spacing: -.01em; }
+.resolver-load { margin: 16px 0; padding: 14px 0 0; border-top: 1px solid var(--line); }
+.resolver-load h3 { margin: 0 0 10px; font-size: 14px; }
+.resolver-load-values { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 8px; margin: 0; }
+.resolver-load-values dt, .resolver-load-values small { font-size: 12px; color: var(--muted); }
+.resolver-load-values dd { margin: 3px 0 0; font-size: 17px; font-weight: 600; }
+.resolver-load-line { display: block; width: 100%; height: 56px; margin-top: 8px; border-bottom: 1px solid var(--line); }
+.resolver-load-line path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .resolver-links { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
 .overview-breakdowns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .breakdown-card { min-width: 0; min-height: 296px; padding: 18px; }
@@ -467,6 +474,7 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .endpoint { align-items: end; }
 .endpoint { grid-template-columns: minmax(0, 1fr) minmax(70px, 95px); margin: 0 0 12px; }
 .endpoint-with-transport .upstream-transport { grid-column: 1 / -1; }
+.upstream-tls-fields { grid-column: 1 / -1; display: grid; gap: 12px; }
 .endpoint button { grid-column: 1 / -1; justify-self: start; }
 .endpoint.zone { grid-template-columns: minmax(0, 1fr); }
 .forward-rule { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
@@ -496,6 +504,7 @@ p.field-hint { margin: 0 0 12px; }
   .endpoint { grid-template-columns: minmax(0, 1fr) 96px auto; }
   .endpoint-with-transport { grid-template-columns: minmax(0, 1fr) 86px minmax(180px, 1fr) auto; }
   .endpoint-with-transport .upstream-transport { grid-column: auto; }
+  .upstream-tls-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .endpoint.zone { grid-template-columns: minmax(0, 1fr) minmax(0, 180px) auto; }
   .endpoint button { grid-column: auto; }
 }

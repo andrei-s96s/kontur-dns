@@ -168,6 +168,19 @@
               <div><dt>Свои зоны</dt><dd>{{ savedRouteSummary?.authoritativeZones ?? '—' }}</dd></div>
               <div><dt>Запросы с запуска</dt><dd>{{ runtime?.stats.questions === undefined ? '—' : number(runtime.stats.questions) }}</dd></div>
             </dl>
+            <section class="resolver-load" aria-labelledby="resolver-load-heading">
+              <h3 id="resolver-load-heading">Нагрузка DNS</h3>
+              <p v-if="runtimeQps === null" class="field-hint">{{ runtime?.state === 'running' ? 'Ждём следующий замер.' : 'Нет данных о текущей нагрузке.' }}</p>
+              <template v-else>
+                <dl class="resolver-load-values">
+                  <div><dt>Текущая</dt><dd>{{ number(Number(runtimeQps.toFixed(1))) }} <small>запр./с</small></dd></div>
+                  <div><dt>Пик за минуту</dt><dd>{{ number(Number(peakQps.toFixed(1))) }} <small>запр./с</small></dd></div>
+                </dl>
+                <svg v-if="qpsLine" class="resolver-load-line" viewBox="0 0 120 42" preserveAspectRatio="none" aria-hidden="true">
+                  <path :d="qpsLine" vector-effect="non-scaling-stroke"/>
+                </svg>
+              </template>
+            </section>
             <div class="resolver-links">
               <a href="/forwarding">Пересылки по зонам</a>
               <a href="/cache">Диагностика кэша</a>
@@ -373,9 +386,20 @@
                       <option value="tcp">Только TCP</option>
                       <option value="udp_tcp">UDP, затем TCP при сбое</option>
                       <option value="udp_tcp_parallel">UDP и TCP одновременно</option>
+                      <option value="dot">DoT · TLS</option>
+                      <option value="doh">DoH · HTTPS</option>
+                      <option value="doq">DoQ · QUIC</option>
                     </select>
                   </label>
                   <button type="button" class="quiet" :aria-label="'Удалить сервер ' + (index + 1)" @click="settings.upstreams.splice(index, 1)">Удалить</button>
+                  <div v-if="server.transport === 'dot' || server.transport === 'doh' || server.transport === 'doq'" class="upstream-tls-fields">
+                    <label>Имя в TLS-сертификате
+                      <input v-model.trim="server.tls_name" placeholder="По умолчанию — IP сервера" spellcheck="false" maxlength="253">
+                    </label>
+                    <label v-if="server.transport === 'doh'">Путь DoH
+                      <input v-model.trim="server.doh_path" placeholder="/dns-query" required spellcheck="false" maxlength="1024">
+                    </label>
+                  </div>
                 </div>
               </div>
             </template>

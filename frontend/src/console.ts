@@ -52,7 +52,11 @@ interface DashboardStats {
 }
 
 interface Server { address: string; port: number }
-interface UpstreamServer extends Server { transport?: 'auto' | 'udp' | 'tcp' | 'udp_tcp' | 'udp_tcp_parallel' }
+interface UpstreamServer extends Server {
+  transport?: 'auto' | 'udp' | 'tcp' | 'udp_tcp' | 'udp_tcp_parallel' | 'dot' | 'doh' | 'doq'
+  tls_name?: string
+  doh_path?: string
+}
 type DnsMode = 'recursive' | 'forward'
 type UpstreamMode = 'balanced' | 'parallel'
 interface Forwarding { zone: string; servers: Server[]; recursive: boolean; unsigned_zone: boolean }
@@ -252,6 +256,7 @@ export default defineComponent({
     runtime: null as Runtime | null,
     runtimeQps: null as number | null,
     lastQpsSample: null as { count: number; time: number; revision: string | null } | null,
+    qpsHistory: [] as { time: number; rate: number }[],
     dnsMessage: '',
     dnsError: '',
     savingDns: false,
@@ -392,6 +397,19 @@ export default defineComponent({
       if (this.runtime?.state !== 'running' || this.runtimeQps === null) return ''
       return `${this.runtimeQps.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} запр./с`
     },
+    peakQps() {
+      return Math.max(0, ...this.qpsHistory.map(sample => sample.rate))
+    },
+    qpsLine() {
+      const end = this.qpsHistory.at(-1)?.time
+      if (end == null || this.qpsHistory.length < 2) return ''
+      const peak = this.peakQps || 1
+      return this.qpsHistory.map((sample, index) => {
+        const x = 120 - (end - sample.time) * 2
+        const y = 39 - sample.rate / peak * 36
+        return (index ? 'L' : 'M') + x + ' ' + y
+      }).join(' ')
+    },
     totals() {
       const buckets = this.report?.buckets ?? []
       return {
@@ -497,7 +515,13 @@ export default defineComponent({
   methods: {
     newServer,
     setUpstreamTransport(server: UpstreamServer, event: Event) {
-      server.transport = (event.target as HTMLSelectElement).value as UpstreamServer['transport']
+      const defaults = { dot: 853, doh: 443, doq: 853 }
+      const portFor = (mode: UpstreamServer['transport']) =>
+        mode === 'dot' || mode === 'doh' || mode === 'doq' ? defaults[mode] : 53
+      const next = (event.target as HTMLSelectElement).value as UpstreamServer['transport']
+      if (server.port === portFor(server.transport)) server.port = portFor(next)
+      server.transport = next
+      if (next === 'doh' && !server.doh_path) server.doh_path = '/dns-query'
     },
     sectionPath,
     canViewSection(id: string): boolean {
@@ -730,16 +754,25 @@ export default defineComponent({
         const previous = this.lastQpsSample
         if (runtime.state === 'running' && Number.isFinite(count) && Number.isFinite(sampleTime)) {
           if (previous && previous.revision === runtime.revision && sampleTime > previous.time && count >= previous.count) {
-            this.runtimeQps = (count - previous.count) / (sampleTime - previous.time)
+            const rate = (count - previous.count) / (sampleTime - previous.time)
+            this.runtimeQps = rate
+            this.qpsHistory = [...this.qpsHistory.filter(sample => sample.time > sampleTime - 60), { time: sampleTime, rate }]
+          } else if (!previous || previous.revision !== runtime.revision || count < previous.count) {
+            this.runtimeQps = null
+            this.qpsHistory = []
           }
           this.lastQpsSample = { count, time: sampleTime, revision: runtime.revision }
         } else {
           this.lastQpsSample = null
+          this.runtimeQps = null
+          this.qpsHistory = []
         }
         this.runtime = runtime
       } catch {
         this.runtime = null
         this.lastQpsSample = null
+        this.runtimeQps = null
+        this.qpsHistory = []
       }
     },
     async fetchFeedStatus() {

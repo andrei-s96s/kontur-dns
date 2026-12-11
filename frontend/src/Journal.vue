@@ -337,7 +337,7 @@ onUnmounted(() => window.clearInterval(timer))
         <nav v-if="canWrite && selected.name" class="query-rule-actions" aria-label="Создать правило для домена">
           <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=allow'">Разрешить домен</a>
           <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=block'">Блокировать домен</a>
-          <span class="field-hint">Откроется черновик. Проверьте его и сохраните DNS-настройки.</span>
+          <p class="field-hint">Правило вступит в силу после сохранения черновика.</p>
         </nav>
 
         <details class="query-technical-details">
@@ -409,11 +409,10 @@ onUnmounted(() => window.clearInterval(timer))
 .detail-client code { color: var(--text); font: 400 12px/1.4 var(--mono); }
 .detail-close { display: grid; flex: 0 0 auto; width: 36px; min-height: 36px; place-items: center; padding: 0; border-radius: 50%; color: var(--muted); font-size: 23px; line-height: 1; }
 .detail-close:hover { color: var(--text); background: var(--hover); }
-.answer-summary { margin: 0 26px; padding: 17px 18px; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 12px; background: var(--input); }
-.answer-summary.is-success { border-inline-start-color: var(--ok); }
-.answer-summary.is-warning { border-inline-start-color: #e9ae65; }
-.answer-summary.is-error { border-inline-start-color: var(--error); }
-.answer-summary.is-neutral { border-inline-start-color: var(--muted); }
+.answer-summary { margin: 0 26px; padding: 17px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--input); }
+.answer-summary.is-success { border-color: color-mix(in srgb, var(--ok) 42%, var(--line)); }
+.answer-summary.is-warning { border-color: #e9ae6580; }
+.answer-summary.is-error { border-color: color-mix(in srgb, var(--error) 45%, var(--line)); }
 .answer-summary-head { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .answer-summary-head > div { display: grid; gap: 4px; }
 .answer-summary-head span { color: var(--muted); font-size: 11px; }
@@ -434,6 +433,14 @@ onUnmounted(() => window.clearInterval(timer))
 .detail-section-label { color: var(--muted); font-size: 11px; }
 .query-detail-card strong { overflow-wrap: anywhere; font-size: 14px; font-weight: 500; }
 .query-detail-card small { color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.query-rule-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 26px 0; }
+.query-rule-actions a {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: var(--control-radius);
+  color: var(--text); font-size: 13px; text-decoration: none;
+}
+.query-rule-actions a:hover { border-color: var(--accent); background: var(--hover); }
+.query-rule-actions .field-hint { flex-basis: 100%; margin: 0; }
 .query-technical-details { margin: 14px 26px 0; border: 1px solid var(--line); border-radius: 12px; }
 .query-technical-details summary { padding: 12px 14px; color: var(--muted); cursor: pointer; font-size: 12px; }
 .query-technical-details[open] summary { border-bottom: 1px solid var(--line); }
@@ -446,7 +453,7 @@ onUnmounted(() => window.clearInterval(timer))
   .query-detail-heading { padding: 18px 16px 14px; }
   .answer-summary { margin-inline: 16px; padding: 14px; }
   .query-detail-grid { grid-template-columns: 1fr; margin-inline: 16px; }
-  .query-technical-details { margin-inline: 16px; }
+  .query-rule-actions, .query-technical-details { margin-inline: 16px; }
   .query-facts { grid-template-columns: 1fr 1fr; gap: 12px; }
 }
 </style>
