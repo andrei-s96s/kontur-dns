@@ -343,6 +343,7 @@ class DgaProtection(BaseModel):
 class Settings(BaseModel):
     upstreams: list[UpstreamServer] = Field(default_factory=list, max_length=8)
     upstream_mode: Literal["balanced", "parallel"] = "balanced"
+    single_label_forwarder: Server | None = None
     forwarding: list[Forwarding] = Field(default_factory=list, max_length=128)
     authoritative_zones: list[AuthoritativeZone] = Field(default_factory=list, max_length=64)
     blacklist: list[str] = Field(default_factory=lambda: ["ads.example.org"], max_length=20_000)
@@ -385,6 +386,8 @@ class Settings(BaseModel):
                 raise ValueError("backup upstreams require parallel upstream mode")
             if not any(server.priority == "primary" for server in self.upstreams):
                 raise ValueError("configure at least one primary upstream")
+        if self.single_label_forwarder and (self.upstream_mode != "parallel" or not self.upstreams):
+            raise ValueError("single-label forwarding requires parallel default upstreams")
         if len({rule.zone for rule in self.forwarding}) != len(self.forwarding):
             raise ValueError("forwarding zones must be unique")
         if len({zone.name for zone in self.authoritative_zones}) != len(self.authoritative_zones):

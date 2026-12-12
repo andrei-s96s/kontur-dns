@@ -379,9 +379,13 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
     health_file = Path(directory) / "upstream-health.json"
     health_file.unlink(missing_ok=True)
     telemetry_token = token_hex(32)
+    def endpoint_address(item):
+        address, port = item["address"], item["port"]
+        return f"[{address}]:{port}" if ":" in address else f"{address}:{port}"
+
     payload = {
         "upstreams": [{
-            "address": f"[{item['address']}]:{item['port']}" if ":" in item["address"] else f"{item['address']}:{item['port']}",
+            "address": endpoint_address(item),
             "transport": item.get("transport", "auto"),
             "tls_name": item.get("tls_name", ""),
             "doh_path": item.get("doh_path", "/dns-query"),
@@ -393,6 +397,8 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
         "telemetry": getattr(journal, "telemetry_address", "") if parallel and settings.get("log_queries") else "",
         "telemetry_token": telemetry_token,
     }
+    if parallel and settings.get("single_label_forwarder"):
+        payload["single_label_forwarder"] = endpoint_address(settings["single_label_forwarder"])
     path.write_text(json.dumps(payload))
     path.chmod(0o600)
     args = [str(BASE / "upstream-forwarder"), "--config", str(path), "--listen", listen]

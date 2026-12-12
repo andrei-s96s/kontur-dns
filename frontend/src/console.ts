@@ -112,6 +112,7 @@ interface DnsRule {
 type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks'; networksText: string }
 interface Settings {
   upstreams: UpstreamServer[]
+  single_label_forwarder?: Server | null
   upstream_mode: UpstreamMode
   forwarding: Forwarding[]
   authoritative_zones: AuthoritativeZone[]
@@ -1207,6 +1208,10 @@ export default defineComponent({
         return
       }
       const upstreams = this.dnsMode === 'forward' ? this.settings.upstreams : []
+      if (this.settings.single_label_forwarder && (this.settings.upstream_mode !== 'parallel' || !upstreams.length)) {
+        this.dnsError = 'Для пересылки коротких имён включите параллельные апстримы в разделе «Режим DNS» или отключите пересылку коротких имён.'
+        return
+      }
       if (upstreams.length && upstreams.every(server => server.priority === 'backup')) {
         this.dnsError = 'Укажите хотя бы один основной апстрим.'
         return

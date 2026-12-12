@@ -335,3 +335,35 @@ func TestUpstreamHealthReportsPartialConnectivityAndTimeout(t *testing.T) {
 		t.Fatalf("unexpected health probe result: %+v", row)
 	}
 }
+
+func TestSingleLabelForwardingKeepsShortNamesOffDefaultUpstreams(t *testing.T) {
+	defaultServer := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) {
+		_ = w.WriteMsg(answer(q, dns.RcodeSuccess))
+	})
+	shortServer := upstream(t, func(w dns.ResponseWriter, q *dns.Msg) {
+		code := dns.RcodeSuccess
+		if q.Question[0].Name == "unavailable." {
+			code = dns.RcodeServerFailure
+		}
+		_ = w.WriteMsg(answer(q, code))
+	})
+	f := resolver(defaultServer)
+	f.singleLabel = []upstreamEndpoint{{Address: shortServer, Transport: "udp_tcp"}}
+	for _, tc := range []struct {
+		name string
+		kind uint16
+		want string
+	}{
+		{"printer.", dns.TypeA, shortServer},
+		{"printer.", dns.TypeAAAA, shortServer},
+		{"printer.corp.example.", dns.TypeA, defaultServer},
+		{"com.", dns.TypeNS, defaultServer},
+		{".", dns.TypeNS, defaultServer},
+		{"unavailable.", dns.TypeA, ""},
+	} {
+		q := new(dns.Msg).SetQuestion(tc.name, tc.kind)
+		if got := f.resolve(q, "udp"); got.address != tc.want {
+			t.Fatalf("%s (%d) went through %q, expected %q", tc.name, tc.kind, got.address, tc.want)
+		}
+	}
+}

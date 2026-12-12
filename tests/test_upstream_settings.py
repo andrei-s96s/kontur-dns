@@ -8,6 +8,19 @@ from dns_security_api.dns_settings import Settings, Snapshot
 
 
 class UpstreamSettingsTests(unittest.TestCase):
+    def test_single_label_forwarding_requires_parallel_default_upstreams(self):
+        internal = {"address": "192.168.50.53"}
+        for settings in ({}, {"upstream_mode": "parallel"}):
+            with self.assertRaises(ValidationError):
+                Settings.model_validate({**settings, "single_label_forwarder": internal})
+        settings = Settings.model_validate({
+            "upstream_mode": "parallel",
+            "upstreams": [{"address": "192.0.2.53"}],
+            "single_label_forwarder": internal,
+        })
+        self.assertEqual(settings.single_label_forwarder.port, 53)
+        self.assertEqual(Settings.model_validate_json(settings.model_dump_json()), settings)
+
     def test_old_snapshot_keeps_native_balanced_selection(self):
         snapshot = Snapshot.model_validate({
             "revision": "before-upstream-modes",

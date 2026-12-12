@@ -28,6 +28,7 @@ type config struct {
 	Transports     map[string]string  `json:"transports"`
 	Upstreams      []upstreamEndpoint `json:"upstreams"`
 	HealthFile     string             `json:"health_file"`
+	SingleLabel    string             `json:"single_label_forwarder"`
 	TimeoutMS      int                `json:"timeout_ms"`
 	Telemetry      string             `json:"telemetry"`
 	TelemetryToken string             `json:"telemetry_token"`
@@ -59,13 +60,14 @@ type telemetry struct {
 }
 
 type forwarder struct {
-	servers    []string
-	transports map[string]string
-	upstreams  []upstreamEndpoint
-	timeout    time.Duration
-	slots      chan struct{}
-	events     chan telemetry
-	token      string
+	servers     []string
+	transports  map[string]string
+	upstreams   []upstreamEndpoint
+	singleLabel []upstreamEndpoint
+	timeout     time.Duration
+	slots       chan struct{}
+	events      chan telemetry
+	token       string
 }
 
 func validResponse(query, response *dns.Msg) bool {
@@ -124,6 +126,12 @@ func queryServer(ctx context.Context, query *dns.Msg, address, transport string,
 func (f *forwarder) resolve(query *dns.Msg, transport string) result {
 	ctx, cancel := context.WithTimeout(context.Background(), f.timeout)
 	defer cancel()
+	if len(f.singleLabel) > 0 && len(query.Question) == 1 {
+		question := query.Question[0]
+		if (question.Qtype == dns.TypeA || question.Qtype == dns.TypeAAAA) && dns.CountLabel(question.Name) == 1 {
+			return resolveGroup(ctx, query, transport, f.singleLabel, f.timeout)
+		}
+	}
 	upstreams := f.upstreams
 	if len(upstreams) == 0 {
 		for _, address := range f.servers {
@@ -318,10 +326,9 @@ func readConfig(path string) (config, error) {
 		default:
 			return cfg, errors.New("unsupported upstream priority")
 		}
-		host, port, err := net.SplitHostPort(address)
-		number, portErr := strconv.Atoi(port)
-		if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
-			return cfg, errors.New("upstreams must be IP addresses with a valid port")
+		host, err := endpointHost(address)
+		if err != nil {
+			return cfg, err
 		}
 		switch endpoint.Transport {
 		case "", "auto", "udp", "tcp", "udp_tcp", "udp_tcp_parallel":
@@ -336,6 +343,11 @@ func readConfig(path string) (config, error) {
 	if primaries == 0 {
 		return cfg, errors.New("configure at least one primary upstream")
 	}
+	if cfg.SingleLabel != "" {
+		if _, err := endpointHost(cfg.SingleLabel); err != nil {
+			return cfg, err
+		}
+	}
 	if cfg.TimeoutMS == 0 {
 		cfg.TimeoutMS = 1200
 	}
@@ -349,6 +361,15 @@ func readConfig(path string) (config, error) {
 		}
 	}
 	return cfg, nil
+}
+
+func endpointHost(address string) (string, error) {
+	host, port, err := net.SplitHostPort(address)
+	number, portErr := strconv.Atoi(port)
+	if err != nil || net.ParseIP(host) == nil || portErr != nil || number < 1 || number > 65535 {
+		return "", errors.New("upstreams must be IP addresses with a valid port")
+	}
+	return host, nil
 }
 
 func run(path, listen string) error {
@@ -378,6 +399,12 @@ func run(path, listen string) error {
 	}
 	handler := &forwarder{upstreams: cfg.Upstreams, timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond,
 		slots: make(chan struct{}, maxInflight), token: cfg.TelemetryToken}
+	if cfg.SingleLabel != "" {
+		if cfg.SingleLabel == endpoint {
+			return errors.New("single-label upstream points to the forwarding helper")
+		}
+		handler.singleLabel = []upstreamEndpoint{{Address: cfg.SingleLabel, Transport: "udp_tcp"}}
+	}
 	if cfg.Telemetry != "" {
 		handler.events = make(chan telemetry, 2048)
 		go emitTelemetry(cfg.Telemetry, handler.events)

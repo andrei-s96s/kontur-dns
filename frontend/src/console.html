@@ -360,7 +360,7 @@
                   <div class="mode-options">
                     <label class="mode-option">
                       <input v-model="settings.upstream_mode" type="radio" name="upstream-mode" value="balanced"
-                        :disabled="settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')">
+                        :disabled="!!settings.single_label_forwarder || settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')">
                       <span><strong>Распределение нагрузки</strong><small>Один сервер за раз, с учётом скорости и доступности.</small></span>
                     </label>
                     <label class="mode-option">
@@ -371,6 +371,7 @@
                   <p v-if="settings.upstream_mode === 'parallel'" id="upstream-mode-hint" class="mode-hint">Основные серверы опрашиваются одновременно. При отказе или истечении половины общего срока ожидания запрос направляется резервным.</p>
                   <p v-else id="upstream-mode-hint" class="mode-hint">PowerDNS выбирает сервер по статистике ответов и пробует другие при сбоях.</p>
                   <p v-if="settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')" class="mode-hint">Для распределения нагрузки выберите «Авто» и роль «Основной» для всех серверов.</p>
+                  <p v-if="settings.single_label_forwarder" class="mode-hint">Для распределения нагрузки сначала отключите короткие имена в разделе «Пересылки по зонам».</p>
                 </fieldset>
                 <div class="panel-heading"><h2>Серверы по умолчанию</h2><button type="button" :disabled="settings.upstreams.length >= 8" @click="settings.upstreams.push(newUpstream())">Добавить сервер</button></div>
                 <p v-if="!settings.upstreams.length" class="field-hint">Добавьте хотя бы один сервер, чтобы применить этот режим.</p>
@@ -417,6 +418,19 @@
               </div>
             </template>
             <template v-else-if="section === 'forwarding'">
+              <section class="forward-rule">
+                <h2>Короткие имена</h2>
+                <label class="checkbox">
+                  <input type="checkbox" :checked="!!settings.single_label_forwarder"
+                    @change="settings.single_label_forwarder = settings.single_label_forwarder ? null : newServer()">
+                  Пересылать имена без домена на отдельный DNS-сервер
+                </label>
+                <p class="field-hint">Запросы A и AAAA для имён вроде <code>printer</code> будут отправляться на этот сервер. Нужен режим параллельных апстримов.</p>
+                <div v-if="settings.single_label_forwarder" class="endpoint">
+                  <label>IP-адрес <input v-model.trim="settings.single_label_forwarder.address" required placeholder="192.0.2.53" spellcheck="false"></label>
+                  <label>Порт <input v-model.number="settings.single_label_forwarder.port" required type="number" min="1" max="65535"></label>
+                </div>
+              </section>
               <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="settings.forwarding.push({zone: '', recursive: true, unsigned_zone: false, servers: [newServer()]})">Добавить зону</button></div>
               <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>
               <p v-else class="field-hint">Правило для <code>corp.example</code> действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например <code>1.168.192.in-addr.arpa</code>.</p>
