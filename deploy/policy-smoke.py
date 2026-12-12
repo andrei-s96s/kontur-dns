@@ -78,7 +78,7 @@ def main():
     runner.FEEDS = Path(temporary.name) / "feeds.json"
     runner.GEO_PREFIXES.write_text(json.dumps({"countries": {"US": {"ipv4": ["192.0.2.0/24"], "ipv6": ["2001:db8::/32"]}}}))
     endpoint = {"address": "127.0.0.3", "port": server.server_address[1]}
-    settings = {"upstreams": [endpoint], "upstream_mode": "balanced",
+    settings = {"upstreams": [], "upstream_mode": "balanced",
         "forwarding": [{"zone": "example", "servers": [endpoint], "recursive": True, "unsigned_zone": True}],
         "blacklist": ["blocked.example"], "allowlist": [], "feeds": [], "categories": [], "rules": [], "local_records": [],
         "cache": {"packet_enabled": True, "packet_entries": 10000, "record_entries": 10000, "packet_exclusions": ["uncached.example"]},
