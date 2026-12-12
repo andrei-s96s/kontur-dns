@@ -111,6 +111,30 @@ local function apply_rules(dq, name, matched_categories)
   end
 end
 
+local function short_name_alias(dq, name)
+  if not short_name_suffix or short_name_suffix == "" or not name:match("^[a-z0-9][a-z0-9-]*$")
+      or (dq.qtype ~= pdns.A and dq.qtype ~= pdns.AAAA) then
+    return false
+  end
+  local target = name .. "." .. short_name_suffix
+  if #target > 253 then
+    dq.rcode = pdns.SERVFAIL
+    return true
+  end
+  local listed, blocked, allowed, matched_categories = classify(dq, target)
+  local decision = apply_rules(dq, target, matched_categories)
+  if decision == true then return true end
+  if blocking_enabled and decision == nil and not allowed and (listed or blocked) then
+    dq:addPolicyTag(listed and "dns-security:blocklist" or "dns-security:category-block")
+    dq.rcode = blocked_rcode
+    return true
+  end
+  dq:addAnswer(pdns.CNAME, target .. ".", 60)
+  dq.followupFunction = "followCNAMERecords"
+  dq.rcode = pdns.NOERROR
+  return true
+end
+
 function preresolve(dq)
   local name = dq.qname:toString():lower():gsub("%.$", "")
   local suffix = name
@@ -142,10 +166,11 @@ function preresolve(dq)
     return true
   end
   local result = apply_rules(dq, name, matched_categories)
-  if result ~= nil then return result end
+  if result == true then return true end
+  if result == false then return short_name_alias(dq, name) end
   if allowed then
     dq:addPolicyTag("dns-security:allowlist")
-    return false
+    return short_name_alias(dq, name)
   end
   if dga_enabled then
     local score = dga_score(name)
@@ -164,7 +189,7 @@ function preresolve(dq)
     dq.rcode = blocked_rcode
     return true
   end
-  return false
+  return short_name_alias(dq, name)
 end
 
 function postresolve(dq)

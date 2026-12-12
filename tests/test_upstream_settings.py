@@ -21,6 +21,21 @@ class UpstreamSettingsTests(unittest.TestCase):
         self.assertEqual(settings.single_label_forwarder.port, 53)
         self.assertEqual(Settings.model_validate_json(settings.model_dump_json()), settings)
 
+    def test_single_label_suffix_uses_matching_forward_zone(self):
+        server = {"address": "192.168.50.53"}
+        settings = {
+            "upstream_mode": "parallel",
+            "upstreams": [{"address": "192.0.2.53"}],
+            "single_label_forwarder": server,
+            "single_label_suffix": "CORP.EXAMPLE.",
+        }
+        with self.assertRaises(ValidationError):
+            Settings.model_validate(settings)
+        configured = Settings.model_validate({
+            **settings, "forwarding": [{"zone": "corp.example", "servers": [server]}],
+        })
+        self.assertEqual(configured.single_label_suffix, "corp.example")
+
     def test_old_snapshot_keeps_native_balanced_selection(self):
         snapshot = Snapshot.model_validate({
             "revision": "before-upstream-modes",

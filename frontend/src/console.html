@@ -430,6 +430,10 @@
                   <label>IP-адрес <input v-model.trim="settings.single_label_forwarder.address" required placeholder="192.0.2.53" spellcheck="false"></label>
                   <label>Порт <input v-model.number="settings.single_label_forwarder.port" required type="number" min="1" max="65535"></label>
                 </div>
+                <label v-if="settings.single_label_forwarder" class="field">Добавлять доменный суффикс
+                  <input v-model.trim="settings.single_label_suffix" placeholder="corp.example" maxlength="253" spellcheck="false">
+                  <small>Для суффикса нужна пересылка одноимённой зоны на тот же DNS-сервер. Пустое поле передаёт имя как есть.</small>
+                </label>
               </section>
               <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="settings.forwarding.push({zone: '', recursive: true, unsigned_zone: false, servers: [newServer()]})">Добавить зону</button></div>
               <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>

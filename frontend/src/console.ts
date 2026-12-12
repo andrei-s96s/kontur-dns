@@ -113,6 +113,7 @@ type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'netwo
 interface Settings {
   upstreams: UpstreamServer[]
   single_label_forwarder?: Server | null
+  single_label_suffix?: string
   upstream_mode: UpstreamMode
   forwarding: Forwarding[]
   authoritative_zones: AuthoritativeZone[]

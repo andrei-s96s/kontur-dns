@@ -284,7 +284,10 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
         + f"local dga_block_threshold = {json.dumps(dga_block_threshold)}\n"
         + "local user_rules = {" + ",\n".join(rule_entries) + "}\n"
         + f"local blocking_enabled = {enabled}\n"
-        f"local blocked_rcode = pdns.{response}\n" + script,
+        f"local blocked_rcode = pdns.{response}\n"
+        + "local short_name_suffix = " + json.dumps((settings or {}).get("single_label_suffix", "")
+                                                       if (settings or {}).get("single_label_forwarder") else "") + "\n"
+        + script,
         encoding="utf-8",
     )
     recursor["lua_dns_script"] = str(directory / "policy.lua")
@@ -397,7 +400,7 @@ def launch_forwarder(directory, settings, journal=None, listen="127.0.0.1:0"):
         "telemetry": getattr(journal, "telemetry_address", "") if parallel and settings.get("log_queries") else "",
         "telemetry_token": telemetry_token,
     }
-    if parallel and settings.get("single_label_forwarder"):
+    if parallel and settings.get("single_label_forwarder") and not settings.get("single_label_suffix"):
         payload["single_label_forwarder"] = endpoint_address(settings["single_label_forwarder"])
     path.write_text(json.dumps(payload))
     path.chmod(0o600)
