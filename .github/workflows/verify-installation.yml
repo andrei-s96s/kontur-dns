@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.1
+        default: v0.1.0-alpha.2
 
 permissions:
   contents: read
@@ -42,20 +42,70 @@ jobs:
           echo 'Installer completed and resolved names over UDP and TCP.'
 
           sudo python3 - "$private" "$address" <<'PY'
-          import http.cookiejar, json, ssl, sys
+          import http.cookiejar, json, secrets, ssl, sys, time
           from pathlib import Path
+          from urllib.error import HTTPError
           from urllib.request import HTTPSHandler, HTTPCookieProcessor, Request, build_opener
 
           private = Path(sys.argv[1])
           endpoint = f"https://{sys.argv[2]}:18741"
           context = ssl.create_default_context(cafile=str(private / "panel.crt"))
-          client = build_opener(HTTPSHandler(context=context), HTTPCookieProcessor(http.cookiejar.CookieJar()))
-          request = Request(endpoint + "/api/v1/auth/login",
-              data=json.dumps({"username": "admin", "password": (private / "password").read_text().strip()}).encode(),
-              headers={"Content-Type": "application/json"})
-          with client.open(request, timeout=10) as response:
-              assert response.status == 204
-          with client.open(endpoint + "/api/v1/dns/status", timeout=10) as response:
-              assert json.load(response)["state"] == "running"
+          cookies = http.cookiejar.CookieJar()
+          client = build_opener(HTTPSHandler(context=context), HTTPCookieProcessor(cookies))
+          password = (private / "password").read_text().strip()
+
+          def request(path, body=None, method=None):
+              req = Request(endpoint + path, method=method,
+                            data=json.dumps(body).encode() if body is not None else None,
+                            headers={"Content-Type": "application/json"})
+              with client.open(req, timeout=110) as response:
+                  data = response.read()
+                  return response.status, json.loads(data) if data else None
+
+          def sign_in():
+              status, _ = request("/api/v1/auth/login", {"username": "admin", "password": password})
+              assert status == 204
+
+          def wait_dns(revision):
+              for _ in range(30):
+                  status = request("/api/v1/dns/status")[1]
+                  if status["state"] == "running" and status["revision"] == revision:
+                      return
+                  time.sleep(1)
+              raise AssertionError("DNS revision did not apply")
+
+          sign_in()
+          assert request("/api/v1/dns/status")[1]["state"] == "running"
           print("Verified HTTPS, administrator login and protected DNS status.")
+
+          settings_path = "/api/v1/dns/settings"
+          backup_path = "/api/v1/backup/full"
+          original = request(settings_path)[1]["settings"]
+          passphrase = secrets.token_urlsafe(32)
+          archive = request(backup_path + "/export", {
+              "current_password": password, "passphrase": passphrase,
+          })[1]
+          changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
+          update = request(settings_path, changed, method="PUT")[1]
+          wait_dns(update["revision"])
+          proof = {"archive": archive, "passphrase": passphrase}
+          preview = request(backup_path + "/validate", proof)[1]
+          old_session = next(cookie.value for cookie in cookies if cookie.name == "dns_console_session")
+          request(backup_path + "/restore", {
+              **proof, "current_password": password, "confirm": True,
+              "expected_revision": preview["base_revision"], "expected_state": preview["expected_state"],
+          })
+          try:
+              old_client = build_opener(HTTPSHandler(context=context))
+              old_client.open(Request(endpoint + settings_path,
+                  headers={"Cookie": f"dns_console_session={old_session}"}), timeout=10).close()
+          except HTTPError as error:
+              assert error.code == 401
+          else:
+              raise AssertionError("Restore left the old session active")
+          sign_in()
+          restored = request(settings_path)[1]
+          assert restored["settings"]["blocking_enabled"] == original["blocking_enabled"]
+          wait_dns(restored["revision"])
+          print("Verified encrypted export, validation, restore, session invalidation and renewed login.")
           PY

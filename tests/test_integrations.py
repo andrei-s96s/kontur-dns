@@ -199,6 +199,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             entry.entry_dn = "cn=renamed,dc=example"
             second = integrations.authenticate_directory("someone", "user-password")
             self.assertEqual(first["directory_id"], second["directory_id"])
+            qualified = integrations.authenticate_directory("someone@corp.example", "user-password")
+            self.assertEqual(service.search.call_args.args[1], "(userPrincipalName=someone@corp.example)")
+            self.assertEqual(qualified["directory_id"], first["directory_id"])
+            self.assertEqual(qualified["username"], "someone")
+            entry.entry_attributes_as_dict["memberOf"] = []
+            self.assertIsNone(integrations.authenticate_directory("someone@corp.example", "user-password"))
+            entry.entry_attributes_as_dict["memberOf"] = ["CN=OPERATORS,DC=EXAMPLE"]
             user_connection.bind.return_value = False
             self.assertIsNone(integrations.authenticate_directory("someone", "wrong"))
             service.unbind.assert_called()
@@ -209,6 +216,33 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(integrations, "authenticate_directory", return_value=first):
             self.assertTrue(integrations.verify_directory_password({**first, "id": "ldap:" + first["directory_id"]}, "password"))
             self.assertFalse(integrations.verify_directory_password({**first, "directory_id": "different"}, "password"))
+
+    async def test_ad_primary_group_matches_full_domain_sid(self):
+        self.config(ldap=True)
+        settings = integrations.LdapSettings.model_validate(integrations.read_config()["ldap"])
+        sid = bytes.fromhex("010500000000000515000000010000000200000003000000e9030000")
+        expected = r"(&(objectClass=group)(objectSid=\01\05\00\00\00\00\00\05\15\00\00\00\01\00\00\00\02\00\00\00\03\00\00\00\00\02\00\00))"
+        entry = SimpleNamespace(entry_dn="cn=someone,dc=example", entry_attributes_as_dict={
+            "sAMAccountName": ["someone"], "primaryGroupID": [512],
+        }, entry_raw_attributes={"objectSid": [sid]})
+        service = Mock(result={"result": 0})
+
+        def search(base, query, **kwargs):
+            if base == settings.base_dn:
+                self.assertIn("primaryGroupID", kwargs["attributes"])
+                self.assertIn("objectSid", kwargs["attributes"])
+                service.entries = [entry]
+                return
+            self.assertEqual(base, settings.groups[0].group_dn)
+            service.entries = [Mock()] if query == expected else []
+
+        service.search.side_effect = search
+        with patch.object(integrations, "_service_connection", return_value=(settings, service)), \
+                patch.object(integrations, "_ldap_connection", return_value=Mock()):
+            principal = integrations.authenticate_directory("someone@corp.example", "user-password")
+            self.assertEqual(principal["role"], "operator")
+            entry.entry_raw_attributes["objectSid"] = [sid[:20] + b"\x04" + sid[21:]]
+            self.assertIsNone(integrations.authenticate_directory("someone@corp.example", "user-password"))
 
     async def test_ldap_connection_check_reports_stage_without_provider_details(self):
         request = self.ldap_request()

@@ -404,6 +404,24 @@ def verify_directory_password(principal: dict, password: str) -> bool:
     return bool(candidate and candidate["directory_id"] == expected and candidate["role"] == principal.get("role"))
 
 
+def _ad_primary_group_filter(entry, primary_group_id: str) -> str | None:
+    if not primary_group_id.isascii() or not primary_group_id.isdecimal():
+        return None
+    rid = int(primary_group_id)
+    if not 0 < rid <= 0xFFFFFFFF:
+        return None
+    raw_attributes = {name.casefold(): values for name, values in entry.entry_raw_attributes.items()}
+    sids = raw_attributes.get("objectsid", [])
+    if len(sids) != 1:
+        return None
+    sid = sids[0]
+    if len(sid) < 12 or sid[0] != 1 or len(sid) != 8 + 4 * sid[1]:
+        return None
+    group_sid = sid[:-4] + rid.to_bytes(4, "little")
+    escaped_sid = "".join(f"\\{byte:02x}" for byte in group_sid)
+    return f"(&(objectClass=group)(objectSid={escaped_sid}))"
+
+
 def authenticate_directory(username: str, password: str) -> dict | None:
     config = read_config()
     raw = config["ldap"]
@@ -417,9 +435,16 @@ def authenticate_directory(username: str, password: str) -> dict | None:
     deadline = monotonic() + 12
     try:
         settings, service = _service_connection(raw)
-        search = settings.search_filter.replace("{username}", escape_filter_chars(username.strip()))
+        login = username.strip()
+        template = settings.search_filter
+        if (settings.directory_type == "active_directory" and template == "(sAMAccountName={username})"
+                and settings.username_attribute.casefold() == "samaccountname" and "@" in login):
+            template = "(userPrincipalName={username})"
+        search = template.replace("{username}", escape_filter_chars(login))
         attributes = list(dict.fromkeys([settings.username_attribute, "memberOf", "displayName", "mail", "telephoneNumber",
                                           "title", "physicalDeliveryOfficeName", "objectGUID", "entryUUID"]))
+        if settings.directory_type == "active_directory":
+            attributes.extend(["objectSid", "primaryGroupID"])
         service.search(settings.base_dn, search, search_scope=SUBTREE, attributes=attributes,
                        size_limit=2, time_limit=4)
         if service.result.get("result") not in (0, 4) or len(service.entries) != 1:
@@ -433,11 +458,19 @@ def authenticate_directory(username: str, password: str) -> dict | None:
         if not user_connection.bind():
             return None
         direct_groups = {str(group).casefold() for group in values.get("memberof", [])}
+        primary_group_filter = (
+            _ad_primary_group_filter(entry, one("primaryGroupID"))
+            if settings.directory_type == "active_directory" else None
+        )
         selected = None
         for mapping in settings.groups:
             if monotonic() >= deadline:
                 raise DirectoryUnavailable("ldap_authentication_timeout")
             matches = mapping.group_dn.casefold() in direct_groups
+            if not matches and primary_group_filter:
+                service.search(mapping.group_dn, primary_group_filter, search_scope=BASE,
+                               attributes=["objectClass"], size_limit=1, time_limit=4)
+                matches = service.result.get("result") == 0 and len(service.entries) == 1
             if not matches and settings.nested_groups:
                 service.search(mapping.group_dn,
                     "(member:1.2.840.113556.1.4.1941:=" + escape_filter_chars(entry.entry_dn) + ")",
