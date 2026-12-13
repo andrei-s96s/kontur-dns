@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 IMAGES = ("api", "web", "dns-recursor", "clickhouse")
 IMAGE = r"[a-z0-9][a-z0-9./_:-]*@sha256:[a-f0-9]{64}"
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?"
-DEPLOY = ("install.py", "prepare-host.py", "preflight.py", "dns_probe.py",
+DEPLOY = ("install.py", "prepare-host.py", "preflight.py", "dns_probe.py", "client-probe.py",
           "compose.lan.yml", "nginx-lan.conf", "node-sync.py")
 
 
@@ -47,7 +47,14 @@ def package(version, images, output, image_archive=None):
         (bundle / "docs").mkdir()
         for filename in DEPLOY:
             shutil.copyfile(ROOT / "deploy" / filename, bundle / "deploy" / filename)
-        for filename in ("INSTALL_UBUNTU_DEBIAN.txt", "RELEASE.md", "INTEGRATIONS.md", "DNS_TRANSPORTS.md"):
+        lan = yaml.safe_load((ROOT / "deploy/compose.lan.yml").read_text())
+        ingress = lan["services"]["dns-ingress"]
+        ingress.pop("build")
+        for key in ("image", "pull_policy"):
+            if key in compose["services"]["dns-recursor"]:
+                ingress[key] = compose["services"]["dns-recursor"][key]
+        (bundle / "deploy/compose.lan.yml").write_text(yaml.safe_dump(lan, sort_keys=False))
+        for filename in ("INSTALL_UBUNTU_DEBIAN.txt", "RELEASE.md", "INTEGRATIONS.md", "DNS_TRANSPORTS.md", "MIGRATION.md"):
             shutil.copyfile(ROOT / "docs" / filename, bundle / "docs" / filename)
         shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
         (bundle / "deploy/compose.yml").write_text(yaml.safe_dump(compose, sort_keys=False))

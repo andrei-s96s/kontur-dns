@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.4
+        default: v0.1.0-alpha.5
 
 permissions:
   contents: read
@@ -33,22 +33,23 @@ jobs:
           # unrestricted direct access to authoritative DNS servers.
           resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}' /etc/resolv.conf)
           test -n "$resolver"
-          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/install.sh" -o "$RUNNER_TEMP/install.sh"
           printf '%s\n' "$address" "$subnet" 18741 "$directory" "$private" "$project" y |
-            script -qec "sudo env DNS_FORWARD_ZONES_RECURSE=.=$resolver bash $RUNNER_TEMP/install.sh $VERSION" /dev/null
+            script -qec "bash -o pipefail -c 'curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/install.sh | sudo env DNS_FORWARD_ZONES_RECURSE=.=$resolver bash -s -- $VERSION'" /dev/null
           sudo test -s "$private/install-state.json"
           sudo jq -e '.status == "ready"' "$private/install-state.json" > /dev/null
           sudo jq -e '.ready and ([.checks[].status] == ["ok","ok"])' "$private/dns-check.json" > /dev/null
           echo 'Installer completed and resolved names over UDP and TCP.'
 
-          sudo python3 - "$private" "$address" <<'PY'
-          import http.cookiejar, json, secrets, ssl, sys, time
+          sudo python3 - "$private" "$address" "$directory" "$project" "$VERSION" <<'PY'
+          import http.cookiejar, json, secrets, ssl, subprocess, sys, time
           from pathlib import Path
           from urllib.error import HTTPError
           from urllib.request import HTTPSHandler, HTTPCookieProcessor, Request, build_opener
 
           private = Path(sys.argv[1])
-          endpoint = f"https://{sys.argv[2]}:18741"
+          address, directory, project, version = sys.argv[2:]
+          deploy = Path(directory) / "deploy"
+          endpoint = f"https://{address}:18741"
           context = ssl.create_default_context(cafile=str(private / "panel.crt"))
           cookies = http.cookiejar.CookieJar()
           client = build_opener(HTTPSHandler(context=context), HTTPCookieProcessor(cookies))
@@ -66,10 +67,13 @@ jobs:
               status, _ = request("/api/v1/auth/login", {"username": "admin", "password": password})
               assert status == 204
 
-          def wait_dns(revision):
+          def wait_dns(revision, encrypted=False):
               for _ in range(30):
                   status = request("/api/v1/dns/status")[1]
-                  if status["state"] == "running" and status["revision"] == revision:
+                  listeners = status.get("client_transports", {})
+                  if (status["state"] == "running" and status["revision"] == revision and
+                          (not encrypted or listeners.get("revision") == revision and
+                           listeners.get("dot") == listeners.get("doh") == "listening")):
                       return
                   time.sleep(1)
               raise AssertionError("DNS revision did not apply")
@@ -86,8 +90,37 @@ jobs:
               "current_password": password, "passphrase": passphrase,
           })[1]
           changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
+          if version == "v0.1.0-alpha.5":
+              assert "client_transports" in original
+          if "client_transports" in original:
+              assert original["client_transports"] == {"dot": False, "doh": False}
+              changed["client_transports"] = {"dot": True, "doh": True}
+              changed["local_records"] = [
+                  {"name": "host.install.test", "address": "192.0.2.25", "ttl": 60},
+                  {"name": "host", "address": "192.0.2.25", "ttl": 60},
+              ]
           update = request(settings_path, changed, method="PUT")[1]
-          wait_dns(update["revision"])
+          wait_dns(update["revision"], "client_transports" in original)
+          if "client_transports" in original:
+              web = project + "-web-1"
+              subprocess.run(["docker", "pause", web], check=True)
+              try:
+                  report = subprocess.check_output([sys.executable, str(deploy / "client-probe.py"),
+                      "--resolver", address, "--external", "example.org",
+                      "--internal", "host.install.test", "--internal-address", "192.0.2.25",
+                      "--short", "host", "--short-address", "192.0.2.25"], text=True)
+                  assert json.loads(report)["ok"]
+                  sys.path.insert(0, str(deploy))
+                  from dns_probe import encrypted_query
+                  for transport, port in (("dot", 853), ("doh", 8443)):
+                      proof = encrypted_query(address, port, "host.install.test.", transport=transport,
+                                              ca_file=str(private / "panel.crt"))
+                      assert proof["rcode"] == 0 and any(
+                          record["type"] == 1 and record["data"] == "192.0.2.25"
+                          for record in proof["records"])
+              finally:
+                  subprocess.run(["docker", "unpause", web], check=True)
+              print("Verified packaged UDP/TCP probes, DoT and DoH with the web panel paused.")
           proof = {"archive": archive, "passphrase": passphrase}
           preview = request(backup_path + "/validate", proof)[1]
           old_session = next(cookie.value for cookie in cookies if cookie.name == "dns_console_session")
@@ -106,6 +139,7 @@ jobs:
           sign_in()
           restored = request(settings_path)[1]
           assert restored["settings"]["blocking_enabled"] == original["blocking_enabled"]
+          assert restored["settings"].get("client_transports") == original.get("client_transports")
           wait_dns(restored["revision"])
           print("Verified encrypted export, validation, restore, session invalidation and renewed login.")
           PY

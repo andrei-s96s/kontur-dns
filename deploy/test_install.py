@@ -67,7 +67,7 @@ class InstallerTests(unittest.TestCase):
         calls, state = self.run_install()
         self.assertEqual(state['status'], 'ready')
         service_start = next(index for index, args in enumerate(calls) if args[-3:] == ['clickhouse', 'api', 'dns-recursor'])
-        panel_start = next(index for index, args in enumerate(calls) if args[-1] == 'web')
+        panel_start = next(index for index, args in enumerate(calls) if args[-2:] == ['web', 'dns-ingress'])
         self.assertLess(service_start, panel_start)
         self.assertIn('--wait', calls[service_start])
         self.assertTrue(any('preflight.py' in ' '.join(args) for args in calls))

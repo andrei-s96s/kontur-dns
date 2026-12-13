@@ -136,7 +136,7 @@ def encrypted_query(host, port, name, *, transport, kind=1, ca_file=None, timeou
     return result
 
 
-def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3):
+def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3, tcp_fallback=True):
     ident = secrets.randbits(16)
     payload = query_message(name, kind, recursive, ident)
     family = socket.AF_INET6 if ":" in host else socket.AF_INET
@@ -154,7 +154,7 @@ def query(host, port, name, kind=1, *, tcp=False, recursive=True, timeout=3):
             response = connection.recv(65535)
         dns_exchange_ms = (monotonic() - exchange_started) * 1000
     result = parse(response, ident, name, kind)
-    if result["truncated"] and not tcp:
+    if result["truncated"] and not tcp and tcp_fallback:
         result = query(host, port, name, kind, tcp=True, recursive=recursive, timeout=timeout)
         socket_setup_ms += result["socket_setup_ms"]
         dns_exchange_ms += result["dns_exchange_ms"]

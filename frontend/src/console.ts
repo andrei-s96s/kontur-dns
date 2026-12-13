@@ -111,6 +111,7 @@ interface DnsRule {
 }
 type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks'; networksText: string }
 interface Settings {
+  client_transports: { dot: boolean; doh: boolean }
   upstreams: UpstreamServer[]
   single_label_forwarder?: Server | null
   single_label_suffix?: string
@@ -148,6 +149,7 @@ interface Runtime {
   upstream_health?: UpstreamHealth[]
   logs: string[]
   cache_operation?: { id: string; error: string | null }
+  client_transports?: { revision: string; dot: string; doh: string }
 }
 
 const sections = [
@@ -560,6 +562,19 @@ export default defineComponent({
       return labels[error ?? ''] ?? ''
     },
     sectionPath,
+    clientDnsEndpoint(transport: 'dot' | 'doh') {
+      const host = window.location.hostname
+      return transport === 'dot' ? host + ':853' : 'https://' + host + ':8443/dns-query'
+    },
+    clientDnsStatus(transport: 'dot' | 'doh') {
+      const ingress = this.runtime?.client_transports
+      if (!ingress || ingress.revision !== this.setupRevision) return 'Нет подтверждения от слушателя'
+      const labels: Record<string, string> = {
+        listening: 'Слушает', disabled: 'Выключен', bind_failed: 'Не удалось открыть порт',
+        certificate_unavailable: 'Сертификат недоступен или просрочен',
+      }
+      return labels[ingress[transport]] ?? 'Состояние неизвестно'
+    },
     closeMenuFromKeyboard(event: KeyboardEvent) {
       if (!this.menuOpen) return
       event.preventDefault()
@@ -629,7 +644,8 @@ export default defineComponent({
       return '/queries?' + params.toString()
     },
     setSnapshot(snapshot: { settings: Settings; revision: string }) {
-      this.settings = { ...snapshot.settings, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced' }
+      this.settings = { ...snapshot.settings, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
+        client_transports: snapshot.settings.client_transports ?? { dot: false, doh: false } }
       this.dnsMode = snapshot.settings.upstreams.length ? 'forward' : 'recursive'
       this.savedRouteSummary = {
         upstreams: snapshot.settings.upstreams.length,

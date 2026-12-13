@@ -340,7 +340,13 @@ class DgaProtection(BaseModel):
         return self
 
 
+class ClientTransports(BaseModel):
+    dot: bool = False
+    doh: bool = False
+
+
 class Settings(BaseModel):
+    client_transports: ClientTransports = Field(default_factory=ClientTransports)
     upstreams: list[UpstreamServer] = Field(default_factory=list, max_length=8)
     upstream_mode: Literal["balanced", "parallel"] = "balanced"
     single_label_forwarder: Server | None = None
@@ -642,4 +648,11 @@ def flush_cache(request: CacheFlushRequest, x_setup_token: str = Header(default=
 @router.get("/status")
 def status() -> dict:
     """Return applied DNS revision, cache counters and recent operational logs."""
-    return read_status()
+    runtime = read_status()
+    try:
+        ingress = json.loads((STATUS / "client-transports.json").read_bytes())
+        if time() - ingress["updated_at"] <= 10:
+            runtime["client_transports"] = ingress
+    except (OSError, ValueError, TypeError, KeyError):
+        pass
+    return runtime

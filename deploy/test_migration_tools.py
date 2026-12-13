@@ -1,5 +1,6 @@
 """Offline checks for migration probes and private bootstrap preparation."""
 import importlib.util
+import json
 from pathlib import Path
 import socket
 import struct
@@ -16,9 +17,55 @@ spec.loader.exec_module(prepare_host)
 spec_probe = importlib.util.spec_from_file_location('preflight', Path(__file__).with_name('preflight.py'))
 preflight = importlib.util.module_from_spec(spec_probe)
 spec_probe.loader.exec_module(preflight)
+spec_client = importlib.util.spec_from_file_location('client_probe', Path(__file__).with_name('client-probe.py'))
+client_probe = importlib.util.module_from_spec(spec_client)
+spec_client.loader.exec_module(client_probe)
 
 
 class ProbeTests(unittest.TestCase):
+    def test_client_watch_logs_failure_partial_recovery_and_recovery_once(self):
+        report = {"resolver": "192.0.2.1", "port": 53, "time": "now", "checks": [
+            {"case": "short", "name": "dc.", "transport": mode, "ok": ok}
+            for mode, ok in (("udp", False), ("tcp", True))
+        ]}
+        with TemporaryDirectory() as directory, patch("builtins.print") as log:
+            state = Path(directory) / "state.json"
+            client_probe.transition(report, state)
+            client_probe.transition(report, state)
+            report["checks"][1]["ok"] = False
+            client_probe.transition(report, state)
+            report["checks"][0]["ok"] = True
+            client_probe.transition(report, state)
+            report["checks"][1]["ok"] = True
+            client_probe.transition(report, state)
+            client_probe.transition(report, state)
+            events = [json.loads(call.args[0]) for call in log.call_args_list]
+            self.assertEqual([event["event"] for event in events],
+                             ["failure", "failure", "partial_recovery", "recovery"])
+            self.assertEqual(events[2]["remaining_failures"], ["short/tcp"])
+            self.assertEqual(events[3]["recovered"], ["short/tcp"])
+            self.assertEqual(json.loads(state.read_text())["failed"], [])
+
+    def test_client_probe_requires_the_expected_alias_and_address_without_tcp_fallback(self):
+        records = [
+            {"name": "dc.", "type": 5, "data": "dc.internal.", "section": "answer"},
+            {"name": "dc.internal.", "type": 1, "data": "192.0.2.2", "section": "additional"},
+            {"name": "other.internal.", "type": 1, "data": "192.0.2.2", "section": "answer"},
+        ]
+        response = {"rcode": 0, "truncated": False, "latency_ms": 1, "records": records}
+        with patch.object(client_probe, "query", return_value=response) as send:
+            def check(transport="udp"):
+                return client_probe.check("192.0.2.1", 53, "dc.", transport, 2, "192.0.2.2", "dc.internal.")
+            self.assertEqual(check()["error"], "unexpected_address")
+            send.assert_called_once_with("192.0.2.1", 53, "dc.", tcp=False, timeout=2, tcp_fallback=False)
+            records[1]["section"] = "answer"
+            self.assertTrue(check("tcp")["ok"])
+            response["truncated"] = True
+            self.assertEqual(check()["error"], "truncated_response")
+            response["truncated"] = False
+            records[0]["data"] = "different.internal."
+            self.assertEqual(check()["error"], "unexpected_cname")
+
     def test_preflight_requires_requested_records_not_only_noerror(self):
         args = SimpleNamespace(resolver='127.0.0.1', port=53, query='example.org', authoritative=True,
             bootstrap='192.0.2.53', zone='example.org', host=False)

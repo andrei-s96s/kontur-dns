@@ -26,6 +26,7 @@ LABELS = {
     "blacklist": "Список блокировки", "allowlist": "Исключения блокировки",
     "feeds": "Внешние списки", "categories": "Категории доменов", "rules": "Правила DNS",
     "local_records": "Локальные записи", "blocking_enabled": "Блокировка",
+    "client_transports": "Защищённые клиентские транспорты",
     "blocking_response": "Ответ при блокировке", "cache": "Кэш",
     "log_queries": "Журнал запросов", "geo_blocking": "Геоблокировка", "dga": "Защита DGA",
 }

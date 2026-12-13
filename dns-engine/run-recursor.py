@@ -37,7 +37,7 @@ DOMAIN_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 CONFIG_ERRORS = (RuntimeError, OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired)
 STATS = {
     "questions", "packetcache-hits", "packetcache-misses", "packetcache-entries",
-    "cache-entries", "cache-hits", "cache-misses", "negative-cache-entries",
+    "cache-entries", "cache-hits", "cache-misses", "negative-cache-entries", "servfail-answers",
 }
 stop = Event()
 logs = deque(maxlen=100)
@@ -181,6 +181,9 @@ def reload_managed_zones(directory, settings, health):
 def stage(directory, settings, journal_port=None, forwarder_address=None):
     directory = Path(directory)
     config = json.loads((BASE / "recursor.yml").read_text())
+    if any((settings or {}).get("client_transports", {}).get(mode) for mode in ("dot", "doh")):
+        # Only the encrypted DNS relay uses this loopback source address.
+        config["incoming"]["proxy_protocol_from"] = ["127.0.0.2/32"]
     lan_ip = os.getenv("DNS_SECURITY_DNS_LAN_IP")
     if lan_ip:
         address = IPv4Address(lan_ip)

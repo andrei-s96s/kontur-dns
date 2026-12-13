@@ -102,7 +102,8 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
         save('link-panel')
         host.link_panel(directory, PROJECT, project_name)
         save('panel')
-        command(args + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', 'web'])
+        panel_services = ['web', 'dns-ingress']
+        command(args + ['up', '-d', '--no-deps', '--wait', '--wait-timeout', '90', *panel_services])
         save('dns-check')
         command(['python3', str(HERE / 'preflight.py'), '--resolver', address, '--port', '53',
                  '--output', str(directory / 'dns-check.json')], capture=True, timeout=60)

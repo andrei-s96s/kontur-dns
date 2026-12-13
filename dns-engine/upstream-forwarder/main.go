@@ -450,8 +450,15 @@ func main() {
 	qtype := flag.String("qtype", "A", "Diagnostic query type")
 	transport := flag.String("transport", "udp", "Diagnostic query transport")
 	path := flag.String("config", "", "Private upstream JSON configuration")
+	ingress := flag.Bool("client-ingress", false, "Run the LAN DoT and DoH listeners")
 	listen := flag.String("listen", "127.0.0.1:0", "Loopback UDP/TCP listen address")
 	flag.Parse()
+	if *ingress {
+		if err := runClientIngress(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *probe != "" {
 		if err := localProbe(*probe, *qtype, *transport, *probeDNSSEC); err != nil {
 			log.Print(err)
