@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.6
+        default: v0.1.0-alpha.7
 
 permissions:
   contents: read
@@ -83,6 +83,15 @@ jobs:
           sign_in()
           assert request("/api/v1/dns/status")[1]["state"] == "running"
           print("Verified HTTPS, administrator login and protected DNS status.")
+          if version == "v0.1.0-alpha.7":
+              status, _ = request("/api/v1/settings/clickhouse", {
+                  "host": "clickhouse", "port": 8123, "username": "default",
+                  "password": "", "secure": False,
+              }, method="PUT")
+              assert status == 200
+              status, history = request("/api/v1/dns/queries/history", {"page_size": 20})
+              assert status == 200 and history["enabled"] and "next_cursor" in history
+              print("Verified authenticated DNS journal history through the LAN gateway.")
 
           settings_path = "/api/v1/dns/settings"
           backup_path = "/api/v1/backup/full"
@@ -92,7 +101,7 @@ jobs:
               "current_password": password, "passphrase": passphrase,
           })[1]
           changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
-          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6"}:
+          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6", "v0.1.0-alpha.7"}:
               assert "client_transports" in original
           if "client_transports" in original:
               assert original["client_transports"] == {"dot": False, "doh": False}

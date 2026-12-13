@@ -5,6 +5,7 @@ import { downloadCsv } from './download'
 const props = defineProps<{ kind: 'queries' | 'audit'; canRead: boolean; canWrite?: boolean; range: string }>()
 interface Answer { name: string; type: string | number; data: string; ttl: number | null }
 interface Entry {
+  event_id?: string
   time: string | number
   client?: string
   name?: string
@@ -36,7 +37,20 @@ type Condition = { id: number; field: string; operator: string; value: string }
 const conditions = ref<Condition[]>([])
 let nextCondition = 0
 const page = ref(1)
-const pageSize = 20
+const pageSize = ref(20)
+const mode = ref<'live' | 'history'>(props.range ? 'history' : 'live')
+const isHistory = computed(() => props.kind === 'queries' && mode.value === 'history')
+const paused = ref(false)
+const updatedAt = ref('')
+const historyDays = ref(90)
+type Cursor = { time_ms: number; event_id: string }
+const cursors = ref<Array<Cursor | null>>([null])
+const nextCursor = ref<Cursor | null>(null)
+const snapshot = ref<number>()
+const loading = ref(false)
+let historyWindow: { start: string; end: string } | undefined
+let currentRequest: AbortController | undefined
+let filterTimer: number | undefined
 const formatNumber = new Intl.NumberFormat('ru-RU')
 const rangeParams = computed(() => new URLSearchParams(props.range))
 const historyInterval = computed(() => {
@@ -67,8 +81,16 @@ const filterFields = computed(() => props.kind === 'queries' ? [
   ['action', 'Действие политики'], ['rule', 'Правило'], ['category', 'Категория'],
   ['upstream', 'Апстрим'], ['source', 'Источник ответа'], ['transport', 'Транспорт'],
   ['answer', 'Данные ответа'], ['latency', 'Задержка, мс'],
-] : [['actor', 'Пользователь'], ['action', 'Действие'], ['status', 'Код HTTP'], ['date', 'Дата и время']])
-const activeConditions = computed(() => conditions.value.filter(condition => condition.value.trim()))
+].filter(([key]) => !isHistory.value || !['transport', 'answer'].includes(key)) :
+  [['actor', 'Пользователь'], ['action', 'Действие'], ['status', 'Код HTTP'], ['date', 'Дата и время']])
+function invalidNumericCondition(condition: Condition) {
+  const value = condition.value.trim().replace(',', '.')
+  return (condition.operator === 'gt' || condition.operator === 'lt') && value !== ''
+    && (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value)))
+}
+const activeConditions = computed(() => conditions.value.filter(condition =>
+  condition.value.trim() && !invalidNumericCondition(condition),
+))
 const activeFilterCount = computed(() => historyFilters.value.length
   + activeConditions.value.length + Number(Boolean(search.value.trim())))
 
@@ -99,15 +121,15 @@ function matchesCondition(row: Entry, condition: Condition) {
 }
 
 const lines = computed(() => {
+  if (isHistory.value) return entries.value
   const term = search.value.trim().toLowerCase()
   return entries.value.filter(row =>
     (!term || JSON.stringify(row).toLowerCase().includes(term)) &&
     activeConditions.value.every(condition => matchesCondition(row, condition)),
   )
 })
-const pages = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize)))
-const visible = computed(() => lines.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-watch([search, conditions], () => { page.value = 1 }, { deep: true })
+const pages = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize.value)))
+const visible = computed(() => isHistory.value ? lines.value : lines.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 const categoryPrefix = 'dns-security:category:'
 function verdict(row: Entry) {
   if (row.rule_name) return row.rule_name
@@ -176,6 +198,7 @@ function responseTone(code: string | number | undefined) {
 }
 
 async function openDetails(row: Entry) {
+  if (!isHistory.value) currentRequest?.abort()
   selected.value = row
   await nextTick()
   if (detailDialog.value && !detailDialog.value.open) detailDialog.value.showModal()
@@ -200,29 +223,120 @@ function exportQueries() {
   ].join('\r\n'))
 }
 
+function historyBody() {
+  if (!historyWindow) {
+    const end = new Date()
+    const start = new Date(+end - historyDays.value * 86_400_000)
+    const params = rangeParams.value
+    historyWindow = props.range
+      ? { start: params.get('start') ?? start.toISOString(), end: params.get('end') ?? end.toISOString() }
+      : { start: start.toISOString(), end: end.toISOString() }
+  }
+  const params = rangeParams.value
+  return { ...historyWindow, snapshot_ms: snapshot.value, before: cursors.value[page.value - 1],
+    page_size: pageSize.value, search: search.value.trim(),
+    filters: activeConditions.value.map(({ field, operator, value }) => ({ field, operator, value: value.trim() })),
+    blocked: params.get('blocked') === 'true',
+    ...Object.fromEntries(['domain', 'client', 'qtype', 'upstream', 'source', 'rcode']
+      .map(key => [key, params.get(key) ?? ''])),
+  }
+}
+
+function resetHistory() {
+  page.value = 1
+  cursors.value = [null]
+  nextCursor.value = null
+  snapshot.value = undefined
+  historyWindow = undefined
+}
+
+function setMode(value: 'live' | 'history') {
+  if (mode.value === value) return
+  mode.value = value
+  conditions.value = conditions.value.filter(condition => filterFields.value.some(([key]) => key === condition.field))
+  entries.value = []
+  enabled.value = null
+  refresh()
+}
+
+function turnPage(direction: number) {
+  if (!isHistory.value) {
+    currentRequest?.abort()
+    page.value += direction
+    return
+  }
+  if (loading.value || filterTimer !== undefined || (direction > 0 && !nextCursor.value) || page.value + direction < 1) return
+  if (direction > 0) cursors.value[page.value] = nextCursor.value
+  page.value += direction
+  void load()
+}
+
+function toggleUpdates() {
+  paused.value = !paused.value
+  if (paused.value) currentRequest?.abort()
+  else refresh()
+}
+
+function refresh() {
+  window.clearTimeout(filterTimer)
+  filterTimer = undefined
+  if (isHistory.value) resetHistory()
+  void load()
+}
+
 async function load() {
   if (!props.canRead) return
+  currentRequest?.abort()
+  const request = new AbortController()
+  currentRequest = request
+  loading.value = true
+  const history = isHistory.value
   try {
-    const path = props.kind === 'queries' ? '/api/v1/dns/queries' : '/api/v1/audit'
-    const response = await fetch(path + (props.range ? '?' + props.range : ''), { cache: 'no-store' })
+    const path = history ? '/api/v1/dns/queries/history' : props.kind === 'queries' ? '/api/v1/dns/queries' : '/api/v1/audit'
+    const response = await fetch(path, { cache: 'no-store', signal: request.signal, ...(history ? {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(historyBody()),
+    } : {}) })
     if (!response.ok) throw new Error()
     const data = await response.json()
+    if (request.signal.aborted) return
     entries.value = data.events
     enabled.value = data.enabled ?? true
     truncated.value = data.truncated ?? false
-    page.value = Math.min(page.value, pages.value)
+    if (history) {
+      snapshot.value = data.snapshot_ms
+      nextCursor.value = data.next_cursor ?? null
+    } else page.value = Math.min(page.value, pages.value)
+    updatedAt.value = auditTime.format(new Date())
     failed.value = false
   } catch {
-    failed.value = true
+    if (!request.signal.aborted) failed.value = true
+  } finally {
+    if (currentRequest === request) {
+      loading.value = false
+      currentRequest = undefined
+    }
   }
 }
 
 let timer: number | undefined
+watch([search, conditions], () => {
+  if (!isHistory.value) { page.value = 1; return }
+  currentRequest?.abort()
+  window.clearTimeout(filterTimer)
+  filterTimer = window.setTimeout(refresh, 300)
+}, { deep: true })
+watch([historyDays, pageSize], refresh)
 watch(() => props.canRead, load, { immediate: true })
 onMounted(() => {
-  if (!props.range) timer = window.setInterval(load, 4000)
+  timer = window.setInterval(() => {
+    if (!isHistory.value && !paused.value && !selected.value && page.value === 1 && !currentRequest) void load()
+  }, 4000)
 })
-onUnmounted(() => window.clearInterval(timer))
+onUnmounted(() => {
+  window.clearInterval(timer)
+  window.clearTimeout(filterTimer)
+  currentRequest?.abort()
+})
 </script>
 
 <template>
@@ -243,12 +357,25 @@ onUnmounted(() => window.clearInterval(timer))
     <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
     <template v-else>
       <div class="journal-toolbar">
-        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? 'запросов' : 'действий' }}</span></p>
+        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? 'запросов' : 'действий' }}{{ isHistory ? ' на странице' : '' }}</span></p>
         <div class="controls">
+          <template v-if="kind === 'queries' && !range">
+            <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">Последние</button>
+            <button type="button" :aria-pressed="isHistory" @click="setMode('history')">История</button>
+          </template>
+          <label v-if="isHistory && !range" class="journal-select">Период
+            <select v-model.number="historyDays">
+              <option :value="1">24 часа</option><option :value="7">7 дней</option>
+              <option :value="30">30 дней</option><option :value="90">Весь доступный период</option>
+            </select>
+          </label>
+          <label v-if="isHistory" class="journal-select">На странице
+            <select v-model.number="pageSize"><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select>
+          </label>
           <details class="journal-filter-menu">
             <summary>Фильтры<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
             <div class="journal-filter-popover">
-              <label>Поиск по журналу<input v-model="search" type="search" placeholder="Любое поле события"></label>
+              <label>Поиск по журналу<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? 'Домен, IP, правило, тип ответа…' : 'Любое поле события'"></label>
               <div v-for="(condition, index) in conditions" :key="condition.id" class="journal-condition">
                 <label>Поле
                   <select v-model="condition.field" @change="condition.operator = 'contains'">
@@ -265,22 +392,28 @@ onUnmounted(() => window.clearInterval(timer))
                     <option v-if="condition.field === 'latency' || condition.field === 'status'" value="lt">Меньше</option>
                   </select>
                 </label>
-                <label>Значение<input v-model="condition.value" type="text" maxlength="253"></label>
+                <label>Значение<input v-model="condition.value" type="text" maxlength="253" :aria-invalid="invalidNumericCondition(condition)">
+                  <small v-if="invalidNumericCondition(condition)" class="field-hint">Введите число для применения условия.</small>
+                </label>
                 <button type="button" class="quiet" :aria-label="'Удалить условие ' + (index + 1)" @click="conditions.splice(index, 1)">Удалить</button>
               </div>
               <div class="journal-condition-actions">
                 <button type="button" :disabled="conditions.length >= 8" @click="addCondition">Добавить условие</button>
                 <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">Сбросить</button>
               </div>
-              <p v-if="conditions.length" class="field-hint">Все условия применяются к загруженным событиям.</p>
+              <p v-if="isHistory" class="field-hint">Условия применяются к сохранённой истории. Данные ответа и транспорт доступны в оперативном журнале.</p>
+              <p v-else-if="kind === 'queries'" class="field-hint">Поиск в последних запросах охватывает текущую выборку. Для поиска за период откройте историю.</p>
+              <p v-else-if="conditions.length" class="field-hint">Условия применяются к загруженным событиям.</p>
             </div>
           </details>
-          <button v-if="kind === 'queries'" type="button" :disabled="failed || !enabled || !lines.length" @click="exportQueries">Скачать CSV</button>
-          <button type="button" @click="load">Обновить</button>
+          <button v-if="kind === 'queries'" type="button" :disabled="failed || loading || !enabled || !lines.length" @click="exportQueries">{{ isHistory ? 'CSV этой страницы' : 'Скачать CSV' }}</button>
+          <button v-if="!isHistory" type="button" :aria-pressed="paused" @click="toggleUpdates">{{ paused ? 'Продолжить' : 'Пауза' }}</button>
+          <button type="button" :disabled="loading" @click="refresh">Обновить</button>
         </div>
       </div>
+      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected)"> · Автообновление приостановлено</template></p>
       <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
-      <p v-if="failed" class="empty-state" role="status">Не удалось загрузить журнал.</p>
+      <p v-if="failed" class="empty-state" role="status">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
       <p v-else-if="enabled === null" class="empty-state" role="status">Загружаем журнал…</p>
       <p v-else-if="enabled === false" class="empty-state">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
       <p v-else-if="!visible.length" class="empty-state">Нет записей для отображения.</p>
@@ -297,7 +430,7 @@ onUnmounted(() => window.clearInterval(timer))
           </tr><tr v-else>
             <th scope="col">Дата и время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
           </tr></thead>
-          <tbody><tr v-for="(row, index) in visible" :key="index" :class="{ 'query-row': kind === 'queries' }"
+          <tbody><tr v-for="(row, index) in visible" :key="row.event_id ?? index" :class="{ 'query-row': kind === 'queries' }"
               @click="kind === 'queries' && openDetails(row)">
             <template v-if="kind === 'queries'">
               <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
@@ -318,10 +451,10 @@ onUnmounted(() => window.clearInterval(timer))
           </tr></tbody>
         </table>
       </div>
-      <div v-if="pages > 1" class="controls">
-        <button type="button" :disabled="page === 1" @click="page--">Назад</button>
-        <span>{{ page }} / {{ pages }}</span>
-        <button type="button" :disabled="page === pages" @click="page++">Далее</button>
+      <div v-if="!failed && (isHistory ? page > 1 || nextCursor : pages > 1)" class="controls">
+        <button type="button" :disabled="page === 1 || loading" @click="turnPage(-1)">Назад</button>
+        <span>{{ isHistory ? 'Страница ' + page : page + ' / ' + pages }}</span>
+        <button type="button" :disabled="loading || (isHistory ? !nextCursor : page === pages)" @click="turnPage(1)">Далее</button>
       </div>
     </template>
     <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null">
@@ -395,6 +528,8 @@ onUnmounted(() => window.clearInterval(timer))
 <style scoped>
 .journal-scroll { overflow: auto; margin-bottom: 12px; }
 .journal-toolbar { position: relative; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.journal-select { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
+.journal-select select { min-height: 38px; }
 .journal-result-count { margin: 0; color: var(--text); font: 500 14px/1.3 var(--mono); }
 .journal-result-count span { color: var(--muted); font: 400 13px/1.3 var(--sans); }
 .journal-filter-menu summary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--text); cursor: pointer; list-style: none; font-size: 13px; }

@@ -3,10 +3,13 @@ import json
 import logging
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv6Address
+from math import isfinite
 from threading import Lock
 from typing import Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import dns_settings, storage
 
@@ -14,6 +17,101 @@ router = APIRouter(prefix="/api/v1", tags=["Journals"])
 lock = Lock()
 AUDIT = storage.STATE / "audit.json"
 HISTORY_LIMIT = 500
+HISTORY_FIELDS = {
+    "name": "[domain]", "client": "[replaceOne(toString(client_ip), '::ffff:', '')]",
+    "qtype": "[query_type]", "rcode": "[response_code]", "action": "[action]",
+    "rule": "[rule_name]", "category": "categories", "upstream": "upstream_servers",
+    "latency": "[ifNull(toString(response_time_ms), '')]",
+    "source": """[multiIf(ifNull(cache_hit, 0) = 1, 'Пакетный кэш',
+        action = 'block', 'Правило DNS',
+        notEmpty(upstream_servers), arrayStringConcat(upstream_servers, ', '),
+        ifNull(outgoing_queries, 1) = 0, 'DNS-кэш',
+        ifNull(outgoing_queries, 0) > 0, 'Внешний DNS · сервер не определён',
+        'Нет данных')]""",
+}
+
+
+class HistoryCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    field: Literal["name", "client", "qtype", "rcode", "action", "rule", "category", "upstream", "latency", "source"]
+    operator: Literal["contains", "not-contains", "is", "is-not", "gt", "lt"]
+    value: str = Field(min_length=1, max_length=253)
+
+    @model_validator(mode="after")
+    def numeric_comparison(self):
+        if self.operator in ("gt", "lt"):
+            if self.field != "latency" or not isfinite(float(self.value.replace(",", "."))):
+                raise ValueError("invalid numeric filter")
+        return self
+
+
+class HistoryCursor(BaseModel):
+    time_ms: int = Field(ge=0, le=253402300799999)
+    event_id: UUID
+
+
+class JournalHistory(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    start: datetime | None = None
+    end: datetime | None = None
+    snapshot_ms: int | None = Field(default=None, ge=0)
+    before: HistoryCursor | None = None
+    page_size: Literal[20, 50, 100] = 20
+    search: str = Field(default="", max_length=253)
+    filters: list[HistoryCondition] = Field(default_factory=list, max_length=8)
+    blocked: bool = False
+    domain: str = Field(default="", max_length=253)
+    client: str = Field(default="", max_length=128)
+    qtype: str = Field(default="", max_length=16)
+    upstream: str = Field(default="", max_length=253)
+    source: Literal["", "packet-cache", "dns-cache", "upstream", "policy", "other"] = ""
+    rcode: str = Field(default="", max_length=32)
+
+
+@router.post("/dns/queries/history")
+def paged_queries(request: JournalHistory, x_setup_token: str = Header(default="")):
+    dns_settings.require_setup_token(x_setup_token)
+    end = request.end or datetime.now(UTC)
+    try:
+        start = request.start or end - timedelta(days=90)
+    except OverflowError as error:
+        raise HTTPException(status_code=422, detail="invalid_dns_history_interval") from error
+    period = period_parameters(start, end, max_days=90)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
+    snapshot = request.snapshot_ms if request.snapshot_ms is not None else now_ms
+    if snapshot > now_ms or request.before and request.snapshot_ms is None:
+        raise HTTPException(status_code=422, detail="invalid_dns_history_snapshot")
+    return query_history(period, request.blocked, request.domain, request.client, request.qtype,
+                         request.upstream, request.source, request.rcode, page=request, snapshot=snapshot)
+
+
+def paging_conditions(page: JournalHistory, snapshot: int) -> tuple[str, dict]:
+    clauses = ["created_at <= fromUnixTimestamp64Milli({snapshot:Int64}, 'UTC')"]
+    params: dict = {"snapshot": snapshot}
+    if page.before:
+        clauses.append("(timestamp, event_id) < (fromUnixTimestamp64Milli({before_ms:Int64}, 'UTC'), {before_id:UUID})")
+        params.update(before_ms=page.before.time_ms, before_id=str(page.before.event_id))
+    if page.search:
+        columns = ", ".join(HISTORY_FIELDS.values())
+        clauses.append(f"arrayExists(item -> positionCaseInsensitiveUTF8(item, {{search:String}}) > 0, arrayConcat({columns}))")
+        params["search"] = page.search
+    for index, condition in enumerate(page.filters):
+        key = f"filter{index}"
+        if condition.operator in ("gt", "lt"):
+            sign = ">" if condition.operator == "gt" else "<"
+            clauses.append(f"response_time_ms {sign} {{{key}:Float64}}")
+            params[key] = float(condition.value.replace(",", "."))
+            continue
+        values = HISTORY_FIELDS[condition.field]
+        if condition.operator in ("is", "is-not"):
+            predicate = f"lowerUTF8(item) = lowerUTF8({{{key}:String}})"
+        else:
+            predicate = f"positionCaseInsensitiveUTF8(item, {{{key}:String}}) > 0"
+        negation = "NOT " if condition.operator in ("is-not", "not-contains") else ""
+        clauses.append(f"{negation}arrayExists(item -> {predicate}, {values})")
+        params[key] = condition.value
+    return "".join(f" AND ({clause})" for clause in clauses), params
+
 AUDIT_ACTIONS = {
     ("POST", "/api/v1/auth/login"): "Вход в панель",
     ("POST", "/api/v1/auth/mfa/login"): "Вход с двухфакторной проверкой",
@@ -78,40 +176,45 @@ def queries(
         return {"enabled": False, "events": [], "updated_at": None}
 
 
-def period_parameters(start: datetime | None, end: datetime | None) -> dict[str, int]:
+def period_parameters(start: datetime | None, end: datetime | None, *, max_days: int = 7) -> dict[str, int]:
     if (start is None or end is None or start.tzinfo is None or end.tzinfo is None
-            or not timedelta(0) < end - start <= timedelta(days=7)):
+            or not timedelta(0) < end - start <= timedelta(days=max_days)):
         raise HTTPException(status_code=422, detail="invalid_dns_history_interval")
     return {"start_ms": int(start.timestamp() * 1000), "end_ms": int(end.timestamp() * 1000)}
 
 
 def query_history(period: dict[str, int], blocked: bool, domain: str, client: str = "",
-                  qtype: str = "", upstream: str = "", source: str = "", rcode: str = ""):
+                  qtype: str = "", upstream: str = "", source: str = "", rcode: str = "", *,
+                  page: JournalHistory | None = None, snapshot: int = 0):
+    predicates, paging_params = paging_conditions(page, snapshot) if page else ("", {})
+    select_cursor = ", toUnixTimestamp64Milli(timestamp), toString(event_id)" if page else ""
+    size = page.page_size if page else HISTORY_LIMIT
     try:
         rows = storage.client().query(
-            """
+            f"""
             SELECT timestamp, toString(client_ip), domain, query_type, response_code,
                    action, categories, rule_name, cache_hit, upstream_servers, upstream_latency_ms, outgoing_queries,
-                   response_time_ms
+                   response_time_ms {select_cursor}
             FROM dns_events
-            WHERE timestamp >= fromUnixTimestamp64Milli({start_ms:Int64}, 'UTC')
-              AND timestamp < fromUnixTimestamp64Milli({end_ms:Int64}, 'UTC')
+            WHERE timestamp >= fromUnixTimestamp64Milli({{start_ms:Int64}}, 'UTC')
+              AND timestamp < fromUnixTimestamp64Milli({{end_ms:Int64}}, 'UTC')
               AND startsWith(sensor_name, 'powerdns-')
-              AND ({blocked:UInt8} = 0 OR action = 'block')
-              AND ({domain:String} = '' OR domain = {domain:String})
-              AND ({client:String} = '' OR replaceOne(toString(client_ip), '::ffff:', '') = {client:String})
-              AND ({qtype:String} = '' OR query_type = {qtype:String})
-              AND ({rcode:String} = '' OR response_code = {rcode:String})
-              AND ({upstream:String} = '' OR has(upstream_servers, {upstream:String}))
-              AND ({source:String} = ''
-                   OR ({source:String} = 'packet-cache' AND cache_hit = 1)
-                   OR ({source:String} = 'dns-cache' AND action != 'block' AND outgoing_queries = 0)
-                   OR ({source:String} = 'upstream' AND notEmpty(upstream_servers))
-                   OR ({source:String} = 'policy' AND action = 'block')
-                   OR ({source:String} = 'other' AND ifNull(cache_hit, 0) != 1 AND action != 'block'
+              AND ({{blocked:UInt8}} = 0 OR action = 'block')
+              AND ({{domain:String}} = '' OR domain = {{domain:String}})
+              AND ({{client:String}} = '' OR replaceOne(toString(client_ip), '::ffff:', '') = {{client:String}})
+              AND ({{qtype:String}} = '' OR query_type = {{qtype:String}})
+              AND ({{rcode:String}} = '' OR response_code = {{rcode:String}})
+              AND ({{upstream:String}} = '' OR has(upstream_servers, {{upstream:String}}))
+              AND ({{source:String}} = ''
+                   OR ({{source:String}} = 'packet-cache' AND cache_hit = 1)
+                   OR ({{source:String}} = 'dns-cache' AND action != 'block' AND outgoing_queries = 0)
+                   OR ({{source:String}} = 'upstream' AND notEmpty(upstream_servers))
+                   OR ({{source:String}} = 'policy' AND action = 'block')
+                   OR ({{source:String}} = 'other' AND ifNull(cache_hit, 0) != 1 AND action != 'block'
                        AND empty(upstream_servers) AND (isNull(outgoing_queries) OR outgoing_queries > 0)))
+              {predicates}
             ORDER BY timestamp DESC, event_id DESC
-            LIMIT {limit:UInt32}
+            LIMIT {{limit:UInt32}}
             """,
             parameters={
                 **period,
@@ -122,14 +225,15 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
                 "upstream": upstream,
                 "source": source,
                 "rcode": rcode,
-                "limit": HISTORY_LIMIT + 1,
+                "limit": size + 1,
+                **paging_params,
             },
             settings={"max_execution_time": 10},
         ).result_rows
     except Exception as error:
         raise HTTPException(status_code=503, detail="dns_history_unavailable") from error
     events = []
-    for when, client, domain, qtype, rcode, action, categories, rule, cache, upstreams, upstream_latency, outgoing, latency in rows[:HISTORY_LIMIT]:
+    for when, client, domain, qtype, rcode, action, categories, rule, cache, upstreams, upstream_latency, outgoing, latency, *cursor in rows[:size]:
         address = IPv6Address(client)
         events.append({
             "time": when.replace(tzinfo=UTC),
@@ -145,7 +249,14 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
             "upstream_latency_ms": upstream_latency,
             "outgoing_queries": outgoing,
             "latency_ms": latency,
+            **({"event_id": cursor[1]} if cursor else {}),
         })
+    if page:
+        next_cursor = None
+        if len(rows) > size:
+            time_ms, event_id = rows[size - 1][-2:]
+            next_cursor = {"time_ms": time_ms, "event_id": event_id}
+        return {"enabled": True, "events": events, "snapshot_ms": snapshot, "next_cursor": next_cursor}
     return {"enabled": True, "events": events, "truncated": len(rows) > HISTORY_LIMIT}
 
 
