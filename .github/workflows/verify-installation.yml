@@ -76,7 +76,9 @@ jobs:
                            listeners.get("dot") == listeners.get("doh") == "listening")):
                       return
                   time.sleep(1)
-              raise AssertionError("DNS revision did not apply")
+              details = {key: status.get(key) for key in ("state", "revision", "attempted_revision", "error", "client_transports")}
+              subprocess.run(["docker", "logs", "--tail", "8", project + "-dns-ingress-1"], check=False)
+              raise AssertionError(f"DNS revision {revision} did not become ready: {details}")
 
           sign_in()
           assert request("/api/v1/dns/status")[1]["state"] == "running"
