@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.5
+        default: v0.1.0-alpha.6
 
 permissions:
   contents: read
@@ -92,7 +92,7 @@ jobs:
               "current_password": password, "passphrase": passphrase,
           })[1]
           changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
-          if version == "v0.1.0-alpha.5":
+          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6"}:
               assert "client_transports" in original
           if "client_transports" in original:
               assert original["client_transports"] == {"dot": False, "doh": False}
