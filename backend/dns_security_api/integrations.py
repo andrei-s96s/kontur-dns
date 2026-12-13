@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import hashlib
 import hmac
 import http.client
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import json
 import logging
 from pathlib import Path
@@ -28,6 +28,7 @@ from . import access_control, dns_settings, journals, storage
 router = APIRouter(prefix="/api/v1/integrations", tags=["Integrations"])
 LOCK = RLock()
 WEBHOOK_DELIVERY_LOCK = Lock()
+WEBHOOK_PRIVATE_NETWORKS = tuple(ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
 MAX_QUEUE_BYTES = 20 * 1024 * 1024
 MAX_QUEUE_FILES = 128
 MAX_EVENT_BYTES = 8192
@@ -151,7 +152,7 @@ class WebhookSettings(BaseModel):
             raise ValueError("enabled webhook requires an HTTPS URL")
         if self.url:
             parsed = urlsplit(self.url)
-            if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None
                     or parsed.fragment or parsed.query or not 1 <= (parsed.port or 443) <= 65535
                     or len(parsed.path) > 1024 or any(ord(char) < 33 for char in self.url)):
                 raise ValueError("webhook requires an HTTPS URL without credentials, query or fragment")
@@ -599,8 +600,9 @@ def _webhook_address(host: str, port: int, allow_private: bool) -> str:
     checked = []
     for _, _, _, _, address in addresses:
         ip = ip_address(address[0])
-        if (ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified
-                or ip.is_reserved or (not allow_private and not ip.is_global)):
+        ip = getattr(ip, "ipv4_mapped", None) or ip
+        private_allowed = allow_private and any(ip in network for network in WEBHOOK_PRIVATE_NETWORKS)
+        if ip.is_multicast or ip.is_reserved or not (ip.is_global or private_allowed):
             raise ValueError("webhook_destination_disallowed")
         checked.append(address[0])
     return checked[0]
@@ -629,7 +631,6 @@ def send_webhook(settings: WebhookSettings, event: dict, secret: str) -> None:
             "X-Kontur-Event-ID": str(event.get("event_id", ""))[:128],
         })
         response = connection.getresponse()
-        response.read(1024)
         if not 200 <= response.status < 300:
             raise RuntimeError("webhook_receiver_rejected")
     finally:
@@ -707,7 +708,13 @@ def _webhook_destination(settings: dict) -> str:
 
 
 def _webhook_cursor() -> dict:
-    return _read(_path("webhook-cursor.json"), {"seen": [], "sent": 0, "dropped": 0})
+    cursor = _read(_path("webhook-cursor.json"), {"sent": 0, "dropped": 0})
+    legacy = cursor.pop("seen", [])
+    cursor.setdefault("seen_by_kind", {
+        kind: [identity for identity in legacy if identity.startswith(kind + ":")]
+        for kind in ("audit", "alert")
+    })
+    return cursor
 
 
 def enqueue_webhook(kind: str, identity: str, event: dict, config: dict | None = None) -> bool:
@@ -719,16 +726,19 @@ def enqueue_webhook(kind: str, identity: str, event: dict, config: dict | None =
         settings = config.get("webhook", {})
         if not settings.get("enabled") or not settings.get(kind + "_events", True):
             return False
+        if not _eligible(event, config.get("webhook_enabled_since") or ""):
+            return False
         seen_id = kind + ":" + identity
         cursor = _webhook_cursor()
-        if seen_id in cursor["seen"]:
+        seen = cursor["seen_by_kind"].get(kind, [])
+        if seen_id in seen:
             return True
+        cursor["seen_by_kind"][kind] = (seen + [seen_id])[-MAX_SEEN:]
         directory = _path("webhook-spool")
         directory.mkdir(mode=0o700, exist_ok=True)
         filename = hashlib.sha256(seen_id.encode()).hexdigest() + ".json"
         path = directory / filename
         if path.exists():
-            cursor["seen"] = (cursor["seen"] + [seen_id])[-MAX_SEEN:]
             _write("webhook-cursor.json", cursor)
             return True
         body = {"destination": _webhook_destination(settings), "event": event}
@@ -739,11 +749,9 @@ def enqueue_webhook(kind: str, identity: str, event: dict, config: dict | None =
             cursor["dropped"] += 1
             cursor["last_drop_reason"] = "queue_full"
             cursor["last_drop_at"] = datetime.now(UTC).isoformat()
-            cursor["seen"] = (cursor["seen"] + [seen_id])[-MAX_SEEN:]
             _write("webhook-cursor.json", cursor)
             return True
         storage.write_private(path, encoded)
-        cursor["seen"] = (cursor["seen"] + [seen_id])[-MAX_SEEN:]
         _write("webhook-cursor.json", cursor)
         return True
 
@@ -844,10 +852,67 @@ def cycle() -> bool:
         full_backup.end_mutation()
 
 
-async def run():
+def webhook_cycle() -> bool:
+    if not WEBHOOK_DELIVERY_LOCK.acquire(blocking=False):
+        return False
+    try:
+        return _deliver_webhook()
+    finally:
+        WEBHOOK_DELIVERY_LOCK.release()
+
+
+def _deliver_webhook() -> bool:
+    from . import full_backup
+    from .security_vault import decrypt_secret
+    if not full_backup.begin_mutation():
+        return False
+    try:
+        config = read_config()
+        raw = config["webhook"]
+        if not raw.get("enabled"):
+            return False
+        if raw.get("audit_events"):
+            for event in reversed(journals.read_audit()):
+                identity = hashlib.sha256(json.dumps(event, sort_keys=True).encode()).hexdigest()
+                enqueue_webhook("audit", identity, _event("audit", identity, event), config)
+        with LOCK:
+            paths = sorted(_path("webhook-spool").glob("*.json"), key=lambda path: path.stat().st_mtime_ns)
+            if not paths:
+                return False
+            path = paths[0]
+            item = json.loads(path.read_bytes())
+            if item["destination"] != _webhook_destination(raw):
+                cursor = _webhook_cursor()
+                cursor["dropped"] += 1
+                cursor["last_drop_reason"] = "destination_changed"
+                _write("webhook-cursor.json", cursor)
+                path.unlink()
+                return True
+        settings = WebhookSettings.model_validate({key: value for key, value in raw.items() if key != "secret_encrypted"})
+        secret = decrypt_secret(raw["secret_encrypted"], WEBHOOK_VAULT_CONTEXT)
+        send_webhook(settings, item["event"], secret)
+        with LOCK:
+            cursor = _webhook_cursor()
+            cursor["sent"] += 1
+            cursor["last_sent_at"] = datetime.now(UTC).isoformat()
+            cursor["error"] = None
+            _write("webhook-cursor.json", cursor)
+            path.unlink(missing_ok=True)
+        return True
+    except Exception as error:
+        with LOCK:
+            cursor = _webhook_cursor()
+            cursor["error"] = type(error).__name__
+            _write("webhook-cursor.json", cursor)
+        raise
+    finally:
+        full_backup.end_mutation()
+
+
+async def run(worker=cycle, label="SIEM"):
     while True:
         try:
-            if await run_in_threadpool(cycle):
+            if await run_in_threadpool(worker):
                 await asyncio.sleep(0)
                 continue
         except asyncio.CancelledError:
@@ -856,7 +921,7 @@ async def run():
             if isinstance(error, HTTPException) and error.status_code == 503:
                 await asyncio.sleep(2)
                 continue
-            LOG.warning("SIEM export deferred (%s)", type(error).__name__)
+            LOG.warning("%s export deferred (%s)", label, type(error).__name__)
             await asyncio.sleep(10)
             continue
         await asyncio.sleep(2)
@@ -884,6 +949,12 @@ def put_config(request: IntegrationInput, dns_console_session: str = Cookie(defa
         enabled_since = old.get("enabled_since") if old["siem"].get("enabled") and siem.get("enabled") and _destination(siem) == _destination(old["siem"]) else datetime.now(UTC).isoformat()
         directory_revision = old.get("directory_revision", "initial") if ldap == old["ldap"] else uuid4().hex
         data = {"revision": uuid4().hex, "directory_revision": directory_revision, "ldap": ldap, "siem": siem, "enabled_since": enabled_since}
+        webhook = _prepared_webhook(request.webhook, old["webhook"]) if request.webhook else old["webhook"]
+        webhook_since = old["webhook_enabled_since"]
+        if webhook.get("enabled") and (not old["webhook"].get("enabled")
+                or _webhook_destination(webhook) != _webhook_destination(old["webhook"])):
+            webhook_since = datetime.now(UTC).isoformat()
+        data.update(webhook=webhook, webhook_enabled_since=webhook_since)
         _write("integrations.json", data)
     return public_config(data)
 
@@ -895,7 +966,11 @@ def integration_status(dns_console_session: str = Cookie(default="")):
         cursor = _cursor()
         paths = list(_path("siem-spool").glob("*.json"))
         previous = _read(_path("integration-status.json"), {})
-        return {**previous, "capture": {**previous.get("capture", {}), **(_capture_failure if _capture_failure["capture_failures"] else {})}, "queue_batches": len(paths),
+        webhook = _webhook_cursor()
+        return {**previous, "webhook": {
+                    "queued": sum(1 for _ in _path("webhook-spool").glob("*.json")),
+                    **{key: webhook.get(key) for key in ("sent", "dropped", "last_drop_reason", "last_sent_at", "error")},
+                }, "capture": {**previous.get("capture", {}), **(_capture_failure if _capture_failure["capture_failures"] else {})}, "queue_batches": len(paths),
                 "queue_bytes": sum(path.stat().st_size for path in paths),
                 "sent": cursor.get("sent", 0), "dropped": cursor.get("dropped", 0),
                 "last_drop_reason": cursor.get("last_drop_reason"), "last_drop_at": cursor.get("last_drop_at")}
@@ -950,7 +1025,11 @@ def export_portable_config() -> dict:
     config = read_config()
     ldap = {key: value for key, value in config["ldap"].items() if key != "bind_password_encrypted"}
     ldap["bind_password"] = decrypt_secret(config["ldap"]["bind_password_encrypted"], VAULT_CONTEXT) if config["ldap"].get("bind_password_encrypted") else None
-    return {"version": 1, "integrations": {"ldap": ldap, "siem": config["siem"]}, "alerts": alerts.read_settings().model_dump(mode="json")}
+    webhook = {key: value for key, value in config["webhook"].items() if key != "secret_encrypted"}
+    if config["webhook"].get("secret_encrypted"):
+        webhook["secret"] = decrypt_secret(config["webhook"]["secret_encrypted"], WEBHOOK_VAULT_CONTEXT)
+    return {"version": 1, "integrations": {"ldap": ldap, "siem": config["siem"], "webhook": webhook},
+            "alerts": alerts.read_settings().model_dump(mode="json")}
 
 
 def prepare_backup_restore(raw: dict, role_ids: set[str] | None = None) -> dict[str, dict]:
@@ -958,10 +1037,12 @@ def prepare_backup_restore(raw: dict, role_ids: set[str] | None = None) -> dict[
     if not isinstance(raw, dict) or set(raw) != {"version", "integrations", "alerts"} or raw.get("version") != 1:
         raise ValueError("invalid integration backup")
     incoming = raw["integrations"]
-    if not isinstance(incoming, dict) or set(incoming) != {"ldap", "siem"}:
+    if not isinstance(incoming, dict) or set(incoming) not in ({"ldap", "siem"}, {"ldap", "siem", "webhook"}):
         raise ValueError("invalid integration settings")
     ldap = LdapSettings.model_validate(incoming["ldap"])
     siem = SiemSettings.model_validate(incoming["siem"])
+    webhook = _prepared_webhook(WebhookSettings.model_validate(incoming.get("webhook", {})))
     return {"integrations.json": {"revision": uuid4().hex, "directory_revision": uuid4().hex, "ldap": _prepared_ldap(ldap, role_ids=role_ids),
-                "siem": siem.model_dump(mode="json"), "enabled_since": datetime.now(UTC).isoformat()},
+                "siem": siem.model_dump(mode="json"), "enabled_since": datetime.now(UTC).isoformat(),
+                "webhook": webhook, "webhook_enabled_since": datetime.now(UTC).isoformat()},
             "alert-settings.json": alerts.AlertSettings.model_validate(raw["alerts"]).model_dump(mode="json")}

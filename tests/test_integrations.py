@@ -1,6 +1,9 @@
 """Directory and Syslog checks with temporary state and loopback-only receivers."""
 from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import socket
@@ -18,7 +21,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
-from dns_security_api import access_control, dns_settings, full_backup, integrations, journals, storage, users
+from dns_security_api import access_control, alerts, dns_settings, full_backup, integrations, journals, storage, users
 
 
 class IntegrationTests(unittest.IsolatedAsyncioTestCase):
@@ -443,6 +446,98 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         cert_path.write_bytes(pem)
         key_path.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
         return pem.decode(), cert_path, key_path
+
+    async def test_webhook_retries_real_https_for_audit_and_alerts(self):
+        from dns_security_api.security_vault import decrypt_secret
+
+        original_secret = "test-webhook-secret-123456"
+        pem, cert_path, key_path = self.certificate()
+        requests = []
+        response_status = 503
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_POST(self):
+                data = self.rfile.read(int(self.headers["Content-Length"]))
+                requests.append((self.path, dict(self.headers), data))
+                self.send_response(response_status)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Receiver) as receiver:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(cert_path, key_path)
+            receiver.socket = context.wrap_socket(receiver.socket, server_side=True)
+            worker = Thread(target=receiver.serve_forever, daemon=True)
+            worker.start()
+            try:
+                config = self.config(siem=False)
+                config["ldap"].pop("password_set", None)
+                body = {"expected_revision": config["revision"], "ldap": config["ldap"], "siem": config["siem"],
+                        "webhook": {"enabled": True, "url": f"https://localhost:{receiver.server_port}/hook",
+                                    "secret": original_secret, "ca_pem": pem}}
+                self.assertEqual((await self.call("PUT", body=body, role="read-only")).status_code, 403)
+                updated = await self.call("PUT", body=body)
+                self.assertEqual(updated.status_code, 200, updated.text)
+                self.assertTrue(updated.json()["webhook"]["secret_set"])
+                self.assertNotIn(original_secret, updated.text)
+                self.assertNotIn(original_secret, (self.root / "integrations.json").read_text())
+                self.assertEqual(decrypt_secret(integrations.read_config()["webhook"]["secret_encrypted"],
+                                                integrations.WEBHOOK_VAULT_CONTEXT), original_secret)
+                exported = integrations.export_portable_config()
+                prepared = integrations.prepare_backup_restore(exported)["integrations.json"]["webhook"]
+                self.assertEqual(decrypt_secret(prepared["secret_encrypted"], integrations.WEBHOOK_VAULT_CONTEXT),
+                                 original_secret)
+                with self.assertRaisesRegex(ValueError, "webhook_destination_disallowed"):
+                    integrations._webhook_address("127.0.0.1", receiver.server_port, True)
+
+                journals.record("Настройки изменены", "operator", 200)
+                with patch.object(dns_settings, "read_status", return_value={"state": "error"}):
+                    alerts.evaluate_once()
+                with patch.object(integrations, "_webhook_address", return_value="127.0.0.1"):
+                    with self.assertRaisesRegex(RuntimeError, "webhook_receiver_rejected"):
+                        integrations.webhook_cycle()
+                    failed = (await self.call("GET", "/status")).json()["webhook"]
+                    self.assertEqual(failed["queued"], 2)
+                    self.assertEqual(failed["sent"], 0)
+                    response_status = 204
+                    self.assertTrue(integrations.webhook_cycle())
+                    self.assertTrue(integrations.webhook_cycle())
+                    self.assertFalse(integrations.webhook_cycle())
+                delivered = (await self.call("GET", "/status")).json()["webhook"]
+                self.assertEqual((delivered["queued"], delivered["sent"], delivered["error"]), (0, 2, None))
+                self.assertEqual(len(requests), 3)
+                self.assertEqual(requests[0][2], requests[1][2])
+                events = {}
+                for path, headers, body in requests:
+                    self.assertEqual(path, "/hook")
+                    signature = hmac.new(original_secret.encode(), headers["X-Kontur-Timestamp"].encode() + b"." + body,
+                                         hashlib.sha256).hexdigest()
+                    self.assertEqual(headers["X-Kontur-Signature"], "sha256=" + signature)
+                    event = json.loads(body)
+                    self.assertEqual(headers["X-Kontur-Event-ID"], event["event_id"])
+                    events[event["kind"]] = event
+                self.assertEqual(events["audit"]["actor"], "operator")
+                self.assertEqual(events["alert"]["state"], "active")
+
+                journals.record("Проверка смены адреса", "operator", 200)
+                with patch.object(integrations, "send_webhook", side_effect=TimeoutError):
+                    with self.assertRaises(TimeoutError):
+                        integrations.webhook_cycle()
+                body = {"expected_revision": updated.json()["revision"], "ldap": config["ldap"], "siem": config["siem"],
+                        "webhook": {"enabled": True, "url": "https://receiver.example/new",
+                                    "secret": "replacement-secret-123456", "ca_pem": pem}}
+                changed = await self.call("PUT", body=body)
+                self.assertEqual(changed.status_code, 200, changed.text)
+                with patch.object(integrations, "send_webhook") as send:
+                    self.assertTrue(integrations.webhook_cycle())
+                    send.assert_not_called()
+                self.assertEqual((await self.call("GET", "/status")).json()["webhook"]["last_drop_reason"],
+                                 "destination_changed")
+            finally:
+                receiver.shutdown()
+                worker.join(5)
 
     async def test_real_loopback_udp_tcp_tls_framing_and_tls_rejections(self):
         event = {"kind": "audit", "event_id": "stable", "action": "injection\r\n<0>1 forged", "password": "excluded upstream"}

@@ -7,12 +7,12 @@
   <aside class="sidebar">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Контур DNS</a>
     <button ref="menuToggle" type="button" class="menu-toggle" aria-controls="console-menu" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">Разделы</button>
-    <div id="console-menu" class="sidebar-menu" :class="{ 'is-open': menuOpen }" @keydown.esc.prevent="menuOpen = false; $refs.menuToggle.focus()">
+    <div id="console-menu" class="sidebar-menu" :class="{ 'is-open': menuOpen }" @keydown.esc="closeMenuFromKeyboard">
     <nav aria-label="Разделы панели">
       <a v-for="item in monitoringSections" :key="item.id" :href="sectionPath(item.id)" :aria-current="section === item.id ? 'page' : null">
         <NavIcon :name="item.id" />{{ item.title }}
       </a>
-      <p class="nav-label">Настройки</p>
+      <p v-if="visibleSettingsSections.length" class="nav-label">Настройки</p>
       <a v-for="item in visibleSettingsSections" :key="item.id" :href="sectionPath(item.id)" :aria-current="section === item.id ? 'page' : null">
         <NavIcon :name="item.id" />{{ item.title }}
       </a>

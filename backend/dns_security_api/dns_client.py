@@ -20,6 +20,7 @@ class Lookup(BaseModel):
     name: str = Field(min_length=1, max_length=253)
     qtype: Literal['A','AAAA','CNAME','MX','NS','PTR','SOA','SRV','TXT','HTTPS','SVCB'] = 'A'
     transport: Literal['udp','tcp'] = 'udp'
+    dnssec: bool = False
     node: Literal['local'] = 'local'
 
     @field_validator('name')

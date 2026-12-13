@@ -194,7 +194,9 @@ def evaluate_once():
         from . import integrations
         for item in pending:
             identity = item["identity"]
-            integrations.enqueue("alert", identity, [integrations._event("alert", identity, item["event"])])
+            event = integrations._event("alert", identity, item["event"])
+            integrations.enqueue("alert", identity, [event])
+            integrations.enqueue_webhook("alert", identity, event)
             with LOCK:
                 state = _state()
                 state["pending_exports"] = [row for row in state.get("pending_exports", []) if row["identity"] != identity]

@@ -446,13 +446,14 @@ func run(path, listen string) error {
 
 func main() {
 	probe := flag.String("probe", "", "Query the local Recursor for diagnostics")
+	probeDNSSEC := flag.Bool("probe-dnssec", false, "Request DNSSEC validation status for the diagnostic query")
 	qtype := flag.String("qtype", "A", "Diagnostic query type")
 	transport := flag.String("transport", "udp", "Diagnostic query transport")
 	path := flag.String("config", "", "Private upstream JSON configuration")
 	listen := flag.String("listen", "127.0.0.1:0", "Loopback UDP/TCP listen address")
 	flag.Parse()
 	if *probe != "" {
-		if err := localProbe(*probe, *qtype, *transport); err != nil {
+		if err := localProbe(*probe, *qtype, *transport, *probeDNSSEC); err != nil {
 			log.Print(err)
 			os.Exit(1)
 		}

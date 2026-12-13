@@ -46,7 +46,7 @@ func probeRecords(records []dns.RR) []probeRecord {
 	return result
 }
 
-func localProbe(name, kind, transport string) error {
+func localProbe(name, kind, transport string, dnssec bool) error {
 	qtype, ok := dns.StringToType[strings.ToUpper(kind)]
 	if !ok || (transport != "udp" && transport != "tcp") {
 		return errors.New("unsupported DNS probe")
@@ -56,7 +56,7 @@ func localProbe(name, kind, transport string) error {
 	}
 	request := new(dns.Msg).SetQuestion(dns.Fqdn(name), qtype)
 	// Request the validation result without asking for DNSSEC records.
-	request.AuthenticatedData = true
+	request.AuthenticatedData = dnssec
 	request.SetEdns0(1232, false)
 	client := &dns.Client{Net: transport, Timeout: 3 * time.Second}
 	started := time.Now()
@@ -76,7 +76,7 @@ func localProbe(name, kind, transport string) error {
 		return errors.New("DNS response does not match request")
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
-		"query": map[string]string{"name": dns.Fqdn(name), "qtype": strings.ToUpper(kind), "transport": transport, "node": "local"},
+		"query": map[string]any{"name": dns.Fqdn(name), "qtype": strings.ToUpper(kind), "transport": transport, "node": "local", "dnssec": dnssec},
 		"rcode": dns.RcodeToString[answer.Rcode], "answers": probeRecords(answer.Answer),
 		"authority": probeRecords(answer.Ns), "additional": probeRecords(answer.Extra),
 		"latency_ms":    float64(time.Since(started).Microseconds()) / 1000,

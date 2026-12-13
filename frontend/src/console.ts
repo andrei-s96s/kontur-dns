@@ -560,6 +560,12 @@ export default defineComponent({
       return labels[error ?? ''] ?? ''
     },
     sectionPath,
+    closeMenuFromKeyboard(event: KeyboardEvent) {
+      if (!this.menuOpen) return
+      event.preventDefault()
+      this.menuOpen = false
+      ;(this.$refs.menuToggle as HTMLButtonElement | undefined)?.focus()
+    },
     canViewSection(id: string): boolean {
       if (!this.accessCapabilities) return false
       if (this.enrollmentOnly) return id === 'access'
@@ -610,6 +616,8 @@ export default defineComponent({
       const next = url.pathname + url.search + url.hash
       if (next !== window.location.pathname + window.location.search + window.location.hash) {
         window.history.pushState(null, '', next)
+        this.onNavigate()
+      } else if (this.menuOpen) {
         this.onNavigate()
       }
     },

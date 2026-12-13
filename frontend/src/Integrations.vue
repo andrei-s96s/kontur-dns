@@ -9,14 +9,18 @@ interface Ldap {
   ca_pem: string; nested_groups: boolean; groups: Group[];
 }
 interface Siem { enabled: boolean; host: string; port: number; transport: 'tls' | 'tcp' | 'udp'; ca_pem: string; dns_events: boolean; audit_events: boolean; alert_events: boolean }
-interface Config { revision: string; ldap: Ldap; siem: Siem; roles?: Array<{ id: string; name: string }> }
-interface Status { queue_batches: number; queue_bytes: number; sent: number; dropped: number; last_drop_reason?: string; siem?: { error?: string; last_sent_at?: string }; capture?: { capture_failures?: number; capture_failed_events?: number; capture_error?: string } }
+interface Webhook { enabled: boolean; url: string; secret_set: boolean; ca_pem: string; allow_private_networks: boolean; audit_events: boolean; alert_events: boolean }
+interface Config { revision: string; ldap: Ldap; siem: Siem; webhook?: Webhook; roles?: Array<{ id: string; name: string }> }
+interface WebhookStatus { queued: number; sent: number; dropped: number; last_drop_reason?: string; last_sent_at?: string; error?: string }
+interface Status { queue_batches: number; queue_bytes: number; sent: number; dropped: number; last_drop_reason?: string; siem?: { error?: string; last_sent_at?: string }; webhook?: WebhookStatus; capture?: { capture_failures?: number; capture_failed_events?: number; capture_error?: string } }
 const api = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/integrations'
 const config = ref<Config | null>(null)
 const roles = ref<Array<{ id: string; name: string }>>([])
 const status = ref<Status | null>(null)
 const secret = ref('')
 const clearSecret = ref(false)
+const webhookSecret = ref('')
+const clearWebhookSecret = ref(false)
 const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
@@ -34,6 +38,7 @@ const errors: Record<string, string> = {
   ldap_service_bind_failed: 'Каталог отклонил вход сервисной учётной записи. Проверьте её DN, пароль и состояние учётной записи.',
   ldap_base_unavailable: 'Сервисная учётная запись вошла, но базовый DN недоступен. Проверьте DN и права чтения.',
   siem_connection_failed: 'Не удалось отправить тест. Проверьте адрес получателя, транспорт и сертификат.',
+  webhook_secret_required: 'Для включения вебхука укажите секрет подписи. При смене URL задайте секрет для нового получателя.',
   roles_manage_required_for_privileged_ldap: 'Чтобы изменить каталог с группами расширенного доступа, нужно право управления ролями. Настройки SIEM можно сохранить отдельно, оставив каталог без изменений.',
   roles_manage_required_for_ldap_secret_reuse: 'Для отправки сохранённого пароля на другой сервер или с другими параметрами TLS нужно право управления ролями. Укажите новый пароль сервисной учётной записи или верните прежнее соединение.',
 }
@@ -52,6 +57,11 @@ function ldapInput() {
   const { password_set, ...settings } = config.value.ldap
   return { ...settings, bind_password: secret.value || null, clear_bind_password: clearSecret.value }
 }
+function webhookInput() {
+  if (!config.value?.webhook) return undefined
+  const { secret_set, ...settings } = config.value.webhook
+  return { ...settings, secret: webhookSecret.value || null, clear_secret: clearWebhookSecret.value }
+}
 async function load() {
   loading.value = true
   error.value = ''
@@ -61,6 +71,8 @@ async function load() {
     config.value = data
     secret.value = ''
     clearSecret.value = false
+    webhookSecret.value = ''
+    clearWebhookSecret.value = false
     await loadStatus()
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось загрузить настройки.' }
   finally { loading.value = false }
@@ -74,10 +86,13 @@ async function save() {
   busy.value = true
   error.value = message.value = ''
   try {
-    const data: Config = await request('', post({ expected_revision: config.value.revision, ldap: ldapInput(), siem: config.value.siem }, 'PUT'))
+    const data: Config = await request('', post({ expected_revision: config.value.revision, ldap: ldapInput(),
+      siem: config.value.siem, webhook: webhookInput() }, 'PUT'))
     config.value = data
     secret.value = ''
     clearSecret.value = false
+    webhookSecret.value = ''
+    clearWebhookSecret.value = false
     message.value = 'Настройки интеграций сохранены.'
     await loadStatus()
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось сохранить настройки.' }
@@ -114,7 +129,7 @@ function formattedDate(value?: string) { return value ? new Date(value).toLocale
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 onMounted(async () => { await load(); if (active) timer = setInterval(loadStatus, 10000) })
-onUnmounted(() => { active = false; clearInterval(timer); secret.value = '' })
+onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; webhookSecret.value = '' })
 </script>
 
 <template>
@@ -159,6 +174,39 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = '' })
           <p>TCP и TLS используют framing по длине сообщения. При сетевой ошибке очередь повторяет отправку; получатель может увидеть повтор с тем же event_id.</p>
           <div class="section-actions"><button v-if="canWrite" type="button" :disabled="!config.siem.host" @click="test('siem')">Отправить тестовое событие</button><small>Только тест отправляется сразу, даже если экспорт ещё отключён.</small></div>
         </fieldset>
+      </section>
+      <section v-if="config.webhook" class="panel integration-section" aria-labelledby="webhook-title">
+        <div class="panel-heading">
+          <div><h2 id="webhook-title">Вебхуки</h2><p>Подписанные HTTPS-уведомления о действиях пользователей и изменении состояния оповещений.</p></div>
+          <span class="integration-state" :class="{ enabled: config.webhook.enabled }">{{ config.webhook.enabled ? 'Включены' : 'Отключены' }}</span>
+        </div>
+        <fieldset :disabled="busy || !canWrite">
+          <label class="check"><input v-model="config.webhook.enabled" type="checkbox">Отправлять вебхуки</label>
+          <div class="integration-grid">
+            <label>HTTPS-адрес получателя<input v-model.trim="config.webhook.url" type="url" maxlength="2048" :required="config.webhook.enabled" placeholder="https://hooks.corp.example/dns" spellcheck="false"></label>
+            <div class="secret-field">
+              <label>Секрет подписи<input v-model="webhookSecret" type="password" minlength="16" maxlength="256" autocomplete="new-password" :disabled="clearWebhookSecret" :placeholder="config.webhook.secret_set ? 'Секрет сохранён' : 'Минимум 16 символов'"></label>
+              <label v-if="config.webhook.secret_set" class="check"><input v-model="clearWebhookSecret" type="checkbox" @change="webhookSecret = ''">Удалить сохранённый секрет</label>
+            </div>
+          </div>
+          <div class="event-options">
+            <label class="check"><input v-model="config.webhook.audit_events" type="checkbox">Действия пользователей</label>
+            <label class="check"><input v-model="config.webhook.alert_events" type="checkbox">Оповещения</label>
+          </div>
+          <label class="check"><input v-model="config.webhook.allow_private_networks" type="checkbox">Разрешить получателя во внутренней сети</label>
+          <details class="certificate">
+            <summary>Сертификат центра сертификации получателя</summary>
+            <label>CA в формате PEM<textarea v-model.trim="config.webhook.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+          </details>
+        </fieldset>
+        <dl v-if="status?.webhook" class="delivery-status">
+          <div><dt>В очереди</dt><dd>{{ status.webhook.queued }}</dd></div>
+          <div><dt>Получено подтверждение</dt><dd>{{ status.webhook.sent }}</dd></div>
+          <div><dt>Пропущено</dt><dd>{{ status.webhook.dropped }}</dd></div>
+          <div><dt>Последняя доставка</dt><dd>{{ formattedDate(status.webhook.last_sent_at) }}</dd></div>
+        </dl>
+        <p v-if="status?.webhook?.error" class="error" role="status">Доставка не удалась. События в очереди будут отправлены повторно.</p>
+        <p v-if="status?.webhook?.last_drop_reason">{{ status.webhook.last_drop_reason === 'destination_changed' ? 'Настройки получателя изменились. События для прежнего получателя пропущены.' : 'Очередь вебхуков заполнена. Часть событий пропущена.' }}</p>
       </section>
       <div v-if="canWrite" class="save-actions"><button type="button" :disabled="busy || loading" @click="load">Загрузить сохранённые</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? 'Выполняем…' : 'Сохранить интеграции' }}</button></div>
     </form>

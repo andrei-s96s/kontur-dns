@@ -147,6 +147,9 @@ try:
         'diagnostic.smoke.example.', '--qtype', 'A', '--transport', 'udp']))
     assert diagnostic['rcode'] == 'NOERROR' and diagnostic['answers'][0]['content'] == '192.0.2.25', diagnostic
     assert diagnostic['query']['node'] == 'local' and diagnostic['resolver'] == '127.0.0.1:5354', diagnostic
+    validation = json.loads(runner.command([str(runner.BASE / 'upstream-forwarder'), '--probe',
+        'validation.smoke.example.', '--qtype', 'A', '--transport', 'udp', '--probe-dnssec']))
+    assert validation['query']['dnssec'] and validation['rcode'] == 'SERVFAIL' and validation['extended_errors'], validation
     print('PASS DNS Client local wire probe and parsed answer', flush=True)
     for protocol in ('UDP', 'TCP'):
         name = protocol.lower() + '.race.smoke.example.'

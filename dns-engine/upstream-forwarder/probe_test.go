@@ -32,7 +32,7 @@ func TestProbeRecordsPreserveTypeTTLAndRdata(t *testing.T) {
 	if len(records) != 1 || records[0].Type != "SRV" || records[0].TTL != 300 || records[0].Content != "0 100 389 ad.example.org." {
 		t.Fatalf("bad probe output: %#v", records)
 	}
-	if err := localProbe("example.org", "INVALID", "udp"); err == nil {
+	if err := localProbe("example.org", "INVALID", "udp", false); err == nil {
 		t.Fatal("invalid type accepted")
 	}
 }

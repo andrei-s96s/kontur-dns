@@ -496,8 +496,11 @@ def dns_probe(previous):
                 or not isinstance(request.get("created_at"), (int, float))
                 or not 0 <= time() - request["created_at"] <= 15):
             raise ValueError("Invalid or expired DNS diagnostic request")
-        output = command([str(BASE / "upstream-forwarder"), "--probe", name,
-                          "--qtype", request["qtype"], "--transport", request["transport"]], timeout=7)
+        args = [str(BASE / "upstream-forwarder"), "--probe", name,
+                "--qtype", request["qtype"], "--transport", request["transport"]]
+        if request.get("dnssec") is True:
+            args.append("--probe-dnssec")
+        output = command(args, timeout=7)
         result["result"] = json.loads(output)
     except CONFIG_ERRORS:
         result["error"] = "dns_lookup_failed"

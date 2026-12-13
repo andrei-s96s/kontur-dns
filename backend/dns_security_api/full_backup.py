@@ -359,10 +359,14 @@ def _check_mfa(raw: Any, valid_ids: set[str]) -> None:
 def _check_integrations(raw: Any, roles: set[str]) -> None:
     from . import alerts
     if (not isinstance(raw, dict) or set(raw) != {"version", "integrations", "alerts"} or raw["version"] != 1
-            or not isinstance(raw["integrations"], dict) or set(raw["integrations"]) != {"ldap", "siem"}):
+            or not isinstance(raw["integrations"], dict)
+            or set(raw["integrations"]) not in ({"ldap", "siem"}, {"ldap", "siem", "webhook"})):
         raise ValueError("invalid integration backup")
     ldap = integrations.LdapSettings.model_validate(raw["integrations"]["ldap"])
     integrations.SiemSettings.model_validate(raw["integrations"]["siem"])
+    webhook = integrations.WebhookSettings.model_validate(raw["integrations"].get("webhook", {}))
+    if webhook.enabled and not webhook.secret:
+        raise ValueError("missing webhook secret")
     alerts.AlertSettings.model_validate(raw["alerts"])
     if any(mapping.role not in roles for mapping in ldap.groups):
         raise ValueError("unknown LDAP role")
@@ -422,6 +426,8 @@ def preview_document(payload: dict) -> dict:
                 "integrations": {"ldap": {key: value for key, value in payload["integrations"]["integrations"]["ldap"].items()
                                            if key not in {"bind_password", "clear_bind_password"}},
                                  "siem": payload["integrations"]["integrations"]["siem"],
+                                 "webhook": {key: value for key, value in payload["integrations"]["integrations"].get("webhook", {}).items()
+                                             if key not in {"secret", "clear_secret"}},
                                  "alerts": payload["integrations"]["alerts"]}}
 
 

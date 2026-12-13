@@ -3,7 +3,7 @@ import { ref } from 'vue'
 
 interface Record { name: string; type: string; content: string; ttl: number }
 interface Result {
-  query: { name: string; qtype: string; transport: string; node: string }
+  query: { name: string; qtype: string; transport: string; node: string; dnssec?: boolean }
   rcode: string; answers: Record[]; authority: Record[]; additional: Record[]; latency_ms: number
   authoritative: boolean; recursion_available: boolean; authenticated_data: boolean
   resolver: string; tcp_fallback?: boolean; truncated?: boolean
@@ -12,6 +12,7 @@ interface Result {
 const name = ref('')
 const qtype = ref('A')
 const transport = ref('udp')
+const dnssec = ref(false)
 const busy = ref(false)
 const error = ref('')
 const result = ref<Result | null>(null)
@@ -23,7 +24,7 @@ async function query() {
   result.value = null
   try {
     const response = await fetch(api + '/api/v1/dns/lookup', { method: 'POST', cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value.trim(), qtype: qtype.value, transport: transport.value, node: 'local' }) })
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.value.trim(), qtype: qtype.value, transport: transport.value, node: 'local', dnssec: dnssec.value }) })
     const data = await response.json().catch(() => ({}))
     if (!response.ok) {
       const errors: { [key: string]: string } = {
@@ -53,6 +54,7 @@ const edeLabels: { [code: number]: string } = { 22: 'Авторитетный с
         <label>Тип записи<select v-model="qtype"><option v-for="type in ['A','AAAA','CNAME','MX','NS','PTR','SOA','SRV','TXT','HTTPS','SVCB']" :key="type">{{ type }}</option></select></label>
         <label>Транспорт<select v-model="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select></label>
         <label>Узел<select aria-label="Узел DNS" disabled><option>Локальный резолвер</option></select></label>
+        <label class="query-dnssec"><input v-model="dnssec" type="checkbox">Запросить проверку DNSSEC</label>
         <button type="submit" class="primary">{{ busy ? 'Ожидаем DNS-ответ…' : 'Выполнить запрос' }}</button>
       </fieldset>
       <p class="field-hint">Для PTR укажите обратное имя, например 1.2.0.192.in-addr.arpa. При усечённом UDP-ответе используется TCP.</p>
@@ -60,7 +62,7 @@ const edeLabels: { [code: number]: string } = { 22: 'Авторитетный с
     <p v-if="error" class="panel error" role="alert">{{ error }}</p>
     <section v-if="result" class="panel lookup-result" aria-labelledby="lookup-result-heading" aria-live="polite">
       <div class="panel-heading"><h2 id="lookup-result-heading">{{ result.query.name }} · {{ result.query.qtype }}</h2><strong :class="result.rcode === 'NOERROR' ? 'lookup-ok' : 'lookup-code'">{{ result.rcode }}</strong></div>
-      <dl class="result-summary"><div><dt>Задержка</dt><dd>{{ result.latency_ms.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) }} мс</dd></div><div><dt>Резолвер</dt><dd>{{ result.resolver }}</dd></div><div><dt>Транспорт</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? 'Подтверждён резолвером' : 'Не установлен' }}</dd></div></dl>
+      <dl class="result-summary"><div><dt>Задержка</dt><dd>{{ result.latency_ms.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) }} мс</dd></div><div><dt>Резолвер</dt><dd>{{ result.resolver }}</dd></div><div><dt>Транспорт</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? 'Подтверждён резолвером' : result.query.dnssec ? 'Не подтверждён' : 'Не запрошен' }}</dd></div></dl>
       <p v-if="result.truncated" class="field-hint">Ответ усечён. Полученный набор записей может быть неполным.</p>
       <ul v-if="result.extended_errors?.length" class="extended-errors" aria-label="Расширенные ошибки DNS">
         <li v-for="(item, index) in result.extended_errors" :key="index">
@@ -85,6 +87,8 @@ p { margin: 8px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); }
 label { display: grid; gap: 8px; font-size: 13px; min-width: 0; }
 input, select { width: 100%; min-width: 0; }
 .query-name { grid-column: 1 / -1; }
+.query-dnssec { grid-column: 1 / -1; display: flex; align-items: center; min-height: 32px; }
+.query-dnssec input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
 .query-fields > button { grid-column: 1 / -1; justify-self: start; }
 .result-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
 dt { color: var(--muted); font-size: 12px; } dd { margin: 6px 0 0; overflow-wrap: anywhere; font-size: 13px; }

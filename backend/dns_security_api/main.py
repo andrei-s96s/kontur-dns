@@ -6,6 +6,7 @@ import logging
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from importlib.metadata import version
 from typing import Literal
 from uuid import UUID
 
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
             )
     workers = [asyncio.create_task(worker()) for worker in
                (feeds.run, ingest.run, integrations.run, alerts.run)]
+    workers.append(asyncio.create_task(integrations.run(integrations.webhook_cycle, "Webhook")))
     try:
         yield
     finally:
@@ -47,7 +49,7 @@ async def lifespan(app: FastAPI):
                 await worker
 
 
-app = FastAPI(title="Контур DNS API", version="0.1.0a1", lifespan=lifespan)
+app = FastAPI(title="Контур DNS API", version=version("dns-security"), lifespan=lifespan)
 
 
 @app.exception_handler(RequestValidationError)
