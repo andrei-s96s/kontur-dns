@@ -3,10 +3,11 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"github.com/miekg/dns"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/miekg/dns"
 )
 
 type probeRecord struct {
@@ -14,6 +15,23 @@ type probeRecord struct {
 	Type    string `json:"type"`
 	Content string `json:"content"`
 	TTL     uint32 `json:"ttl"`
+}
+
+type probeExtendedError struct {
+	Code uint16 `json:"code"`
+	Text string `json:"text"`
+}
+
+func probeExtendedErrors(answer *dns.Msg) []probeExtendedError {
+	result := make([]probeExtendedError, 0)
+	if opt := answer.IsEdns0(); opt != nil {
+		for _, option := range opt.Option {
+			if ede, ok := option.(*dns.EDNS0_EDE); ok {
+				result = append(result, probeExtendedError{Code: ede.InfoCode, Text: ede.ExtraText})
+			}
+		}
+	}
+	return result
 }
 
 func probeRecords(records []dns.RR) []probeRecord {
@@ -37,6 +55,8 @@ func localProbe(name, kind, transport string) error {
 		return errors.New("invalid DNS name")
 	}
 	request := new(dns.Msg).SetQuestion(dns.Fqdn(name), qtype)
+	// Request the validation result without asking for DNSSEC records.
+	request.AuthenticatedData = true
 	request.SetEdns0(1232, false)
 	client := &dns.Client{Net: transport, Timeout: 3 * time.Second}
 	started := time.Now()
@@ -62,6 +82,6 @@ func localProbe(name, kind, transport string) error {
 		"latency_ms":    float64(time.Since(started).Microseconds()) / 1000,
 		"authoritative": answer.Authoritative, "recursion_available": answer.RecursionAvailable,
 		"authenticated_data": answer.AuthenticatedData, "truncated": answer.Truncated,
-		"tcp_fallback": fallback, "resolver": "127.0.0.1:5354",
+		"tcp_fallback": fallback, "resolver": "127.0.0.1:5354", "extended_errors": probeExtendedErrors(answer),
 	})
 }

@@ -95,6 +95,105 @@
 :root[data-theme="black-red"] ::selection { background: #6b2929; color: var(--text); }
 :root[data-theme="black-red"] :is(input, textarea) { caret-color: var(--accent); }
 
+:root[data-theme="white-red"] {
+  color-scheme: light;
+  --bg: #faf5f5;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --input: #fbf5f6;
+  --hover: #f4e8ea;
+  --line: #e8d7da;
+  --line-strong: #91757b;
+  --text: #342127;
+  --muted: #694b54;
+  --accent: #a22439;
+  --accent-hover: #85192e;
+  --accent-ink: #ffffff;
+  --accent-wash: #f8e1e6;
+  --ok: #196849;
+  --latency: #934515;
+  --warn: #82561e;
+  --error: #922738;
+  --chart-1: #a22439;
+  --chart-2: #9b541c;
+  --chart-3: #773b69;
+  --chart-4: #277468;
+  --chart-5: #3d638c;
+  --chart-6: #655963;
+  --chart-7: #646b20;
+  --chart-8: #785240;
+}
+
+:root[data-theme="dark-blue"] {
+  color-scheme: dark;
+  --bg: #0d1626;
+  --sidebar: #131f32;
+  --panel: #17253b;
+  --input: #101c30;
+  --hover: #223651;
+  --line: #334966;
+  --line-strong: #7389a5;
+  --text: #e9f2ff;
+  --muted: #b2c4de;
+  --accent: #94c5ff;
+  --accent-hover: #b2d6ff;
+  --accent-ink: #10213a;
+  --accent-wash: #223e61;
+  --ok: #8fdbbc;
+  --latency: #f2bb81;
+  --warn: #f4cc83;
+  --error: #ffaaa9;
+  --chart-1: #94c5ff;
+  --chart-2: #f2bb81;
+  --chart-3: #ffaaa9;
+  --chart-4: #83d6bb;
+  --chart-5: #bca8f4;
+  --chart-6: #82c8d2;
+  --chart-7: #d4cb8d;
+  --chart-8: #a7b8d2;
+}
+
+:root[data-theme="light-blue"] {
+  color-scheme: light;
+  --bg: #eef4fc;
+  --sidebar: #f7faff;
+  --panel: #ffffff;
+  --input: #f0f5fc;
+  --hover: #e5eefb;
+  --line: #d3dfef;
+  --line-strong: #6e829d;
+  --text: #1b2b43;
+  --muted: #465c7a;
+  --accent: #205eaa;
+  --accent-hover: #164a8d;
+  --accent-ink: #ffffff;
+  --accent-wash: #dfebfa;
+  --ok: #176848;
+  --latency: #934515;
+  --warn: #80531d;
+  --error: #a22d3c;
+  --chart-1: #205eaa;
+  --chart-2: #9b541c;
+  --chart-3: #a22d3c;
+  --chart-4: #187672;
+  --chart-5: #7856a1;
+  --chart-6: #3f728d;
+  --chart-7: #676e22;
+  --chart-8: #586b85;
+}
+
+:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) ::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) :is(input, textarea) {
+  caret-color: var(--accent);
+}
+:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) ::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-underline-offset: 4px; }

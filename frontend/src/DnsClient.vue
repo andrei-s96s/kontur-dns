@@ -7,6 +7,7 @@ interface Result {
   rcode: string; answers: Record[]; authority: Record[]; additional: Record[]; latency_ms: number
   authoritative: boolean; recursion_available: boolean; authenticated_data: boolean
   resolver: string; tcp_fallback?: boolean; truncated?: boolean
+  extended_errors?: { code: number; text: string }[]
 }
 const name = ref('')
 const qtype = ref('A')
@@ -40,6 +41,7 @@ async function query() {
 }
 const sections = ['answers', 'authority', 'additional'] as const
 const labels = { answers: 'Ответ', authority: 'Авторитетные серверы', additional: 'Дополнительные записи' }
+const edeLabels: { [code: number]: string } = { 22: 'Авторитетный сервер недоступен', 23: 'Ошибка сети', 6: 'Ошибка проверки DNSSEC' }
 </script>
 <template>
   <div class="dns-client">
@@ -60,6 +62,12 @@ const labels = { answers: 'Ответ', authority: 'Авторитетные с�
       <div class="panel-heading"><h2 id="lookup-result-heading">{{ result.query.name }} · {{ result.query.qtype }}</h2><strong :class="result.rcode === 'NOERROR' ? 'lookup-ok' : 'lookup-code'">{{ result.rcode }}</strong></div>
       <dl class="result-summary"><div><dt>Задержка</dt><dd>{{ result.latency_ms.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) }} мс</dd></div><div><dt>Резолвер</dt><dd>{{ result.resolver }}</dd></div><div><dt>Транспорт</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? 'Подтверждён резолвером' : 'Не установлен' }}</dd></div></dl>
       <p v-if="result.truncated" class="field-hint">Ответ усечён. Полученный набор записей может быть неполным.</p>
+      <ul v-if="result.extended_errors?.length" class="extended-errors" aria-label="Расширенные ошибки DNS">
+        <li v-for="(item, index) in result.extended_errors" :key="index">
+          <strong>EDE {{ item.code }}<template v-if="edeLabels[item.code]"> · {{ edeLabels[item.code] }}</template></strong>
+          <span v-if="item.text"> · {{ item.text }}</span>
+        </li>
+      </ul>
       <p class="field-hint">AA: {{ result.authoritative ? 'да' : 'нет' }} · Рекурсия доступна: {{ result.recursion_available ? 'да' : 'нет' }}</p>
       <section v-for="section in sections" :key="section" class="record-section">
         <h3>{{ labels[section] }}</h3>
@@ -81,6 +89,7 @@ input, select { width: 100%; min-width: 0; }
 .result-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 20px 0; }
 dt { color: var(--muted); font-size: 12px; } dd { margin: 6px 0 0; overflow-wrap: anywhere; font-size: 13px; }
 .lookup-ok { color: var(--ok); }.lookup-code { color: var(--warn); }.error { color: var(--error); }
+.extended-errors { margin: 12px 0; padding-left: 22px; color: var(--warn); font-size: 13px; overflow-wrap: anywhere; }
 .record-section { margin-top: 24px; }.record-section h3 { margin: 0 0 12px; font-size: 14px; }
 .record-table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; font-size: 13px; }

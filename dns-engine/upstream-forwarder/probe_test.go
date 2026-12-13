@@ -1,9 +1,27 @@
 package main
 
 import (
-	"github.com/miekg/dns"
 	"testing"
+
+	"github.com/miekg/dns"
 )
+
+func TestProbeExtendedErrors(t *testing.T) {
+	answer := new(dns.Msg)
+	if errors := probeExtendedErrors(answer); len(errors) != 0 {
+		t.Fatalf("unexpected errors without EDNS: %#v", errors)
+	}
+	answer.SetEdns0(1232, false)
+	answer.IsEdns0().Option = []dns.EDNS0{
+		&dns.EDNS0_PADDING{Padding: []byte{0}},
+		&dns.EDNS0_EDE{InfoCode: 22, ExtraText: "delegation example.net"},
+		&dns.EDNS0_EDE{InfoCode: 23},
+	}
+	errors := probeExtendedErrors(answer)
+	if len(errors) != 2 || errors[0] != (probeExtendedError{22, "delegation example.net"}) || errors[1] != (probeExtendedError{23, ""}) {
+		t.Fatalf("unexpected extended errors: %#v", errors)
+	}
+}
 
 func TestProbeRecordsPreserveTypeTTLAndRdata(t *testing.T) {
 	record, err := dns.NewRR("_ldap._tcp.example.org. 300 IN SRV 0 100 389 ad.example.org.")

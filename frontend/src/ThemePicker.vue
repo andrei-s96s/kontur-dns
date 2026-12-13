@@ -72,7 +72,8 @@ function onStorage(event: StorageEvent) {
   emit('update:modelValue', theme)
 }
 
-function onViewportChange() {
+function onViewportChange(event: Event) {
+  if (event.type === 'scroll' && event.target === menu.value) return
   closeMenu()
 }
 

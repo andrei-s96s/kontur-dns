@@ -342,6 +342,45 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(integrations._cursor()["sent"], 1)
         self.assertFalse(integrations.deliver_one())
 
+    async def test_worker_retries_dns_and_audit_to_real_tcp_receiver(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.settimeout(3)
+            config = self.config()
+            config["siem"].update(port=listener.getsockname()[1], transport="tcp")
+            integrations._write("integrations.json", config)
+            spool = self.status / "analytics-spool"
+            spool.mkdir()
+            (spool / "batch.json").write_text(json.dumps([
+                {"time": datetime.now(UTC).isoformat(), "name": "example.test", "qtype": "A"},
+            ]))
+            journals.record("Проверка доставки", "test-operator", 200)
+
+            with self.assertRaises(ConnectionRefusedError):
+                integrations.cycle()
+            self.assertEqual(len(list((self.root / "siem-spool").glob("*.json"))), 2)
+
+            listener.listen(2)
+            received = {}
+            for _ in range(2):
+                self.assertTrue(integrations.cycle())
+                connection, _ = listener.accept()
+                with connection:
+                    connection.settimeout(3)
+                    with connection.makefile("rb") as stream:
+                        length, message = stream.read().split(b" ", 1)
+                self.assertEqual(int(length), len(message))
+                header = message.split(b" ", 7)
+                self.assertEqual(header[:1], [b"<134>1"])
+                self.assertEqual(header[3], b"kontur-dns")
+                received[header[5]] = json.loads(header[7])
+
+        self.assertEqual(received[b"DNS"]["name"], "example.test")
+        self.assertEqual(received[b"AUDIT"]["actor"], "test-operator")
+        self.assertNotEqual(received[b"DNS"]["event_id"], received[b"AUDIT"]["event_id"])
+        self.assertFalse(integrations.cycle())
+        self.assertEqual(integrations._cursor()["sent"], 2)
+
     async def test_queue_bound_persistent_drop_and_subscription_change(self):
         config = self.config()
         integrations.enqueue("audit", "audit-1", [{"kind": "audit"}])
