@@ -460,7 +460,7 @@
                   <small>Для суффикса нужна пересылка одноимённой зоны на тот же DNS-сервер. Пустое поле передаёт имя как есть.</small>
                 </label>
               </section>
-              <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="settings.forwarding.push({zone: '', recursive: true, unsigned_zone: false, servers: [newServer()]})">Добавить зону</button></div>
+              <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="addForwardingZone">Добавить зону</button></div>
               <AdZoneDiscovery v-if="canManageSecurityPolicy && canWrite"
                 :forwarding="settings.forwarding.map(rule => rule.zone)"
                 :local="settings.authoritative_zones.map(zone => zone.name)"
@@ -468,7 +468,16 @@
                 @add="settings?.forwarding.push(...$event)" />
               <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>
               <p v-else class="field-hint">Правило для <code>corp.example</code> действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например <code>1.168.192.in-addr.arpa</code>.</p>
-              <section v-for="(rule, index) in settings.forwarding" :key="index" class="forward-rule">
+              <label v-if="settings.forwarding.length" class="forward-zone-filter">Поиск по зоне или IP сервера
+                <input v-model="forwardingFilter" type="search" placeholder="Например, 172.30.1.250">
+              </label>
+              <p v-if="forwardingFilter.trim() && !settings.forwarding.some(matchesForwarding)" class="field-hint">Зоны по этому фильтру не найдены.</p>
+              <details v-for="(rule, index) in settings.forwarding" v-show="matchesForwarding(rule)" :key="index" class="list-editor forward-zone-editor">
+                <summary>
+                  <strong>{{ rule.zone || 'Новая зона' }}</strong>
+                  <span>{{ rule.servers.map(server => server.address).filter(Boolean).join(' · ') || 'DNS-сервер не задан' }}</span>
+                </summary>
+                <div class="list-editor-fields">
                 <div class="endpoint zone">
                   <label>Доменная зона <input v-model.trim="rule.zone" required placeholder="corp.example" spellcheck="false"></label>
                   <label>Тип сервера <select v-model="rule.recursive"><option :value="true">Рекурсивный</option><option :value="false">Авторитетный</option></select></label>
@@ -482,7 +491,10 @@
                   <button type="button" class="quiet" :disabled="rule.servers.length === 1" :aria-label="'Удалить сервер ' + (serverIndex + 1)" @click="rule.servers.splice(serverIndex, 1)">Удалить</button>
                 </div>
                 <button type="button" :disabled="rule.servers.length >= 8" @click="rule.servers.push(newServer())">Добавить сервер зоны</button>
-              </section>
+                <p v-if="forwardingOverlap(rule)" class="field-hint forward-check">{{ forwardingOverlap(rule) }}</p>
+                <ForwardingCheck v-if="canWrite" :rule="rule" />
+                </div>
+              </details>
             </template>
             <template v-else-if="section === 'zones'">
               <div class="panel-heading">

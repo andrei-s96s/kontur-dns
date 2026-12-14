@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 interface Zone { name: string; authoritative: boolean }
-interface Discovery { server: string; incomplete: boolean; zones: Zone[] }
+interface Discovery { server: string; incomplete: boolean; zones: Zone[]; missing: string[]; added: string[] }
+interface Schedule { interval_hours: number; last_attempt: string | null; next_attempt: string | null; last_success: string | null; error: string | null; result: Discovery | null }
 interface Forwarding {
   zone: string
   servers: { address: string; port: number }[]
@@ -18,7 +19,13 @@ const error = ref('')
 const message = ref('')
 const filter = ref('')
 const selected = ref<string[]>([])
+const schedule = ref<Schedule | null>(null)
+const interval = ref(0)
+const scheduleBusy = ref(false)
+const scheduleMessage = ref('')
 let request: AbortController | undefined
+const scheduleRequest = new AbortController()
+let timer: number | undefined
 
 const normal = (name: string) => name.trim().toLowerCase().replace(/\.$/, '')
 const existing = computed(() => new Set(props.forwarding.map(normal)))
@@ -27,12 +34,15 @@ const visible = computed(() => data.value?.zones.filter(zone => zone.name.includ
 const available = (zone: Zone) => zone.authoritative && !existing.value.has(zone.name) && !local.value.has(zone.name)
 const selectedZones = computed(() => data.value?.zones.filter(zone => selected.value.includes(zone.name) && available(zone)) ?? [])
 const api = import.meta.env.VITE_API_URL ?? ''
+const schedulePath = api + '/api/v1/integrations/ldap/dns-zones/schedule'
+const timeFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
 
 function status(zone: Zone) {
   if (existing.value.has(zone.name)) return 'Уже в пересылке'
   if (local.value.has(zone.name)) return 'Своя зона'
   if (!zone.authoritative) return 'Сервер не подтвердил зону'
-  return zone.name.endsWith('.in-addr.arpa') || zone.name.endsWith('.ip6.arpa') ? 'Обратная' : 'Прямая'
+  const type = zone.name.endsWith('.in-addr.arpa') || zone.name.endsWith('.ip6.arpa') ? 'Обратная' : 'Прямая'
+  return data.value?.added?.includes(zone.name) ? 'Новая · ' + type.toLowerCase() : type
 }
 
 async function discover() {
@@ -40,7 +50,6 @@ async function discover() {
   const controller = new AbortController()
   request = controller
   busy.value = true
-  data.value = null
   selected.value = []
   filter.value = ''
   error.value = ''
@@ -48,6 +57,7 @@ async function discover() {
   try {
     const response = await fetch(api + '/api/v1/integrations/ldap/dns-zones', { method: 'POST', signal: controller.signal })
     const body = await response.json()
+    if (body.detail === 'ad_zone_directory_changed') throw new Error('Подключение AD изменилось. Запустите поиск ещё раз.')
     if (response.status === 409) throw new Error('Включите и сохраните подключение к Active Directory в разделе «Интеграции».')
     if (response.status === 429) throw new Error('Каталог уже проверяется. Повторите попытку через несколько секунд.')
     if (!response.ok) throw new Error('Не удалось получить зоны через сохранённое подключение AD. Проверьте его в разделе «Интеграции».')
@@ -56,6 +66,43 @@ async function discover() {
     if (!controller.signal.aborted) error.value = failure instanceof Error ? failure.message : 'Не удалось получить список зон.'
   } finally {
     if (!controller.signal.aborted) busy.value = false
+    void loadSchedule()
+  }
+}
+
+function updateSchedule(next: Schedule, resetInterval = false) {
+  if (resetInterval || !schedule.value || interval.value === schedule.value.interval_hours) interval.value = next.interval_hours
+  if (!busy.value && ((!next.result && schedule.value?.result)
+      || (next.result && (!data.value || next.last_attempt !== schedule.value?.last_attempt)))) data.value = next.result
+  schedule.value = next
+}
+
+async function loadSchedule() {
+  if (scheduleRequest.signal.aborted || scheduleBusy.value) return
+  try {
+    const response = await fetch(schedulePath, { signal: scheduleRequest.signal, cache: 'no-store' })
+    if (!response.ok) throw new Error()
+    updateSchedule(await response.json())
+  } catch {
+    if (!schedule.value && !scheduleRequest.signal.aborted) scheduleMessage.value = 'Не удалось загрузить расписание.'
+  }
+}
+
+async function saveSchedule() {
+  scheduleBusy.value = true
+  scheduleMessage.value = ''
+  try {
+    const response = await fetch(schedulePath, {
+      method: 'PUT', signal: scheduleRequest.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ interval_hours: interval.value }),
+    })
+    if (!response.ok) throw new Error()
+    updateSchedule(await response.json(), true)
+    scheduleMessage.value = 'Расписание сохранено.'
+  } catch {
+    if (!scheduleRequest.signal.aborted) scheduleMessage.value = 'Не удалось сохранить расписание.'
+  } finally {
+    scheduleBusy.value = false
   }
 }
 
@@ -70,7 +117,15 @@ function addSelected() {
   message.value = 'Зоны добавлены в черновик. Нажмите «Сохранить», чтобы применить пересылку.'
 }
 
-onBeforeUnmount(() => request?.abort())
+onMounted(() => {
+  void loadSchedule()
+  timer = window.setInterval(loadSchedule, 60000)
+})
+onBeforeUnmount(() => {
+  request?.abort()
+  scheduleRequest.abort()
+  window.clearInterval(timer)
+})
 </script>
 
 <template>
@@ -79,10 +134,30 @@ onBeforeUnmount(() => request?.abort())
       <p class="field-hint">Поиск использует сохранённое подключение AD. Зоны с любого другого DNS-сервера можно добавить вручную.</p>
       <button type="button" :disabled="busy" @click="discover">{{ busy ? 'Проверяем AD и DNS…' : 'Найти зоны в AD' }}</button>
     </div>
+    <div v-if="schedule" class="ad-zone-schedule">
+      <label>Проверять AD
+        <select v-model.number="interval" :disabled="scheduleBusy">
+          <option :value="0">Только вручную</option>
+          <option :value="1">Раз в час</option>
+          <option :value="6">Раз в 6 часов</option>
+          <option :value="24">Раз в сутки</option>
+        </select>
+      </label>
+      <button type="button" :disabled="scheduleBusy || interval === schedule.interval_hours" @click="saveSchedule">Сохранить расписание</button>
+      <p v-if="schedule.last_success" class="field-hint">Последняя успешная проверка {{ timeFormat.format(new Date(schedule.last_success)) }}</p>
+    </div>
+    <p v-if="schedule?.next_attempt" class="field-hint">Следующая сверка около {{ timeFormat.format(new Date(schedule.next_attempt)) }}</p>
+    <p v-if="scheduleMessage" class="field-hint" role="status">{{ scheduleMessage }}</p>
+    <p v-if="schedule?.error" class="error" role="alert">Последняя проверка AD завершилась ошибкой.<template v-if="data"> Показан сохранённый список, он мог устареть.</template></p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <template v-if="data">
       <p class="field-hint">Проверен DNS-сервер <code>{{ data.server }}:53</code>.</p>
       <p v-if="data.incomplete" class="field-hint" role="status">Каталог вернул неполный список. Остальные зоны можно добавить вручную.</p>
+      <details v-if="data.missing?.length" class="ad-zone-missing">
+        <summary>Пропали из каталога ({{ data.missing.length }})</summary>
+        <ul><li v-for="zone in data.missing" :key="zone"><code>{{ zone }}</code></li></ul>
+        <p class="field-hint">Сверка не удаляет правила пересылки.</p>
+      </details>
       <p v-if="!data.zones.length" class="field-hint">В доступных разделах AD зоны не найдены.</p>
       <template v-else>
         <label class="ad-zone-filter">Фильтр по имени зоны
@@ -114,6 +189,9 @@ onBeforeUnmount(() => request?.abort())
 .ad-discovery-top, .ad-zone-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .ad-discovery-top > p { flex: 1 1 240px; margin: 0; }
 .ad-discovery > p { margin: 10px 0 0; }
+.ad-zone-schedule { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; }
+.ad-zone-schedule > p { margin: 0; align-self: center; }
+.ad-zone-missing { margin-top: 10px; overflow-wrap: anywhere; }
 .ad-zone-filter { margin-top: 12px; max-width: 420px; }
 .ad-zone-list { list-style: none; margin: 8px 0 12px; padding: 0; max-height: 310px; overflow: auto; }
 .settings .ad-zone-list label { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 4px; border-bottom: 1px solid var(--line); }

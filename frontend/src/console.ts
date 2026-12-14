@@ -10,6 +10,7 @@ import Certificates from './Certificates.vue'
 import Integrations from './Integrations.vue'
 import Alerts from './Alerts.vue'
 import AdZoneDiscovery from './AdZoneDiscovery.vue'
+import ForwardingCheck from './ForwardingCheck.vue'
 import NavIcon from './NavIcon.vue'
 import { applyTheme, savedTheme } from './theme'
 import { downloadCsv } from './download'
@@ -251,13 +252,14 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, NavIcon },
+  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
   data: () => ({
     api,
     sections,
     section: sectionFromLocation(),
     activeLocation: window.location.pathname + window.location.search + window.location.hash,
     queryRange: queryRangeFromLocation(),
+    forwardingFilter: '',
     theme: savedTheme(),
     settings: null as Settings | null,
     dnsMode: 'recursive' as DnsMode,
@@ -795,6 +797,37 @@ export default defineComponent({
         editor.querySelector('input')?.focus()
       })
     },
+    addForwardingZone() {
+      if (!this.settings || this.settings.forwarding.length >= 128) return
+      this.forwardingFilter = ''
+      this.settings.forwarding.push({ zone: '', recursive: true, unsigned_zone: false, servers: [this.newServer()] })
+      void this.$nextTick(() => {
+        const rows = document.querySelectorAll<HTMLDetailsElement>('.forward-zone-editor')
+        const row = rows[rows.length - 1]
+        if (!row) return
+        row.open = true
+        row.querySelector('input')?.focus()
+      })
+    },
+    matchesForwarding(rule: Forwarding) {
+      const filter = this.forwardingFilter.trim().toLowerCase()
+      return !filter || rule.zone.toLowerCase().includes(filter) ||
+        rule.servers.some(server => server.address.toLowerCase().includes(filter))
+    },
+    forwardingOverlap(rule: Forwarding) {
+      const name = rule.zone.toLowerCase().replace(/\.$/, '')
+      const parent = (this.settings?.forwarding ?? []).reduce<Forwarding | undefined>((closest, candidate) => {
+        const zone = candidate.zone.toLowerCase().replace(/\.$/, '')
+        return zone && name.endsWith('.' + zone) && (!closest || candidate.zone.length > closest.zone.length)
+          ? candidate : closest
+      }, undefined)
+      if (!parent) return ''
+      const same = parent.recursive === rule.recursive && parent.unsigned_zone === rule.unsigned_zone &&
+        parent.servers.length === rule.servers.length &&
+        parent.servers.every((server, index) => server.address === rule.servers[index].address && server.port === rule.servers[index].port)
+      return same ? 'Родительская зона ' + parent.zone + ' уже направляет запросы на те же серверы с такими же настройками.'
+        : 'Более точное правило. Для подзоны действуют другие настройки, чем для ' + parent.zone + '.'
+    },
     addList(kind: 'categories' | 'feeds') {
       if (kind === 'categories') this.categoryDrafts.push({ name: '', domainsText: '', block: false })
       else this.settings?.feeds.push({ name: '', url: '', enabled: true, refresh_hours: 24 })
@@ -810,7 +843,13 @@ export default defineComponent({
       })
     },
     revealInvalidField(event: Event) {
-      let row = (event.target as HTMLElement).closest('details')
+      const field = event.target as HTMLElement
+      let row = field.closest('details')
+      if (row?.classList.contains('forward-zone-editor') && row.style.display === 'none') {
+        this.forwardingFilter = ''
+        event.preventDefault()
+        void this.$nextTick(() => field.focus())
+      }
       while (row) {
         row.open = true
         row = row.parentElement?.closest('details') ?? null

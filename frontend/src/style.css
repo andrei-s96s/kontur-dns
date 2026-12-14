@@ -597,6 +597,12 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .endpoint button { grid-column: 1 / -1; justify-self: start; }
 .endpoint.zone { grid-template-columns: minmax(0, 1fr); }
 .forward-rule { margin-bottom: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.forward-zone-filter { max-width: 420px; margin: 12px 0; }
+.list-editor.forward-zone-editor summary { grid-template-columns: minmax(0, 1fr) minmax(0, auto) 12px; }
+.forward-zone-editor summary span { overflow-wrap: anywhere; }
+@media (max-width: 700px) {
+  .list-editor.forward-zone-editor summary { grid-template-columns: minmax(0, 1fr) 12px; }
+}
 .form-footer { padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--line); }
 .form-footer button { justify-self: start; }
 .empty-state { padding: 12px 0; }
