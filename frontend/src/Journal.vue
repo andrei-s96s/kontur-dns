@@ -33,6 +33,28 @@ const failed = ref(false)
 const truncated = ref(false)
 const detailDialog = ref<HTMLDialogElement | null>(null)
 const selected = ref<Entry | null>(null)
+interface ClientDetails {
+  client: string
+  reverse_name: string
+  group: string | null
+  profile: string | null
+  summary: { total: number; blocked: number; servfail: number; refused: number; p95_ms: number | null } | null
+  events: Entry[]
+  start: string
+  end: string
+}
+const clientDialog = ref<HTMLDialogElement | null>(null)
+const clientRow = ref<Entry | null>(null)
+const clientDetails = ref<ClientDetails | null>(null)
+const clientHistoryLink = computed(() => {
+  const details = clientDetails.value
+  if (!details) return '/queries'
+  return '/queries?' + new URLSearchParams({ client: details.client, start: details.start, end: details.end })
+})
+const clientError = ref(false)
+const ptrResult = ref('')
+const ptrBusy = ref(false)
+let clientRequest: AbortController | undefined
 const search = ref('')
 type Condition = { id: number; field: string; operator: string; value: string }
 const conditions = ref<Condition[]>([])
@@ -208,6 +230,62 @@ async function openDetails(row: Entry) {
   if (detailDialog.value && !detailDialog.value.open) detailDialog.value.showModal()
 }
 
+async function openClient(row: Entry) {
+  if (!row.client) return
+  if (!isHistory.value) currentRequest?.abort()
+  clientRequest?.abort()
+  const request = new AbortController()
+  clientRequest = request
+  clientRow.value = row
+  clientDetails.value = null
+  clientError.value = false
+  ptrResult.value = ''
+  ptrBusy.value = false
+  await nextTick()
+  if (clientDialog.value && !clientDialog.value.open) clientDialog.value.showModal()
+  try {
+    const response = await fetch('/api/v1/dns/queries/client?' + new URLSearchParams({ client: row.client }),
+      { cache: 'no-store', signal: request.signal })
+    if (!response.ok) throw new Error()
+    const data = await response.json()
+    if (!request.signal.aborted) clientDetails.value = data
+  } catch {
+    if (!request.signal.aborted) clientError.value = true
+  }
+}
+
+function closeClient() {
+  clientRequest?.abort()
+  clientRow.value = null
+}
+
+async function lookupClientName() {
+  const details = clientDetails.value
+  const request = clientRequest
+  if (!details || !request || ptrBusy.value) return
+  ptrBusy.value = true
+  ptrResult.value = ''
+  try {
+    const response = await fetch('/api/v1/dns/lookup', {
+      method: 'POST', signal: request.signal, headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: details.reverse_name, qtype: 'PTR' }),
+    })
+    if (!response.ok) throw new Error()
+    const data = await response.json()
+    const names = data.answers.filter((record: { type: string }) => record.type === 'PTR')
+      .map((record: { content: string }) => record.content)
+    if (!request.signal.aborted) {
+      if (names.length) ptrResult.value = names.join(', ')
+      else if (['NOERROR', 'NXDOMAIN'].includes(data.rcode)) ptrResult.value = 'PTR-запись не найдена.'
+      else ptrResult.value = 'Обратный DNS вернул ' + data.rcode + '.'
+    }
+  } catch {
+    if (!request.signal.aborted) ptrResult.value = 'Не удалось выполнить PTR-запрос. Повторите попытку.'
+  } finally {
+    if (!request.signal.aborted) ptrBusy.value = false
+  }
+}
+
 function csvCell(value: string | number | boolean | null | undefined) {
   const text = String(value ?? '')
   // Keep DNS-controlled text from being interpreted as a spreadsheet formula.
@@ -333,13 +411,14 @@ watch([historyDays, pageSize], refresh)
 watch(() => props.canRead, load, { immediate: true })
 onMounted(() => {
   timer = window.setInterval(() => {
-    if (!isHistory.value && !paused.value && !selected.value && page.value === 1 && !currentRequest) void load()
+    if (!isHistory.value && !paused.value && !selected.value && !clientRow.value && page.value === 1 && !currentRequest) void load()
   }, 4000)
 })
 onUnmounted(() => {
   window.clearInterval(timer)
   window.clearTimeout(filterTimer)
   currentRequest?.abort()
+  clientRequest?.abort()
 })
 </script>
 
@@ -415,7 +494,7 @@ onUnmounted(() => {
           <button type="button" :disabled="loading" @click="refresh">Обновить</button>
         </div>
       </div>
-      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected)"> · Автообновление приостановлено</template></p>
+      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)"> · Автообновление приостановлено</template></p>
       <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
       <p v-if="failed" class="empty-state" role="status">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
       <p v-else-if="enabled === null" class="empty-state" role="status">Загружаем журнал…</p>
@@ -438,7 +517,7 @@ onUnmounted(() => {
               @click="kind === 'queries' && openDetails(row)">
             <template v-if="kind === 'queries'">
               <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
-              <td><code>{{ row.client || '—' }}</code><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
+              <td><button v-if="row.client" type="button" class="query-link client-link" aria-haspopup="dialog" @click.stop="openClient(row)"><code>{{ row.client }}</code></button><span v-else>—</span><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
               <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code>{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
               <td class="policy-cell">
                 <div v-if="categories(row).length" class="category-labels"><span>Категория</span>{{ categories(row).join(' · ') }}</div>
@@ -461,6 +540,57 @@ onUnmounted(() => {
         <button type="button" :disabled="loading || (isHistory ? !nextCursor : page === pages)" @click="turnPage(1)">Далее</button>
       </div>
     </template>
+    <dialog v-if="kind === 'queries'" ref="clientDialog" class="query-detail" aria-labelledby="client-detail-title" @close="closeClient">
+      <template v-if="clientRow">
+        <header class="query-detail-heading">
+          <div class="query-detail-title-block">
+            <h2 id="client-detail-title">Клиент {{ clientRow.client }}</h2>
+            <p v-if="clientGroup(clientRow)" class="detail-client">Группа в выбранном запросе: {{ clientGroup(clientRow) }}</p>
+          </div>
+          <button class="detail-close" type="button" aria-label="Закрыть карточку клиента" autofocus @click="clientDialog?.close()">×</button>
+        </header>
+        <section class="client-detail-body">
+          <div v-if="clientError" role="alert">
+            <p>Не удалось загрузить сведения о клиенте.</p>
+            <button type="button" @click="openClient(clientRow)">Повторить</button>
+          </div>
+          <p v-else-if="!clientDetails" role="status">Загружаем сведения о клиенте…</p>
+          <template v-else>
+            <dl class="query-facts client-facts">
+              <div><dt>Действующая группа</dt><dd>{{ clientDetails.group ?? 'Без группы' }}</dd></div>
+              <div><dt>Профиль фильтрации</dt><dd>{{ clientDetails.profile ?? 'Не назначен' }}</dd></div>
+            </dl>
+            <div class="client-ptr">
+              <button type="button" :disabled="ptrBusy" @click="lookupClientName">{{ ptrBusy ? 'Ищем…' : 'Найти имя по PTR' }}</button>
+              <span v-if="ptrResult" role="status">{{ ptrResult }}</span>
+            </div>
+            <h3>Последние 24 часа</h3>
+            <p v-if="!clientDetails.summary" class="field-hint" role="status">История из ClickHouse сейчас недоступна.</p>
+            <template v-else>
+              <dl class="query-facts client-facts client-metrics">
+                <div><dt>Запросы</dt><dd>{{ formatNumber.format(clientDetails.summary.total) }}</dd></div>
+                <div><dt>Блокировки</dt><dd>{{ formatNumber.format(clientDetails.summary.blocked) }}</dd></div>
+                <div><dt>SERVFAIL</dt><dd>{{ formatNumber.format(clientDetails.summary.servfail) }}</dd></div>
+                <div><dt>REFUSED</dt><dd>{{ formatNumber.format(clientDetails.summary.refused) }}</dd></div>
+                <div><dt>Задержка p95</dt><dd>{{ clientDetails.summary.p95_ms == null ? '—' : formatNumber.format(clientDetails.summary.p95_ms) + ' мс' }}</dd></div>
+              </dl>
+              <p v-if="!clientDetails.events.length" class="field-hint">За этот период нет записей.</p>
+              <template v-else>
+                <h3>Недавние запросы</h3>
+                <ul class="client-recent">
+                  <li v-for="(event, index) in clientDetails.events" :key="event.event_id ?? index">
+                    <div><code>{{ event.name }}</code><small>{{ event.qtype }}<template v-if="event.rule_name"> · {{ event.rule_name }}</template></small></div>
+                    <strong>{{ event.action === 'block' ? 'Блокировка' : event.rcode }}</strong>
+                    <time>{{ timestamp(event.time).toLocaleTimeString('ru-RU') }}</time>
+                  </li>
+                </ul>
+                <a :href="clientHistoryLink">Открыть журнал клиента</a>
+              </template>
+            </template>
+          </template>
+        </section>
+      </template>
+    </dialog>
     <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null">
       <template v-if="selected">
         <header class="query-detail-heading">
@@ -576,6 +706,17 @@ onUnmounted(() => {
 .query-link { display: inline-flex; align-items: baseline; gap: 6px; min-height: 30px; padding: 0 3px; border: 0; background: transparent; color: var(--accent); text-align: left; font: 500 14px/1.4 var(--sans); }
 .query-link code { font: inherit; }
 .query-link span { font-size: 11px; }
+.client-link { font: 500 12px/1.4 var(--mono); overflow-wrap: anywhere; word-break: break-word; }
+.client-detail-body { margin-inline: 26px; }
+.client-facts { margin: 0; }
+.client-metrics { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); padding: 12px 0; border-block: 1px solid var(--line); }
+.client-metrics dd { font: 600 15px/1.4 var(--mono); }
+.client-ptr { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.client-detail-body h3 { margin: 20px 0 8px; font-size: 15px; }
+.client-recent { margin: 0 0 12px; padding: 0; list-style: none; }
+.client-recent li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 10px; padding-block: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.client-recent code, .client-recent small { display: block; overflow-wrap: anywhere; }
+.client-recent small, .client-recent time { color: var(--muted); }
 .query-detail { position: fixed; width: min(760px, calc(100% - 32px)); max-width: 760px; max-height: min(88dvh, 860px); margin: auto; padding: 0 0 22px; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 28px 90px rgb(0 0 0 / .35); }
 .query-detail::backdrop { background: rgb(5 10 7 / .62); backdrop-filter: blur(4px); }
 .query-detail-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 24px 26px 18px; }
@@ -632,6 +773,10 @@ onUnmounted(() => {
 @media (max-width: 560px) {
   .query-detail { width: calc(100% - 16px); max-height: 94dvh; border-radius: 14px; }
   .query-detail-heading { padding: 18px 16px 14px; }
+  .client-detail-body { margin-inline: 16px; }
+  .client-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .client-recent li { grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; }
+  .client-recent time { grid-column: 2; }
   .answer-summary { margin-inline: 16px; padding: 14px; }
   .query-detail-grid { grid-template-columns: 1fr; margin-inline: 16px; }
   .query-rule-actions, .query-technical-details { margin-inline: 16px; }

@@ -54,6 +54,33 @@ def test_history_requires_snapshot_for_cursor(monkeypatch):
         journals.paged_queries(request)
 
 
+def test_client_details_uses_most_specific_applied_group_and_exact_ip(monkeypatch):
+    profile_id = UUID(int=1)
+    settings = journals.dns_settings.Settings(
+        filter_profiles=[{"id": profile_id, "name": "Рабочий профиль"}],
+        client_groups=[
+            {"id": UUID(int=2), "name": "Подсеть", "networks": ["192.0.2.0/24"], "profile_id": profile_id},
+            {"id": UUID(int=3), "name": "Рабочие станции", "networks": ["192.0.2.10"],
+             "profile_id": profile_id},
+        ],
+    )
+    monkeypatch.setattr(journals.dns_settings, "applied_settings", lambda: settings)
+    monkeypatch.setattr(journals.dns_settings, "require_setup_token", Mock())
+    query = Mock(side_effect=[
+        SimpleNamespace(result_rows=[(42, 7, 2, 1, 34, 12.345)]),
+        SimpleNamespace(result_rows=[]),
+    ])
+    monkeypatch.setattr(journals.storage, "client", lambda: SimpleNamespace(query=query))
+    details = journals.client_details("::ffff:192.0.2.10")
+    assert details["client"] == "192.0.2.10"
+    assert details["reverse_name"] == "10.2.0.192.in-addr.arpa"
+    assert details["group"] == "Рабочие станции"
+    assert details["profile"] == "Рабочий профиль"
+    assert details["summary"] == {"total": 42, "blocked": 7, "servfail": 2, "refused": 1, "p95_ms": 12.35}
+    assert query.call_args_list[0].kwargs["parameters"]["client"] == "::ffff:192.0.2.10"
+    assert query.call_args_list[1].kwargs["parameters"]["client"] == "192.0.2.10"
+
+
 @pytest.mark.parametrize("field,value", [("name", "1"), ("latency", "NaN"), ("latency", "slow")])
 def test_history_rejects_invalid_numeric_filters(field, value):
     with pytest.raises(ValidationError):

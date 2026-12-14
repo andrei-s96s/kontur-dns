@@ -2,7 +2,7 @@
 import json
 import logging
 from datetime import UTC, datetime, timedelta
-from ipaddress import IPv6Address
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from math import isfinite
 from threading import Lock
 from typing import Literal
@@ -258,6 +258,51 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
             next_cursor = {"time_ms": time_ms, "event_id": event_id}
         return {"enabled": True, "events": events, "snapshot_ms": snapshot, "next_cursor": next_cursor}
     return {"enabled": True, "events": events, "truncated": len(rows) > HISTORY_LIMIT}
+
+
+@router.get("/dns/queries/client")
+def client_details(client: str = Query(max_length=64), x_setup_token: str = Header(default="")):
+    dns_settings.require_setup_token(x_setup_token)
+    try:
+        address = ip_address(client)
+        if "%" in client:
+            raise ValueError()
+    except ValueError as error:
+        raise HTTPException(422, "invalid_client_address") from error
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+
+    settings = dns_settings.applied_settings()
+    group = dns_settings.matching_client_group(settings, address)
+    profile = next((p.name for p in settings.filter_profiles if group and p.id == group.profile_id), None)
+    end = datetime.now(UTC)
+    start = end - timedelta(days=1)
+    period = period_parameters(start, end)
+    stored_address = f"::ffff:{address}" if isinstance(address, IPv4Address) else str(address)
+    try:
+        (total, blocked, failures, refused, timings, p95), = storage.client().query(
+            """
+            SELECT count(), countIf(action = 'block'),
+                   countIf(response_code = 'SERVFAIL'), countIf(response_code = 'REFUSED'),
+                   count(response_time_ms), quantile(0.95)(response_time_ms)
+            FROM dns_events
+            WHERE timestamp >= fromUnixTimestamp64Milli({start_ms:Int64}, 'UTC')
+              AND timestamp < fromUnixTimestamp64Milli({end_ms:Int64}, 'UTC')
+              AND startsWith(sensor_name, 'powerdns-')
+              AND client_ip = toIPv6({client:String})
+            """,
+            parameters={**period, "client": stored_address},
+            settings={"max_execution_time": 5},
+        ).result_rows
+        summary = {"total": total, "blocked": blocked, "servfail": failures,
+                   "refused": refused, "p95_ms": round(p95, 2) if timings else None}
+        recent = query_history(period, False, "", str(address),
+                               page=JournalHistory(client=str(address)), snapshot=period["end_ms"])["events"]
+    except Exception:
+        summary, recent = None, []
+    return {"client": str(address), "reverse_name": address.reverse_pointer,
+            "group": group.name if group else None, "profile": profile,
+            "summary": summary, "events": recent, "start": start, "end": end}
 
 
 @router.get("/dns/top-domains")

@@ -623,6 +623,12 @@ def applied_snapshot() -> Snapshot | None:
         return None
 
 
+def matching_client_group(settings: Settings, address):
+    matches = [(network.prefixlen, group) for group in settings.client_groups
+               for value in group.networks if address in (network := ip_network(value))]
+    return max(matches, key=lambda match: match[0])[1] if matches else None
+
+
 def applied_settings() -> Settings:
     if applied := applied_snapshot():
         return applied.settings
