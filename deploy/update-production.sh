@@ -107,7 +107,10 @@ else
 fi
 
 compose "$next" config --quiet
-verify "$current" || { echo "Current installation failed preflight. No changes applied." >&2; exit 1; }
+if [[ "$target" != --rollback ]] && ! verify "$current"; then
+    echo "Current installation failed preflight. No changes applied." >&2
+    exit 1
+fi
 if deploy "$next"; then
     write_pointer previous "$current"
     write_pointer current "$next"
