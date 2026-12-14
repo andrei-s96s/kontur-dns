@@ -345,8 +345,11 @@
                 <div class="mode-options">
                   <label v-for="transport in ['dot', 'doh']" :key="transport" class="mode-option">
                     <input v-model="settings.client_transports[transport]" type="checkbox">
-                    <span><strong>{{ transport === 'dot' ? 'DNS over TLS' : 'DNS over HTTPS' }}</strong>
-                      <small>{{ clientDnsEndpoint(transport) }} · {{ clientDnsStatus(transport) }}</small></span>
+                    <span>
+                      <strong>{{ transport === 'dot' ? 'DNS over TLS' : 'DNS over HTTPS' }}</strong>
+                      <small class="field-hint">{{ clientDnsEndpoint(transport) }}</small>
+                      <small class="field-hint">{{ clientDnsStatus(transport) }}</small>
+                    </span>
                   </label>
                 </div>
                 <p class="field-hint">Подключайтесь из разрешённой подсети по имени или адресу из сертификата панели.</p>

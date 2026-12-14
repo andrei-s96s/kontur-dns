@@ -550,6 +550,19 @@ dd { margin: 4px 0 0; font: 400 29px/1.35 var(--mono); letter-spacing: -.035em; 
 .settings .mode-option input[type="radio"] { appearance: none; flex: 0 0 16px; width: 16px; height: 16px; min-height: 0; padding: 0; margin: 3px 0 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--input); cursor: inherit; }
 .settings .mode-option input[type="radio"]:checked { border-color: var(--accent); background: var(--accent); box-shadow: inset 0 0 0 4px var(--panel); }
 .mode-option { transition: border-color .15s, background-color .15s; }
+.settings .client-transports .mode-option { min-height: 0; }
+.settings .client-transports input[type="checkbox"] {
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+.client-transports .mode-option > span { min-width: 0; overflow-wrap: anywhere; }
+.client-transports > .field-hint { margin: 8px 0 12px; }
 .mode-hint { margin-top: 12px; font-size: 13px; }
 .upstream-list { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .settings .upstream-mode { margin-bottom: 24px; }

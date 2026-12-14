@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+if [[ $# != 1 ]]; then
+    echo "Usage: sudo $0 <vX.Y.Z[-prerelease] | --status | --rollback>" >&2
+    exit 2
+fi
+target=$1
+root=/opt/kontur-dns
+private=/etc/kontur-dns
+state=$root/updates
+repo=https://github.com/andrei-s96s/kontur-dns
+services=(api web dns-recursor dns-ingress)
+
+install -d -m 700 "$state" "$state/releases"
+exec 9>"$state/lock"
+flock -n 9 || { echo "Another update is running." >&2; exit 1; }
+
+read_pointer() {
+    if [[ -f "$state/$1" ]]; then cat "$state/$1"; fi
+}
+write_pointer() {
+    printf '%s\n' "$2" > "$state/$1.new"
+    mv -f "$state/$1.new" "$state/$1"
+}
+compose() {
+    local bundle=$1
+    shift
+    local files=(-f "$bundle/deploy/compose.yml" -f "$bundle/deploy/compose.lan.yml")
+    if [[ "$bundle" == "$root" ]]; then
+        files+=(-f "$root/deploy/compose.prod.yml")
+    else
+        files+=(-f "$private/compose.site.yml")
+    fi
+    docker compose -p kontur-dns --env-file "$private/host.env" "${files[@]}" "$@"
+}
+verify() {
+    local bundle=$1 panel address pin
+    address=$(sed -n 's/^DNS_SECURITY_LAN_IP=//p' "$private/host.env")
+    panel=$(sed -n 's/^DNS_SECURITY_WEB_PORT=//p' "$private/host.env")
+    pin=$(openssl x509 -in "$private/panel.crt" -pubkey -noout |
+        openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A) || return 1
+    [[ -n "$pin" ]] || return 1
+    for attempt in {1..12}; do
+        if curl -fsS --max-time 3 http://127.0.0.1:8088/readyz >/dev/null &&
+            curl -kfsSL --pinnedpubkey "sha256//$pin" --max-time 5 "https://$address:$panel/" >/dev/null &&
+            python3 "$bundle/deploy/preflight.py" --resolver "$address" > "$state/preflight.json" &&
+            { [[ ! -x "$private/check-update" ]] || "$private/check-update" "$address"; }; then
+            return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
+deploy() {
+    local bundle=$1
+    compose "$bundle" up -d --no-build --pull never --no-deps --wait --wait-timeout 120 "${services[@]}" &&
+        verify "$bundle"
+}
+
+current=$(read_pointer current)
+current=${current:-$root}
+if [[ "$target" == --status ]]; then
+    echo "Current: $current"
+    echo "Previous: $(read_pointer previous)"
+    compose "$current" ps
+    exit
+fi
+
+if [[ "$target" == --rollback ]]; then
+    next=$(read_pointer previous)
+    [[ -n "$next" ]] || { echo "No previous deployment." >&2; exit 1; }
+else
+    [[ "$target" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]] || exit 2
+    case "$target" in
+        v0.1.0-alpha.[1-8]) echo "Production requires alpha.9 or newer." >&2; exit 2 ;;
+    esac
+    [[ "$(uname -m)" == x86_64 ]] || { echo "This release requires amd64." >&2; exit 1; }
+    name=kontur-dns-$target-linux-amd64
+    images=kontur-dns-$target-images-linux-amd64.tar.gz
+    next=$state/releases/$name
+    if [[ "$next" == "$current" ]]; then
+        verify "$current"
+        exit
+    fi
+    if [[ ! -d "$next" ]]; then
+        stage=$(mktemp -d "$state/download.XXXXXXXX")
+        trap 'rm -rf -- "$stage"' EXIT
+        for asset in SHA256SUMS "$name.tar.gz" "$images"; do
+            curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 \
+                --output "$stage/$asset" "$repo/releases/download/$target/$asset"
+        done
+        (
+            cd "$stage"
+            for asset in "$name.tar.gz" "$images"; do
+                awk -v asset="$asset" '$2 == asset && length($1) == 64 { print $1 "  " asset; found++ } END { exit found != 1 }' SHA256SUMS |
+                    sha256sum --check --strict -
+            done
+            tar -xzf "$name.tar.gz"
+            docker load -i "$images"
+        )
+        mv "$stage/$name" "$next"
+        rm -rf -- "$stage"
+        trap - EXIT
+    fi
+fi
+
+compose "$next" config --quiet
+verify "$current" || { echo "Current installation failed preflight. No changes applied." >&2; exit 1; }
+if deploy "$next"; then
+    write_pointer previous "$current"
+    write_pointer current "$next"
+    echo "Updated: $next"
+else
+    echo "Update failed. Restoring: $current" >&2
+    deploy "$current" || { echo "Rollback failed. Check the Compose logs." >&2; exit 2; }
+    exit 1
+fi

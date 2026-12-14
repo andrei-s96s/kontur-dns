@@ -300,11 +300,13 @@ func runClientIngress() error {
 		return errors.New("encrypted DNS requires a private LAN IPv4 address")
 	}
 	network, err := netip.ParsePrefix(os.Getenv("DNS_SECURITY_DNS_LAN_NETWORK"))
-	if err != nil || !network.Contains(address) || !network.Masked().Addr().IsPrivate() || network.Bits() < 8 {
+	allIPv4 := network == netip.PrefixFrom(netip.IPv4Unspecified(), 0)
+	if err != nil || !network.Contains(address) || (!allIPv4 && (!network.Masked().Addr().IsPrivate() || network.Bits() < 8)) {
 		return errors.New("invalid encrypted DNS client network")
 	}
 	i := clientIngress{address: address, network: network, slots: make(chan struct{}, 128)}
 	unified := os.Getenv("DNS_SECURITY_UNIFIED_INGRESS") == "1"
+	dohOnHTTPSPort := os.Getenv("DNS_SECURITY_DOH_ON_443") == "1"
 	appliedPath := filepath.Join(ingressStatusDir, "applied.json")
 	var applied appliedIngressSettings
 	ingressJSON(appliedPath, &applied)
@@ -348,7 +350,7 @@ func runClientIngress() error {
 			name    string
 			port    uint16
 			enabled bool
-		}{{"dot", 853, settings.DoT}, {"doh", 8443, settings.DoH}} {
+		}{{"dot", 853, settings.DoT}, {"doh", 8443, settings.DoH}, {"doh_443", 443, settings.DoH && dohOnHTTPSPort}} {
 			switch {
 			case !mode.enabled:
 				listeners[mode.port].close()

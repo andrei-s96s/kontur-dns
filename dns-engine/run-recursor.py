@@ -189,7 +189,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
     if lan_ip:
         address = IPv4Address(lan_ip)
         network = IPv4Network(os.environ["DNS_SECURITY_DNS_LAN_NETWORK"])
-        if not network.is_private or address.is_loopback or address not in network:
+        if not (network.is_private or network.prefixlen == 0) or not address.is_private or address.is_loopback or address not in network:
             raise ValueError("LAN DNS requires a private IPv4 address in the configured client subnet")
         if not unified:
             config["incoming"]["listen"].append(f"{address}:53")

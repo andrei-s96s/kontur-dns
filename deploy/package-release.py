@@ -16,7 +16,7 @@ IMAGES = ("api", "web", "dns-recursor", "clickhouse")
 IMAGE = r"[a-z0-9][a-z0-9./_:-]*@sha256:[a-f0-9]{64}"
 RELEASE = r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+(?:[.-][a-z0-9]+)*)?"
 DEPLOY = ("install.py", "prepare-host.py", "preflight.py", "dns_probe.py", "client-probe.py",
-          "compose.lan.yml", "nginx-lan.conf", "node-sync.py")
+          "compose.lan.yml", "nginx-lan.conf", "node-sync.py", "update-production.sh")
 
 
 def package(version, images, output, image_archive=None):
