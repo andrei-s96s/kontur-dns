@@ -50,11 +50,11 @@ def _error(code: str, status=422):
     raise HTTPException(status, code)
 
 
-def _certificates(pem: str) -> list[x509.Certificate]:
+def _certificates(pem: str, *, allow_pem_annotations: bool = False) -> list[x509.Certificate]:
     try:
         raw = pem.encode("ascii")
         blocks = CERTIFICATE.findall(raw)
-        if not 1 <= len(blocks) <= 8 or CERTIFICATE.sub(b"", raw).strip():
+        if not 1 <= len(blocks) <= 8 or (not allow_pem_annotations and CERTIFICATE.sub(b"", raw).strip()):
             raise ValueError()
         return [x509.load_pem_x509_certificate(block) for block in blocks]
     except (ValueError, UnicodeError):
@@ -156,7 +156,7 @@ def state() -> dict:
     status = _read(STATUS_DIR / "status.json", {})
     certificate = None
     if status.get("certificate_pem"):
-        certificate = metadata(_certificates(status["certificate_pem"]))
+        certificate = metadata(_certificates(status["certificate_pem"], allow_pem_annotations=True))
     return {"revision": status.get("active_revision") or "bootstrap", "configured": certificate is not None,
             "certificate": certificate, "bridge": {key: status.get(key) for key in
                 ("state", "active_revision", "error", "updated_at", "rollback_verified")}}

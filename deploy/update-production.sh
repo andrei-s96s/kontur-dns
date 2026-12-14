@@ -39,11 +39,11 @@ verify() {
     local bundle=$1 panel address pin
     address=$(sed -n 's/^DNS_SECURITY_LAN_IP=//p' "$private/host.env")
     panel=$(sed -n 's/^DNS_SECURITY_WEB_PORT=//p' "$private/host.env")
-    pin=$(openssl x509 -in "$private/panel.crt" -pubkey -noout |
-        openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | openssl base64 -A) || return 1
-    [[ -n "$pin" ]] || return 1
     for attempt in {1..12}; do
-        if curl -fsS --max-time 3 http://127.0.0.1:8088/readyz >/dev/null &&
+        if pin=$(compose "$bundle" exec -T web cat /run/dns-tls/current/certificate.pem 2>/dev/null |
+            openssl x509 -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null |
+            openssl dgst -sha256 -binary | openssl base64 -A) && [[ -n "$pin" ]] &&
+            curl -fsS --max-time 3 http://127.0.0.1:8088/readyz >/dev/null &&
             curl -kfsSL --pinnedpubkey "sha256//$pin" --max-time 5 "https://$address:$panel/" >/dev/null &&
             python3 "$bundle/deploy/preflight.py" --resolver "$address" > "$state/preflight.json" &&
             { [[ ! -x "$private/check-update" ]] || "$private/check-update" "$address"; }; then

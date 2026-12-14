@@ -22,13 +22,18 @@ const errors: Record<string, string> = {
   tls_activation_timeout: 'Активация не подтверждена. Проверьте текущий сертификат и состояние моста.',
   tls_reload_rejected: 'Веб-сервер отклонил сертификат. Проверена попытка возврата предыдущего.',
   tls_bridge_unavailable: 'Веб-сервер не готов к смене сертификата.',
+  current_password_invalid: 'Введите пароль своей учётной записи.',
+  mfa_code_invalid: 'Введите новый код из приложения 2FA или действующий резервный код.',
+  mfa_temporarily_locked: 'Проверка 2FA временно заблокирована.',
+  authentication_temporarily_locked: 'Проверка пароля временно заблокирована.',
+  login_required: 'Сессия истекла. Войдите в панель снова.',
 }
 async function load() {
   try {
     const response = await fetch(api + '/api/v1/certificates', { cache: 'no-store' })
     if (!response.ok) throw new Error('Не удалось получить состояние HTTPS.')
     state.value = await response.json()
-  } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Ошибка HTTPS.' }
+  } catch (failure) { if (!error.value) error.value = failure instanceof Error ? failure.message : 'Ошибка HTTPS.' }
 }
 async function send(path: string, method: string, body: object) {
   const response = await fetch(api + path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -50,9 +55,11 @@ async function validate() {
   finally { busy.value = false }
 }
 async function activate() {
-  if (!state.value || !checked.value || busy.value) return
+  if (!checked.value || busy.value) return
   busy.value = true; error.value = ''; message.value = ''
   try {
+    if (!state.value) await load()
+    if (!state.value) return
     const value = await send('/api/v1/certificates', 'PUT', { expected_revision: state.value.revision,
       certificate_pem: certificate.value, private_key_pem: key.value, current_password: password.value, code: code.value.trim() })
     if (value.status !== 'active') throw new Error('Веб-сервер не подтвердил активацию.')
@@ -76,7 +83,7 @@ onMounted(load)
       <label>Цепочка сертификата PEM<textarea v-model="certificate" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
       <label>Закрытый ключ PEM<textarea v-model="key" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
       <template v-if="checked"><p class="field-hint">Проверено: {{ checked.subject }} · до {{ new Date(checked.not_after).toLocaleDateString('ru-RU') }}</p><label>Ваш пароль<input v-model="password" type="password" required autocomplete="current-password"></label><label>Код 2FA или резервный код, если включена<input v-model="code" autocomplete="one-time-code" inputmode="text"></label></template>
-      <button type="submit" :disabled="busy">{{ busy ? 'Проверяем…' : checked ? 'Активировать сертификат' : 'Проверить сертификат' }}</button>
+      <button type="submit" :disabled="busy">{{ busy ? (checked ? 'Активируем…' : 'Проверяем…') : checked ? 'Активировать сертификат' : 'Проверить сертификат' }}</button>
     </form>
     <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="message" role="status">{{ message }}</p>
   </section>

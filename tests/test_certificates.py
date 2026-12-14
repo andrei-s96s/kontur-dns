@@ -50,7 +50,8 @@ class CertificateTests(unittest.TestCase):
         with TemporaryDirectory() as root:
             status = Path(root)
             (status / "status.json").write_text(__import__("json").dumps({
-                "state": "active", "active_revision": "abc", "certificate_pem": pem,
+                "state": "active", "active_revision": "abc",
+                "certificate_pem": "Bag Attributes\n    friendlyName: panel.example\n" + pem,
                 "private_key_pem": key, "updated_at": datetime.now(UTC).isoformat()}))
             with patch.object(certificates, "STATUS_DIR", status):
                 result = certificates.state()
