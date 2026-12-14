@@ -461,6 +461,11 @@
                 </label>
               </section>
               <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="settings.forwarding.push({zone: '', recursive: true, unsigned_zone: false, servers: [newServer()]})">Добавить зону</button></div>
+              <AdZoneDiscovery v-if="canManageSecurityPolicy && canWrite"
+                :forwarding="settings.forwarding.map(rule => rule.zone)"
+                :local="settings.authoritative_zones.map(zone => zone.name)"
+                :remaining="128 - settings.forwarding.length"
+                @add="settings?.forwarding.push(...$event)" />
               <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>
               <p v-else class="field-hint">Правило для <code>corp.example</code> действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например <code>1.168.192.in-addr.arpa</code>.</p>
               <section v-for="(rule, index) in settings.forwarding" :key="index" class="forward-rule">

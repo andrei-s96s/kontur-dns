@@ -20,7 +20,7 @@ from dns_security_policy import Action, PolicyEngine, Rule
 
 from . import (access_control, account_security, alerts, auth, dns_backups, dns_settings,
                feeds, full_backup, ingest, integrations, journals, session_store, storage, users)
-from . import certificates, dns_client, monitoring, node_sync, policy_preview
+from . import ad_zones, certificates, dns_client, monitoring, node_sync, policy_preview
 
 
 @asynccontextmanager
@@ -71,6 +71,7 @@ app.include_router(auth.router)
 app.include_router(account_security.router)
 app.include_router(full_backup.router)
 app.include_router(integrations.router)
+app.include_router(ad_zones.router)
 app.include_router(alerts.router)
 app.include_router(users.router)
 app.include_router(access_control.router)

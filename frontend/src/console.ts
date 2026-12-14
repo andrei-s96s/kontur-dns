@@ -9,6 +9,7 @@ import DnsClient from './DnsClient.vue'
 import Certificates from './Certificates.vue'
 import Integrations from './Integrations.vue'
 import Alerts from './Alerts.vue'
+import AdZoneDiscovery from './AdZoneDiscovery.vue'
 import NavIcon from './NavIcon.vue'
 import { applyTheme, savedTheme } from './theme'
 import { downloadCsv } from './download'
@@ -250,7 +251,7 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, NavIcon },
+  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, NavIcon },
   data: () => ({
     api,
     sections,

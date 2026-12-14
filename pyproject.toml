@@ -17,6 +17,7 @@ dependencies = [
   "pyotp>=2.9,<3",
   "qrcode>=8,<9",
   "ldap3>=2.9,<3",
+  "dnspython>=2.7,<3",
 ]
 
 [project.optional-dependencies]

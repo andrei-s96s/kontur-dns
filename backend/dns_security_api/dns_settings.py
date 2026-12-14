@@ -32,9 +32,10 @@ cache_lock = Lock()
 settings_lock = Lock()
 
 
-def normalize_zone(value: str) -> str:
+def normalize_zone(value: str, *, allow_service_labels: bool = False) -> str:
     value = normalize_domain(value)
-    if len(value) > 253 or any(LABEL.fullmatch(label) is None for label in value.split(".")):
+    pattern = ZONE_OWNER_LABEL if allow_service_labels else LABEL
+    if len(value) > 253 or any(pattern.fullmatch(label) is None for label in value.split(".")):
         raise ValueError("invalid DNS name")
     return value
 
@@ -99,7 +100,7 @@ class Forwarding(BaseModel):
     @field_validator("zone")
     @classmethod
     def validate_zone(cls, value: str) -> str:
-        zone = normalize_zone(value)
+        zone = normalize_zone(value, allow_service_labels=True)
         if zone == "lab.test" or zone.endswith(".lab.test"):
             raise ValueError("lab.test is reserved for local records")
         return zone
