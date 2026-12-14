@@ -535,6 +535,7 @@ export default defineComponent({
       this.migrateLegacyHash()
       this.fetchAccess()
       this.poll = window.setInterval(() => {
+        if (document.hidden) return
         this.refreshRuntime()
         this.fetchFeedStatus()
       }, 4000)

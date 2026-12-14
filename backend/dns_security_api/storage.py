@@ -118,6 +118,10 @@ def initialize(client, database: str) -> None:
     )
     client.command(f"SELECT 1 FROM `{database}`.dns_events LIMIT 1")
     client.command(f"ALTER TABLE `{database}`.dns_events ADD COLUMN IF NOT EXISTS client_group LowCardinality(String)")
+    client.command(f"ALTER TABLE `{database}`.dns_events MODIFY SETTING non_replicated_deduplication_window = 128")
+    if os.getenv("DNS_SECURITY_RETIRE_MINUTE_VIEW") == "1":
+        # Existing aggregate rows remain available for historical readers.
+        client.command(f"DROP VIEW IF EXISTS `{database}`.dns_stats_minute_mv")
 
 
 def validate_role_clients(settings: ClickHouseSettings) -> None:

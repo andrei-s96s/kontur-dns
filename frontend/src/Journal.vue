@@ -411,7 +411,7 @@ watch([historyDays, pageSize], refresh)
 watch(() => props.canRead, load, { immediate: true })
 onMounted(() => {
   timer = window.setInterval(() => {
-    if (!isHistory.value && !paused.value && !selected.value && !clientRow.value && page.value === 1 && !currentRequest) void load()
+    if (!document.hidden && !isHistory.value && !paused.value && !selected.value && !clientRow.value && page.value === 1 && !currentRequest) void load()
   }, 4000)
 })
 onUnmounted(() => {

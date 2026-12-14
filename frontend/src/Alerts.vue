@@ -56,7 +56,7 @@ let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 onMounted(async () => {
   await Promise.all([refresh(), request('/settings').then(data => { settings.value = data }).catch(failure => { error.value = failure instanceof Error ? failure.message : 'Не удалось загрузить пороги.' })])
-  if (active && props.canRead) timer = setInterval(refresh, 10000)
+  if (active && props.canRead) timer = setInterval(() => { if (!document.hidden) void refresh() }, 10000)
 })
 onUnmounted(() => { active = false; clearInterval(timer) })
 </script>

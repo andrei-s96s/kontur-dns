@@ -119,7 +119,7 @@ function addSelected() {
 
 onMounted(() => {
   void loadSchedule()
-  timer = window.setInterval(loadSchedule, 60000)
+  timer = window.setInterval(() => { if (!document.hidden) void loadSchedule() }, 60000)
 })
 onBeforeUnmount(() => {
   request?.abort()

@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime
 from ipaddress import IPv6Address, ip_address
+from time import time
 from uuid import UUID, uuid4, uuid5
 
 from starlette.concurrency import run_in_threadpool
@@ -12,6 +13,8 @@ from . import dns_settings, storage
 
 SPOOL = dns_settings.STATUS / "analytics-spool"
 NODE_ID = storage.STATE / "analytics-node-id"
+MAX_SPOOL_FILES_PER_INSERT = 6
+MAX_INSERT_DELAY_SECONDS = 20
 LOG = logging.getLogger(__name__)
 COLUMNS = [
     "event_id", "timestamp", "node_uuid", "sensor_name", "client_ip", "domain", "query_type",
@@ -80,31 +83,55 @@ def row_for(event, event_id, node_id):
 def send_batch():
     if not storage.CONFIG.exists():
         return False
-    batch = min(SPOOL.glob("*.json"), default=None)
-    if batch is None:
-        return False
+    receipt = storage.STATE / "analytics-inflight.json"
+    try:
+        delivery = json.loads(receipt.read_bytes())
+    except FileNotFoundError:
+        batches = sorted(SPOOL.glob("*.json"))[:MAX_SPOOL_FILES_PER_INSERT]
+        if not batches:
+            return False
+        if (len(batches) < MAX_SPOOL_FILES_PER_INSERT
+                and time() - batches[0].stat().st_mtime < MAX_INSERT_DELAY_SECONDS):
+            return False
+        delivery = {"token": uuid4().hex, "files": [batch.name for batch in batches], "committed": False}
+        storage.write_private(receipt, json.dumps(delivery))
+    batches = [SPOOL / name for name in delivery["files"]]
+    if not delivery["committed"]:
+        present = [batch for batch in batches if batch.exists()]
+        if present != batches:
+            # A previous version can consume part of the spool after a rollback.
+            # A token from a different set of files must never be reused.
+            receipt.unlink()
+            return bool(present)
+        insert_delivery(batches, delivery["token"])
+        delivery["committed"] = True
+        storage.write_private(receipt, json.dumps(delivery))
+    for batch in batches:
+        batch.unlink(missing_ok=True)
+    receipt.unlink()
+    return True
+
+
+def insert_delivery(batches, token: str):
     try:
         node_id = UUID(NODE_ID.read_text().strip())
     except FileNotFoundError:
         node_id = uuid4()
         storage.write_private(NODE_ID, str(node_id))
-    batch_id = UUID(batch.stem.rsplit("-", 1)[1])
-    events = json.loads(batch.read_text())
-    try:
-        from . import integrations
-        integrations.capture_dns_batch(batch, events)
-    except Exception as error:
-        # Delivery to analytics must continue if the optional SIEM queue fails.
-        integrations.record_capture_failure(len(events), error)
-        LOG.warning("Could not spool DNS events for SIEM (%s)", type(error).__name__)
+    rows = []
+    from . import integrations
+    for batch in batches:
+        batch_id = UUID(batch.stem.rsplit("-", 1)[1])
+        events = json.loads(batch.read_text())
+        try:
+            integrations.capture_dns_batch(batch, events)
+        except Exception as error:
+            # Delivery to analytics must continue if the optional SIEM queue fails.
+            integrations.record_capture_failure(len(events), error)
+            LOG.warning("Could not spool DNS events for SIEM (%s)", type(error).__name__)
+        rows.extend(row_for(event, uuid5(batch_id, str(index)), node_id) for index, event in enumerate(events))
     client = storage.write_client()
-    client.insert(
-        "dns_events",
-        [row_for(event, uuid5(batch_id, str(index)), node_id) for index, event in enumerate(events)],
-        column_names=COLUMNS,
-    )
-    batch.unlink()
-    return True
+    client.insert("dns_events", rows, column_names=COLUMNS, settings={"insert_deduplication_token": token})
 
 
 def send_registered_batch():

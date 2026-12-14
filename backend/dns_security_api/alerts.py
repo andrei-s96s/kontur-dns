@@ -34,7 +34,7 @@ class AlertSettings(BaseModel):
     window_minutes: int = Field(default=5, ge=1, le=60)
     minimum_samples: int = Field(default=20, ge=1, le=10000)
     unavailable_grace_seconds: int = Field(default=30, ge=0, le=300)
-    evaluation_interval_seconds: int = Field(default=10, ge=5, le=300)
+    evaluation_interval_seconds: int = Field(default=30, ge=5, le=300)
 
 
 def read_settings() -> AlertSettings:

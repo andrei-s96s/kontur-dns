@@ -68,6 +68,19 @@ def lua_table(name, entries):
     return "\n".join(lines) + "\n"
 
 
+def lua_shared_rows(name, entries):
+    shared = {}
+    references = []
+    storage = f"{name}_rows"
+    for key, value in entries:
+        if value == "true":
+            references.append((key, value))
+            continue
+        index = shared.setdefault(value, len(shared) + 1)
+        references.append((key, f"{storage}[{index}]"))
+    return lua_table(storage, [(index, value) for value, index in shared.items()]) + lua_table(name, references)
+
+
 def bind_txt(value):
     parts = []
     current = ""
@@ -217,11 +230,11 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
             blacklist.update(domains)
             for domain in domains:
                 blocklist_sources[domain].add(feed["name"])
-    entries = [(name, "true") for name in sorted(blacklist)]
-    source_entries = [
-        (domain, "{" + ", ".join(json.dumps(name, ensure_ascii=False) for name in sorted(names)) + "}")
-        for domain, names in blocklist_sources.items()
-    ]
+    entries = []
+    for domain in sorted(blacklist):
+        names = blocklist_sources.get(domain)
+        value = "{" + ", ".join(json.dumps(name, ensure_ascii=False) for name in sorted(names)) + "}" if names else "true"
+        entries.append((domain, value))
     categories = defaultdict(list)
     for group in policy.get("categories", []):
         domains = set(group["domains"])
@@ -301,8 +314,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
             f"action = {json.dumps(rule['action'])}, clients = {masks}, qtype = {qtype}, profile = {profile}}}"
         )
     (directory / "policy.lua").write_text(
-        lua_table("blocked_suffixes", entries) + lua_table("blocklist_source_suffixes", source_entries)
-        + lua_table("category_suffixes", groups)
+        lua_shared_rows("blocked_suffixes", entries) + lua_shared_rows("category_suffixes", groups)
         + lua_table("allowed_suffixes", allowed) + lua_table("local_records", local_entries)
         + lua_table("packet_cache_exclusions", packet_exclusions)
         + lua_table("rebinding_trusted_zones", rebinding_zones)

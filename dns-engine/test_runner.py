@@ -124,6 +124,26 @@ local review=question('vzpfmchgclgmmoyq2n7.example.'); assert(preresolve(review)
 local tagged=false; for _,tag in ipairs(review.tags) do if tag=='dns-security:dga-review' then tagged=true end end; assert(tagged)
 ''')
 
+    def test_shared_list_rows_keep_suffix_feed_and_category_tags(self):
+        self.settings.update(blacklist=["manual.example"],
+            feeds=[{"name": "one", "enabled": True, "url": "https://feed.test/one"},
+                   {"name": "two", "enabled": True, "url": "https://feed.test/two"}],
+            categories=[{"name": "group", "domains": ["classified.example", "other.example"], "block": True}])
+        (self.root / "feeds.json").write_text(json.dumps({"sources": {
+            "https://feed.test/one": ["repeat.example", "other.example"],
+            "https://feed.test/two": ["repeat.example"],
+        }}))
+        self.stage()
+        self.run_lua("""
+local q = question('sub.repeat.example.')
+assert(preresolve(q) == true)
+assert(q.tags[1] == 'dns-security:feed:one' and q.tags[2] == 'dns-security:feed:two')
+local category = question('classified.example.')
+assert(preresolve(category) == true and category.tags[1] == 'dns-security:category:group')
+local manual = question('manual.example.')
+assert(preresolve(manual) == true and manual.tags[1] == 'dns-security:blocklist')
+""")
+
     def test_client_groups_partition_cache_and_scope_profile_rules(self):
         self.settings.update(
             client_groups=[

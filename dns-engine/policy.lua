@@ -5,10 +5,10 @@ local function classify(dq, current)
   local seen
   local seen_sources = {}
   while current do
-    listed = listed or blocked_suffixes[current] == true
+    local sources = blocked_suffixes[current]
+    listed = listed or sources ~= nil
     allowed = allowed or allowed_suffixes[current] == true
-    local sources = blocklist_source_suffixes[current]
-    if sources then
+    if sources and sources ~= true then
       for _, source in ipairs(sources) do
         if not seen_sources[source] then
           dq:addPolicyTag("dns-security:feed:" .. source)

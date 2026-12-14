@@ -128,7 +128,7 @@ function changeTransport() {
 function formattedDate(value?: string) { return value ? new Date(value).toLocaleString('ru-RU') : 'Ещё не было' }
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
-onMounted(async () => { await load(); if (active) timer = setInterval(loadStatus, 10000) })
+onMounted(async () => { await load(); if (active) timer = setInterval(() => { if (!document.hidden) void loadStatus() }, 10000) })
 onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; webhookSecret.value = '' })
 </script>
 

@@ -1,10 +1,12 @@
 """Ensure optional SIEM failures preserve analytics and restore drains delivery."""
 from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
+from time import time
 
 from dns_security_api import full_backup, ingest, integrations, storage
 
@@ -20,6 +22,7 @@ class IngestTests(unittest.TestCase):
         self.config.write_text('{}')
         self.batch = self.spool / 'batch-00000000000000000000000000000001.json'
         self.batch.write_text(json.dumps([{'time': '2026-12-06T00:00:00Z'}]))
+        self.age_batch()
         self.patches = ExitStack()
         self.addCleanup(self.patches.close)
         self.patches.enter_context(patch.multiple(ingest, SPOOL=self.spool, NODE_ID=self.root / 'node-id'))
@@ -27,6 +30,33 @@ class IngestTests(unittest.TestCase):
         self.client = Mock()
         self.patches.enter_context(patch.object(storage, 'write_client', return_value=self.client))
         self.patches.enter_context(patch.object(ingest, 'row_for', return_value=['fixture']))
+
+    def age_batch(self):
+        before = time() - ingest.MAX_INSERT_DELAY_SECONDS - 1
+        os.utime(self.batch, (before, before))
+
+    def test_recent_batches_wait_and_retry_preserves_the_original_group(self):
+        fresh = time()
+        os.utime(self.batch, (fresh, fresh))
+        self.assertFalse(ingest.send_batch())
+        self.client.insert.assert_not_called()
+        self.age_batch()
+        second = self.spool / 'batch-00000000000000000000000000000002.json'
+        second.write_text(self.batch.read_text())
+        self.client.insert.side_effect = [OSError('lost acknowledgement'), None, None]
+        with patch.object(integrations, 'capture_dns_batch'):
+            with self.assertRaises(OSError):
+                ingest.send_batch()
+            self.assertTrue(self.batch.exists() and second.exists())
+            third = self.spool / 'batch-00000000000000000000000000000003.json'
+            third.write_text(self.batch.read_text())
+            self.assertTrue(ingest.send_batch())
+            self.assertTrue(third.exists())
+            self.assertFalse(self.batch.exists() or second.exists())
+        first, retry = self.client.insert.call_args_list
+        self.assertEqual(first.args, retry.args)
+        self.assertEqual(first.kwargs["settings"], retry.kwargs["settings"])
+        self.assertEqual(len(retry.args[1]), 2)
 
     def test_siem_capture_precedes_analytics_and_batch_removal(self):
         order = []
