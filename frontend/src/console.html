@@ -351,6 +351,17 @@
                 </div>
                 <p class="field-hint">Подключайтесь из разрешённой подсети по имени или адресу из сертификата панели.</p>
               </fieldset>
+              <details class="list-editor">
+                <summary>Лимиты клиентских запросов</summary>
+                <p class="field-hint">UDP, TCP, DoT и DoH расходуют общий лимит. Укажите число запросов в секунду. 0 выключает соответствующий лимит.</p>
+                <p v-if="!runtime?.client_transports?.unified" class="field-hint">Единый вход DNS пока недоступен на этом узле.</p>
+                <div class="fields">
+                  <label>На IP-адрес<input v-model.number="settings.client_limits.per_ip" type="number" min="0" max="100000" required></label>
+                  <label>На подсеть<input v-model.number="settings.client_limits.per_subnet" type="number" min="0" max="100000" required></label>
+                  <label>Длина префикса IPv4<input v-model.number="settings.client_limits.subnet_prefix" type="number" min="8" max="32" required></label>
+                </div>
+                <p v-if="runtime?.client_transports?.unified" class="field-hint">Отклонено по лимиту с запуска входного сервиса · {{ number(runtime.client_transports.rate_limited ?? 0) }}</p>
+              </details>
               <fieldset class="dns-mode">
                 <legend>Режим по умолчанию</legend>
                 <div class="mode-options">
@@ -642,6 +653,32 @@
               <textarea id="allowlist" v-model="allowlistText" rows="9" placeholder="portal.example.org" aria-describedby="allowlist-format" spellcheck="false"></textarea>
             </template>
             <template v-else-if="section === 'rules'">
+              <details class="list-editor">
+                <summary>Группы клиентов и профили фильтрации</summary>
+                <p class="field-hint">Добавьте профиль, назначьте его группе и выберите профиль в нужных правилах. При пересечении подсетей применяется самая узкая.</p>
+                <div class="panel-heading">
+                  <h3>Профили фильтрации</h3>
+                  <button type="button" :disabled="profileDrafts.length >= 32" @click="addFilterProfile">Добавить профиль</button>
+                </div>
+                <div v-for="(profile, index) in profileDrafts" :key="profile.id" class="fields">
+                  <label>Название профиля<input v-model.trim="profile.name" required maxlength="48"></label>
+                  <button type="button" class="quiet" :disabled="groupDrafts.some(group => group.profile_id === profile.id) || ruleDrafts.some(rule => rule.sourceMode === 'profile' && rule.profile_id === profile.id)" @click="profileDrafts.splice(index, 1)">Удалить профиль</button>
+                </div>
+                <div class="panel-heading">
+                  <h3>Группы клиентов</h3>
+                  <button type="button" :disabled="!profileDrafts.length || groupDrafts.length >= 64" @click="addClientGroup">Добавить группу</button>
+                </div>
+                <div v-for="(group, index) in groupDrafts" :key="group.id" class="fields">
+                  <label>Название группы<input v-model.trim="group.name" required maxlength="48"></label>
+                  <label>IP-адреса и подсети<textarea v-model.trim="group.networksText" rows="2" required placeholder="192.0.2.0/24, 2001:db8::/64" spellcheck="false"></textarea></label>
+                  <label>Профиль группы
+                    <select v-model="group.profile_id" required>
+                      <option v-for="(profile, number) in profileDrafts" :key="profile.id" :value="profile.id">{{ profile.name || 'Профиль ' + (number + 1) }}</option>
+                    </select>
+                  </label>
+                  <button type="button" class="quiet" @click="groupDrafts.splice(index, 1)">Удалить группу</button>
+                </div>
+              </details>
               <div class="panel-heading">
                 <h2>Порядок правил</h2>
                 <button class="primary" type="button" :disabled="ruleDrafts.length >= 128" @click="addRule">Добавить правило</button>
@@ -657,7 +694,7 @@
                   <button type="submit" :disabled="previewBusy">{{ previewBusy ? 'Проверяем…' : 'Проверить правила' }}</button>
                 </form>
                 <p v-if="previewError" class="error" role="alert">{{ previewError }}</p>
-                <div v-if="previewResult" role="status"><strong>{{ previewResult.decision.action }}</strong><span v-if="previewResult.decision.rule_name"> · {{ previewResult.decision.rule_name }}</span><p v-for="(warning, index) in previewResult.warnings" :key="index" class="field-hint">{{ warning.message }}</p><p class="field-hint">Предпросмотр оценивает доменные правила и загруженные списки. Гео, DGA, CNAME и DNSSEC проверяются живым запросом в DNS Client.</p></div>
+                <div v-if="previewResult" role="status"><strong>{{ previewResult.decision.action }}</strong><span v-if="previewResult.decision.rule_name"> · {{ previewResult.decision.rule_name }}</span><span v-if="previewResult.decision.client_group"> · Группа «{{ previewResult.decision.client_group }}»</span><p v-for="(warning, index) in previewResult.warnings" :key="index" class="field-hint">{{ warning.message }}</p><p class="field-hint">Предпросмотр оценивает доменные правила и загруженные списки. Гео, DGA, CNAME и DNSSEC проверяются живым запросом в DNS Client.</p></div>
               </section>
               <p v-if="!ruleDrafts.length" class="empty-state">Добавьте правило для домена, категории или всех DNS-запросов.</p>
               <details v-for="(rule, index) in ruleDrafts" :key="index" class="list-editor policy-editor">
@@ -665,7 +702,7 @@
                   <span class="policy-order">{{ index + 1 }}</span>
                   <strong>{{ rule.name || 'Новое правило' }}</strong>
                   <span class="policy-target">{{ rule.target_type === 'any' ? 'Все домены' : rule.target || '—' }}<small v-if="rule.qtype"> · {{ rule.qtype }}</small></span>
-                  <span class="policy-clients">{{ rule.sourceMode === 'any' ? 'Все клиенты' : rule.networksText.replace(/\s+/g, ', ') || '—' }}</span>
+                  <span class="policy-clients">{{ rule.sourceMode === 'profile' ? profileDrafts.find(profile => profile.id === rule.profile_id)?.name || 'Выберите профиль' : rule.sourceMode === 'any' ? 'Все клиенты' : rule.networksText.replace(/\s+/g, ', ') || '—' }}</span>
                   <span class="policy-action" :class="{ 'list-error': rule.enabled && rule.action === 'block' }">{{ !rule.enabled ? 'Выключено' : rule.action === 'allow' ? 'Разрешить' : rule.action === 'block' ? 'Блокировать' : rule.action === 'monitor' ? 'Наблюдать' : 'В журнал' }}</span>
                 </summary>
                 <div class="list-editor-fields">
@@ -707,6 +744,7 @@
                     <select v-model="rule.sourceMode">
                       <option value="any">Все клиенты</option>
                       <option value="networks">IP-адреса и подсети</option>
+                      <option value="profile" :disabled="!profileDrafts.length">Профиль фильтрации</option>
                     </select>
                   </label>
                   <label>Тип DNS-запроса
@@ -718,6 +756,12 @@
                 </div>
                 <label v-if="rule.sourceMode === 'networks'" class="category-source">IP-адреса и подсети
                   <textarea v-model.trim="rule.networksText" rows="2" required placeholder="192.0.2.10, 192.0.2.0/24" spellcheck="false"></textarea>
+                </label>
+                <label v-if="rule.sourceMode === 'profile'" class="category-source">Профиль правила
+                  <select v-model="rule.profile_id" required>
+                    <option disabled value="">Выберите профиль</option>
+                    <option v-for="profile in profileDrafts" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
+                  </select>
                 </label>
                 <label class="checkbox"><input v-model="rule.enabled" type="checkbox"> Правило включено</label>
                 </div>
@@ -737,6 +781,14 @@
               <label for="domains">Один домен в каждой строке</label>
               <textarea id="domains" v-model="blacklistText" rows="9" placeholder="ads.example.org" aria-describedby="domain-format" spellcheck="false"></textarea>
               <p id="domain-format" class="field-hint">Добавляйте доменные имена без схемы или пути. Строки, начинающиеся с <code>#</code>, можно использовать для комментариев.</p>
+              <details class="list-editor">
+                <summary>Защита от DNS rebinding</summary>
+                <label class="checkbox"><input v-model="settings.rebinding.enabled" type="checkbox"> Отклонять ответы с приватными адресами</label>
+                <label>Доверенные зоны
+                  <textarea v-model="rebindingZonesText" rows="3" placeholder="corp.example.org" spellcheck="false"></textarea>
+                </label>
+                <p class="field-hint">Перед включением добавьте зоны AD и внутренние зоны, для которых допустимы приватные адреса. Исключение действует для зоны и её поддоменов.</p>
+              </details>
             </template>
             <template v-else-if="section === 'cache'">
               <h2>Настройки кэшей</h2>
@@ -751,6 +803,10 @@
                 <input v-model.number="settings.cache.refresh_on_ttl_perc" required type="number" min="0" max="100" aria-describedby="cache-refresh-hint">
               </label>
               <p id="cache-refresh-hint" class="field-hint">При повторном запросе PowerDNS обновит запись в фоне, если осталось не больше заданной доли TTL. 0 выключает предобновление.</p>
+              <label class="category-source">Выдача просроченных записей, сек
+                <input v-model.number="settings.cache.serve_stale_seconds" required type="number" min="0" max="86400" step="30" aria-describedby="cache-stale-hint">
+              </label>
+              <p id="cache-stale-hint" class="field-hint">Если PowerDNS не может обновить запись, он может временно выдать ответ из кэша. 0 выключает эту возможность.</p>
               <label for="packet-cache-exclusions">Исключения пакетного кэша</label>
               <textarea id="packet-cache-exclusions" v-model="packetExclusionsText" rows="4" aria-describedby="packet-cache-format" spellcheck="false"></textarea>
               <p id="packet-cache-format" class="field-hint">Один домен на строку. Исключение действует и для поддоменов. Кэш DNS-записей продолжает работать.</p>

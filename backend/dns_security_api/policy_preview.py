@@ -54,6 +54,10 @@ def suffix_covers(parent, child):
 
 
 def preview(settings, query, imported):
+    address = ip_address(query.client_ip)
+    matches = [(network.prefixlen, group) for group in settings.client_groups
+               for value in group.networks if address in (network := ip_network(value))]
+    client_group = max(matches, key=lambda match: match[0])[1] if matches else None
     groups = {}
     for group in settings.categories:
         domains = set(group.domains)
@@ -65,6 +69,8 @@ def preview(settings, query, imported):
     def effective(rule):
         return rule.enabled and (rule.action != 'block' or settings.blocking_enabled)
     def covers(earlier, later):
+        if earlier.profile_id and earlier.profile_id != later.profile_id:
+            return False
         if earlier.qtype and earlier.qtype != later.qtype:
             return False
         if earlier.source_networks:
@@ -89,7 +95,7 @@ def preview(settings, query, imported):
     for name in {record.name for record in settings.local_records}:
         rules.append(Rule('Локальные записи', Action.ALLOW, len(rules), domains=(name,)))
     for index, rule in enumerate(settings.rules):
-        if not effective(rule):
+        if not effective(rule) or (rule.profile_id and (not client_group or rule.profile_id != client_group.profile_id)):
             continue
         domains = targets(rule)
         if domains is not None and not domains:
@@ -112,6 +118,7 @@ def preview(settings, query, imported):
                 rules.append(Rule(group.name, Action.BLOCK, len(rules), domains=tuple('.'+name for name in groups[group.name])))
     decision = PolicyEngine(rules).lookup(domain=query.name, client_ip=query.client_ip, qtype=query.qtype)
     return {'decision':{'action':decision.action.value,'rule_name':decision.final_rule_name,
+                        'client_group':client_group.name if client_group else None,
                         'rule_index':indexes.get(decision.final_rule_id),'reason':'Проверка черновика правил сверху вниз; первая завершающая политика.',
                         'categories':categories}, 'warnings':warnings,
             'limitations':['Это предварительная проверка правил, без реального DNS-запроса.',

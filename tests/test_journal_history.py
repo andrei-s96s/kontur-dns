@@ -15,7 +15,7 @@ def test_history_cursor_uses_last_visible_row_and_binds_search(monkeypatch):
     timestamp = int(now.timestamp() * 1000)
     rows = [
         (now, "::ffff:192.0.2.1", "example.test", "A", "NOERROR", "allow",
-         [], "", 0, [], [], 1, 1.5, timestamp, str(UUID(int=index)))
+         [], "", 0, [], [], 1, 1.5, timestamp, str(UUID(int=index)), "Гости")
         for index in range(21, 0, -1)
     ]
     query = Mock(return_value=SimpleNamespace(result_rows=rows))
@@ -28,6 +28,7 @@ def test_history_cursor_uses_last_visible_row_and_binds_search(monkeypatch):
 
     assert len(first["events"]) == 20
     assert first["events"][0]["client"] == "192.0.2.1"
+    assert first["events"][0]["client_group"] == "Гости"
     assert first["next_cursor"] == {"time_ms": timestamp, "event_id": str(UUID(int=2))}
     sql = query.call_args.args[0]
     params = query.call_args.kwargs["parameters"]

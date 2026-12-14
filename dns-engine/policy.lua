@@ -91,12 +91,25 @@ local function dga_score(name)
   return math.min(score, 0.99)
 end
 
+if #client_masks > 0 then
+  function gettag(remote)
+    for _, entry in ipairs(client_masks) do
+      if entry.network:match(remote) then
+        return entry.index, {"dns-security:client-group:" .. client_groups[entry.index].name}
+      end
+    end
+    return 0
+  end
+end
+
 local function apply_rules(dq, name, matched_categories)
+  local group = client_groups[dq.tag or 0]
   for _, rule in ipairs(user_rules) do
     local matches_target = rule.kind == "any"
       or (rule.kind == "category" and matched_categories and matched_categories[rule.target])
       or (rule.kind == "domain" and (name == rule.target or name:sub(-#rule.target - 1) == "." .. rule.target))
-    if matches_target and (not rule.qtype or rule.qtype == dq.qtype) then
+    if matches_target and (not rule.qtype or rule.qtype == dq.qtype)
+        and (not rule.profile or (group and group.profile == rule.profile)) then
       -- Even a client that does not match needs an uncached decision.
       if rule.clients then dq.variable = true end
       if not rule.clients or rule.clients:match(dq.remoteaddr) then
@@ -192,7 +205,29 @@ function preresolve(dq)
   return short_name_alias(dq, name)
 end
 
+local function trusted_rebinding_name(name)
+  local suffix = name:toString():lower():gsub("%.$", "")
+  while suffix do
+    if rebinding_trusted_zones[suffix] then return true end
+    suffix = suffix:match("^[^.]+%.(.+)$")
+  end
+  return false
+end
+
 function postresolve(dq)
+  if rebinding_masks then
+    local trusted_query = trusted_rebinding_name(dq.qname)
+    for _, record in ipairs(dq:getRecords()) do
+      if record.place == 1 and (record.type == pdns.A or record.type == pdns.AAAA)
+          and rebinding_masks:match(record:getCA())
+          and not (trusted_query and trusted_rebinding_name(record.name)) then
+        dq:addPolicyTag("dns-security:rebinding-block")
+        dq.rcode = pdns.REFUSED
+        dq:setRecords({})
+        return true
+      end
+    end
+  end
   if not blocking_enabled then return false end
   for _, tag in ipairs(dq:getPolicyTags()) do
     if tag == "dns-security:allowlist" or tag:match("^dns%-security:rule:allow:") or tag:match("^dns%-security:rule:monitor:") then

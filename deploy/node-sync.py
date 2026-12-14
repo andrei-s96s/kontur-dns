@@ -115,6 +115,27 @@ def backup_from(path):
     return backup
 
 
+def follow_status(status, source_revision):
+    """Avoid restaging the same source and stop if the follower has drifted."""
+    if not status["last_peer_sequence"]:
+        return None
+    if status.get("last_peer_state") != "staged":
+        raise ValueError("Follower has an interrupted push; inspect it before retrying")
+    if status.get("last_peer_local_revision") != status.get("local_revision"):
+        raise ValueError("Follower DNS settings changed locally since the last sync")
+    if "last_peer_source_revision" not in status:
+        raise ValueError("Follower must support reporting the source revision")
+    applied = status.get("applied_revision") == status.get("local_revision")
+    running = status.get("runtime_state") == "running"
+    previous_source = status.get("last_peer_source_revision")
+    if not applied or not running:
+        raise ValueError("Follower is not serving its last synchronized DNS revision")
+    if previous_source == source_revision:
+        return {"state": "synchronized", "source_revision": source_revision,
+                "local_revision": status["local_revision"]}
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -122,17 +143,18 @@ def main():
     provision.add_argument("--output-dir", required=True)
     provision.add_argument("--sender-id", required=True)
     provision.add_argument("--target-id", required=True)
-    for name in ("status", "push"):
+    for name in ("status", "push", "reconcile"):
         action = commands.add_parser(name)
         action.add_argument("--url", required=True, help="https://follower.example/node-sync/v1")
         action.add_argument("--sender-id", required=True)
         action.add_argument("--target-id", required=True)
         action.add_argument("--key-file", required=True)
         action.add_argument("--ca-file")
-        if name == "push":
+        if name != "status":
             action.add_argument("--backup-file", required=True)
-            action.add_argument("--operation", choices=("apply", "rollback"), default="apply")
             action.add_argument("--bootstrap", action="store_true", help="allow first synchronization")
+            if name == "push":
+                action.add_argument("--operation", choices=("apply", "rollback"), default="apply")
     args = parser.parse_args()
     try:
         if args.command == "pair":
@@ -153,7 +175,12 @@ def main():
                 and status.get("last_peer_local_revision") != status.get("local_revision")):
             raise ValueError("Follower DNS settings changed locally since the last sync")
         backup = backup_from(args.backup_file)
-        body = canonical({"operation": args.operation,
+        if args.command == "reconcile":
+            result = follow_status(status, backup["source_revision"])
+            if result is not None:
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return
+        body = canonical({"operation": getattr(args, "operation", "apply"),
                           "expected_local_revision": status["local_revision"], "backup": backup})
         if len(body) > MAX_BODY:
             raise ValueError("DNS synchronization payload too large")

@@ -40,6 +40,11 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("local dga_review_threshold = 0.851\n", script)
         self.assertIn("local dga_block_threshold = 0.854\n", script)
 
+    def test_serve_stale_defaults_off_and_uses_thirty_second_extensions(self):
+        self.assertEqual(self.stage()["recordcache"]["serve_stale_extensions"], 0)
+        self.settings["cache"]["serve_stale_seconds"] = 90
+        self.assertEqual(self.stage()["recordcache"]["serve_stale_extensions"], 3)
+
     def run_lua(self, checks):
         library = ctypes.util.find_library("lua5.4")
         if library is None:
@@ -62,6 +67,8 @@ function newNMG(masks)
       for _,mask in ipairs(self.masks) do
         if mask=='8.8.8.0/24' and address=='8.8.8.8' then return true end
         if mask=='127.0.0.2/32' and address=='127.0.0.2' then return true end
+        if mask=='127.0.0.0/8' and address:match('^127%.') then return true end
+        if mask=='192.168.0.0/16' and address:match('^192%.168%.') then return true end
       end
       return false
     end}
@@ -115,6 +122,46 @@ local scoped=question('scoped.example.','127.0.0.2'); assert(preresolve(scoped)=
 local uncached=question('sub.uncached.example.'); assert(preresolve(uncached)==false); assert(uncached.variable==true)
 local review=question('vzpfmchgclgmmoyq2n7.example.'); assert(preresolve(review)==false)
 local tagged=false; for _,tag in ipairs(review.tags) do if tag=='dns-security:dga-review' then tagged=true end end; assert(tagged)
+''')
+
+    def test_client_groups_partition_cache_and_scope_profile_rules(self):
+        self.settings.update(
+            client_groups=[
+                {"name": "Сотрудники", "networks": ["127.0.0.0/8"], "profile_id": "staff"},
+                {"name": "Гости", "networks": ["127.0.0.2/32"], "profile_id": "guest"},
+            ],
+            rules=[{"name": "Запрет для гостей", "enabled": True, "target_type": "domain", "target": "scoped.example",
+                    "source_networks": [], "qtype": "", "action": "block", "profile_id": "guest"}],
+        )
+        self.stage()
+        self.run_lua('''
+local staff=question('scoped.example.')
+staff.tag, staff.tags=gettag(staff.remoteaddr)
+local guest=question('scoped.example.','127.0.0.2')
+guest.tag, guest.tags=gettag(guest.remoteaddr)
+assert(staff.tag==1 and guest.tag==2 and gettag('192.0.2.3')==0)
+assert(preresolve(staff)==false and preresolve(guest)==true)
+assert(guest.tags[1]=='dns-security:client-group:Гости')
+assert(guest.tags[2]=='dns-security:rule:block:Запрет для гостей')
+''')
+
+    def test_rebinding_applies_even_when_domain_rules_allow_the_query(self):
+        self.settings.update(rebinding={"enabled": True, "trusted_zones": ["office.test"]}, blocking_enabled=False)
+        self.stage()
+        self.run_lua('''
+local function answer(name, owner, address)
+  local dq = question(name)
+  dq.tags = {"dns-security:allowlist"}
+  dq.records = {{type=pdns.A, place=1, name={toString=function() return owner end},
+                   getCA=function() return address end}}
+  return dq
+end
+local public = answer("public.example.", "internal.office.test.", "192.168.1.2")
+assert(postresolve(public) and public.rcode==pdns.REFUSED and #public.records==0)
+assert(public.tags[2]=="dns-security:rebinding-block")
+assert(not postresolve(answer("internal.office.test.", "internal.office.test.", "192.168.1.2")))
+assert(postresolve(answer("internal.office.test.", "public.example.", "192.168.1.2")))
+assert(not postresolve(answer("public.example.", "public.example.", "8.8.8.8")))
 ''')
 
     def test_alias_targets_are_blocked_without_geo_and_monitor_remains_terminal(self):

@@ -20,6 +20,24 @@ spec_probe.loader.exec_module(preflight)
 spec_client = importlib.util.spec_from_file_location('client_probe', Path(__file__).with_name('client-probe.py'))
 client_probe = importlib.util.module_from_spec(spec_client)
 spec_client.loader.exec_module(client_probe)
+spec_sync = importlib.util.spec_from_file_location('node_sync_cli', Path(__file__).with_name('node-sync.py'))
+node_sync_cli = importlib.util.module_from_spec(spec_sync)
+spec_sync.loader.exec_module(node_sync_cli)
+
+
+class NodeSyncCliTests(unittest.TestCase):
+    def test_reconcile_does_not_republish_an_applied_source_or_overwrite_drift(self):
+        status = {
+            "last_peer_sequence": 1, "last_peer_state": "staged", "last_peer_source_revision": "initial",
+            "last_peer_local_revision": "a" * 32, "local_revision": "a" * 32,
+            "applied_revision": "a" * 32, "runtime_state": "running",
+        }
+        self.assertEqual(node_sync_cli.follow_status(status, "initial")["state"], "synchronized")
+        self.assertIsNone(node_sync_cli.follow_status(status, "b" * 32))
+        with self.assertRaisesRegex(ValueError, "locally"):
+            node_sync_cli.follow_status({**status, "local_revision": "c" * 32}, "b" * 32)
+        with self.assertRaisesRegex(ValueError, "not serving"):
+            node_sync_cli.follow_status({**status, "runtime_state": "offline"}, "b" * 32)
 
 
 class ProbeTests(unittest.TestCase):

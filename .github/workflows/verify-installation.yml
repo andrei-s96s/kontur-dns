@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.7
+        default: v0.1.0-alpha.8
 
 permissions:
   contents: read
@@ -83,7 +83,7 @@ jobs:
           sign_in()
           assert request("/api/v1/dns/status")[1]["state"] == "running"
           print("Verified HTTPS, administrator login and protected DNS status.")
-          if version == "v0.1.0-alpha.7":
+          if version in {"v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
               status, _ = request("/api/v1/settings/clickhouse", {
                   "host": "clickhouse", "port": 8123, "username": "default",
                   "password": "", "secure": False,
@@ -96,12 +96,15 @@ jobs:
           settings_path = "/api/v1/dns/settings"
           backup_path = "/api/v1/backup/full"
           original = request(settings_path)[1]["settings"]
+          if version == "v0.1.0-alpha.8":
+              assert original["client_limits"] == {"per_ip": 0, "per_subnet": 0, "subnet_prefix": 24}
+              assert request("/api/v1/dns/status")[1]["client_transports"]["unified"]
           passphrase = secrets.token_urlsafe(32)
           archive = request(backup_path + "/export", {
               "current_password": password, "passphrase": passphrase,
           })[1]
           changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
-          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6", "v0.1.0-alpha.7"}:
+          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6", "v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
               assert "client_transports" in original
           if "client_transports" in original:
               assert original["client_transports"] == {"dot": False, "doh": False}

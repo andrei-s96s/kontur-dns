@@ -7,7 +7,7 @@ import signal
 import subprocess
 import sys
 from collections import defaultdict, deque
-from ipaddress import IPv4Address, IPv4Network, ip_address
+from ipaddress import IPv4Address, IPv4Network, ip_address, ip_network
 from pathlib import Path
 from secrets import token_hex
 from tempfile import TemporaryDirectory
@@ -181,8 +181,9 @@ def reload_managed_zones(directory, settings, health):
 def stage(directory, settings, journal_port=None, forwarder_address=None):
     directory = Path(directory)
     config = json.loads((BASE / "recursor.yml").read_text())
-    if any((settings or {}).get("client_transports", {}).get(mode) for mode in ("dot", "doh")):
-        # Only the encrypted DNS relay uses this loopback source address.
+    unified = os.getenv("DNS_SECURITY_UNIFIED_INGRESS") == "1"
+    if unified or any((settings or {}).get("client_transports", {}).get(mode) for mode in ("dot", "doh")):
+        # Only the LAN DNS relay uses this loopback source address.
         config["incoming"]["proxy_protocol_from"] = ["127.0.0.2/32"]
     lan_ip = os.getenv("DNS_SECURITY_DNS_LAN_IP")
     if lan_ip:
@@ -190,7 +191,8 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
         network = IPv4Network(os.environ["DNS_SECURITY_DNS_LAN_NETWORK"])
         if not network.is_private or address.is_loopback or address not in network:
             raise ValueError("LAN DNS requires a private IPv4 address in the configured client subnet")
-        config["incoming"]["listen"].append(f"{address}:53")
+        if not unified:
+            config["incoming"]["listen"].append(f"{address}:53")
         config["incoming"]["allow_from"].append(str(network))
     recursor = config["recursor"]
     script = (BASE / "policy.lua").read_text()
@@ -263,28 +265,55 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
                            )
                            + f"\ngeo_block_groups[{json.dumps(country)}] = group end")
     response = "REFUSED" if policy.get("blocking_response") == "refused" else "NXDOMAIN"
+    rebinding = policy.get("rebinding", {})
+    private_addresses = (
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+        "172.16.0.0/12", "192.168.0.0/16", "::/128", "::1/128", "::ffff:0:0/96",
+        "fc00::/7", "fe80::/10",
+    )
+    rebinding_masks = (
+        "newNMG({" + ", ".join(map(json.dumps, private_addresses)) + "})"
+        if rebinding.get("enabled") else "nil"
+    )
+    rebinding_zones = [(zone, "true") for zone in rebinding.get("trusted_zones", [])]
     rule_entries = []
+    client_groups = policy.get("client_groups", [])
+    client_masks = sorted(
+        ((ip_network(network), index) for index, group in enumerate(client_groups, 1) for network in group["networks"]),
+        key=lambda entry: entry[0].prefixlen, reverse=True,
+    )
+    group_entries = [
+        f'{{profile = {json.dumps(group["profile_id"])}, name = {json.dumps(group["name"], ensure_ascii=False)}}}'
+        for group in client_groups
+    ]
+    mask_entries = [f'{{index = {index}, network = newNMG({{{json.dumps(str(network))}}})}}'
+                    for network, index in client_masks]
     for rule in policy.get("rules", []):
         if not rule["enabled"] or (rule["action"] == "block" and enabled == "false"):
             continue
         networks = ", ".join(json.dumps(network) for network in rule["source_networks"])
         masks = f"newNMG({{{networks}}})" if networks else "nil"
         qtype = f"pdns.{rule['qtype']}" if rule["qtype"] else "nil"
+        profile = json.dumps(rule["profile_id"]) if rule.get("profile_id") else "nil"
         rule_entries.append(
             f"{{name = {json.dumps(rule['name'], ensure_ascii=False)}, "
             f"kind = {json.dumps(rule['target_type'])}, target = {json.dumps(rule['target'], ensure_ascii=False)}, "
-            f"action = {json.dumps(rule['action'])}, clients = {masks}, qtype = {qtype}}}"
+            f"action = {json.dumps(rule['action'])}, clients = {masks}, qtype = {qtype}, profile = {profile}}}"
         )
     (directory / "policy.lua").write_text(
         lua_table("blocked_suffixes", entries) + lua_table("blocklist_source_suffixes", source_entries)
         + lua_table("category_suffixes", groups)
         + lua_table("allowed_suffixes", allowed) + lua_table("local_records", local_entries)
         + lua_table("packet_cache_exclusions", packet_exclusions)
+        + lua_table("rebinding_trusted_zones", rebinding_zones)
+        + f"local rebinding_masks = {rebinding_masks}\n"
         + "local geo_block_groups = {}\n" + "\n".join(geo_entries) + "\n"
         + f"local geo_blocking_enabled = {'true' if geo_enabled else 'false'}\n"
         + f"local dga_enabled = {'true' if dga_enabled else 'false'}\n"
         + f"local dga_review_threshold = {json.dumps(dga_review_threshold)}\n"
         + f"local dga_block_threshold = {json.dumps(dga_block_threshold)}\n"
+        + "local client_groups = {" + ",\n".join(group_entries) + "}\n"
+        + "local client_masks = {" + ",\n".join(mask_entries) + "}\n"
         + "local user_rules = {" + ",\n".join(rule_entries) + "}\n"
         + f"local blocking_enabled = {enabled}\n"
         f"local blocked_rcode = pdns.{response}\n"
@@ -353,6 +382,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
             "max_entries": cache["record_entries"],
             "max_ttl": cache.get("record_ttl", 86400),
             "refresh_on_ttl_perc": cache.get("refresh_on_ttl_perc", 0),
+            "serve_stale_extensions": cache.get("serve_stale_seconds", 0) // 30,
         }
     (directory / "recursor.yml").write_text(json.dumps(config))
     args = ["pdns_recursor", f"--config-dir={directory}", "--daemon=no"]

@@ -126,7 +126,10 @@ def decode_response(data):
             latency = elapsed / 1000
     answers = [answer for value in response.get(2, []) if (answer := read_answer(value)) is not None]
     tags = [limited_text(tag, 128) for tag in response.get(4, [])]
-    tags.sort(key=lambda tag: not tag.startswith(("dns-security:rule:allow:", "dns-security:rule:block:")))
+    tags.sort(key=lambda tag: not tag.startswith((
+        "dns-security:rule:allow:", "dns-security:rule:block:", "dns-security:rule:monitor:",
+        "dns-security:client-group:",
+    )))
     return {
         "time": when.isoformat(timespec="microseconds"),
         "client": str(ip_address(message[6])),

@@ -5,7 +5,7 @@
 На новом сервере Ubuntu или Debian для amd64 запустите в терминале:
 
 ```bash
-curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-alpha.7/install.sh | bash -s -- v0.1.0-alpha.7
+curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-alpha.8/install.sh | bash -s -- v0.1.0-alpha.8
 ```
 
 Установщик проверяет SHA-256 и спрашивает адрес сервера, подсеть клиентов,
@@ -25,13 +25,13 @@ curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-al
 
 ```sh
 sha256sum -c SHA256SUMS
-tar -xzf kontur-dns-v0.1.0-alpha.7-linux-amd64.tar.gz
-cd kontur-dns-v0.1.0-alpha.7-linux-amd64
+tar -xzf kontur-dns-v0.1.0-alpha.8-linux-amd64.tar.gz
+cd kontur-dns-v0.1.0-alpha.8-linux-amd64
 python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private
 sudo python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private --apply \
-  --images-archive ../kontur-dns-v0.1.0-alpha.7-images-linux-amd64.tar.gz
+  --images-archive ../kontur-dns-v0.1.0-alpha.8-images-linux-amd64.tar.gz
 ```
 
 ## Выпуск из исходников

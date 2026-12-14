@@ -117,6 +117,7 @@ def initialize(client, database: str) -> None:
         "ADD COLUMN IF NOT EXISTS outgoing_queries Nullable(UInt32)"
     )
     client.command(f"SELECT 1 FROM `{database}`.dns_events LIMIT 1")
+    client.command(f"ALTER TABLE `{database}`.dns_events ADD COLUMN IF NOT EXISTS client_group LowCardinality(String)")
 
 
 def validate_role_clients(settings: ClickHouseSettings) -> None:

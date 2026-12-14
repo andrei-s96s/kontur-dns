@@ -112,6 +112,7 @@ class Cache(BaseModel):
     record_ttl: int = Field(default=86400, ge=15, le=604800)
     negative_ttl: int = Field(default=60, ge=0, le=3600)
     refresh_on_ttl_perc: int = Field(default=0, ge=0, le=100)
+    serve_stale_seconds: int = Field(default=0, ge=0, le=86400, multiple_of=30)
     packet_exclusions: list[str] = Field(default_factory=list, max_length=20000)
 
     @field_validator("packet_exclusions")
@@ -278,12 +279,39 @@ class AuthoritativeZone(BaseModel):
         return self
 
 
+def client_networks(values: list[str]) -> list[str]:
+    if any("%" in value for value in values):
+        raise ValueError("use client IP addresses or CIDR networks without zone IDs")
+    return list(dict.fromkeys(str(ip_network(value.strip(), strict=False)) for value in values))
+
+
+class FilterProfile(BaseModel):
+    id: UUID
+    name: str = Field(min_length=1, max_length=48)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value or not value.isprintable() or len(value.encode()) > 96:
+            raise ValueError("invalid client group or profile name")
+        return value
+
+
+class ClientGroup(FilterProfile):
+    networks: list[str] = Field(min_length=1, max_length=64)
+    profile_id: UUID
+
+    _normalize_networks = field_validator("networks")(client_networks)
+
+
 class DnsRule(BaseModel):
     id: UUID | None = None
     name: str = Field(min_length=1, max_length=48)
     target_type: Literal["domain", "category", "any"] = "domain"
     target: str = Field(default="", max_length=253)
     source_networks: list[str] = Field(default_factory=list, max_length=64)
+    profile_id: UUID | None = None
     qtype: Literal["", "A", "AAAA", "CNAME", "MX", "NS", "PTR", "TXT", "SRV", "HTTPS", "SVCB"] = ""
     action: Literal["allow", "block", "monitor", "log_continue"]
     enabled: bool = True
@@ -299,12 +327,12 @@ class DnsRule(BaseModel):
     @field_validator("source_networks")
     @classmethod
     def validate_networks(cls, values: list[str]) -> list[str]:
-        if any("%" in value for value in values):
-            raise ValueError("use client IP addresses or CIDR networks without zone IDs")
-        return list(dict.fromkeys(str(ip_network(value.strip(), strict=False)) for value in values))
+        return client_networks(values)
 
     @model_validator(mode="after")
     def validate_target(self):
+        if self.profile_id and self.source_networks:
+            raise ValueError("a rule can target a client profile or IP networks")
         self.target = self.target.strip()
         if self.target_type == "domain":
             self.target = normalize_zone(self.target)
@@ -340,13 +368,30 @@ class DgaProtection(BaseModel):
         return self
 
 
+class RebindingProtection(BaseModel):
+    enabled: bool = False
+    trusted_zones: list[str] = Field(default_factory=list, max_length=128)
+
+    @field_validator("trusted_zones")
+    @classmethod
+    def normalize_trusted_zones(cls, zones: list[str]) -> list[str]:
+        return list(dict.fromkeys(normalize_zone(zone) for zone in zones))
+
+
 class ClientTransports(BaseModel):
     dot: bool = False
     doh: bool = False
 
 
+class ClientLimits(BaseModel):
+    per_ip: int = Field(default=0, ge=0, le=100000)
+    per_subnet: int = Field(default=0, ge=0, le=100000)
+    subnet_prefix: int = Field(default=24, ge=8, le=32)
+
+
 class Settings(BaseModel):
     client_transports: ClientTransports = Field(default_factory=ClientTransports)
+    client_limits: ClientLimits = Field(default_factory=ClientLimits)
     upstreams: list[UpstreamServer] = Field(default_factory=list, max_length=8)
     upstream_mode: Literal["balanced", "parallel"] = "balanced"
     single_label_forwarder: Server | None = None
@@ -358,12 +403,15 @@ class Settings(BaseModel):
     allowlist: list[str] = Field(default_factory=list, max_length=20000)
     local_records: list[LocalRecord] = Field(default_factory=list, max_length=2000)
     categories: list[DomainCategory] = Field(default_factory=list, max_length=64)
+    filter_profiles: list[FilterProfile] = Field(default_factory=list, max_length=32)
+    client_groups: list[ClientGroup] = Field(default_factory=list, max_length=64)
     rules: list[DnsRule] = Field(default_factory=list, max_length=128)
     blocking_enabled: bool = True
     blocking_response: Literal["nxdomain", "refused"] = "nxdomain"
     cache: Cache = Field(default_factory=Cache)
     log_queries: bool = False
     geo_blocking: GeoBlocking = Field(default_factory=GeoBlocking)
+    rebinding: RebindingProtection = Field(default_factory=RebindingProtection)
     dga: DgaProtection = Field(default_factory=DgaProtection)
 
     @field_validator("blacklist", "allowlist")
@@ -377,11 +425,23 @@ class Settings(BaseModel):
         # on the next save; explicit IDs survive edits and priority changes.
         for index, rule in enumerate(self.rules):
             if rule.id is None:
-                identity = json.dumps(rule.model_dump(mode="json", exclude={"id"}), sort_keys=True,
+                excluded = {"id"} if rule.profile_id else {"id", "profile_id"}
+                identity = json.dumps(rule.model_dump(mode="json", exclude=excluded), sort_keys=True,
                                       ensure_ascii=False, separators=(",", ":"))
                 rule.id = uuid5(NAMESPACE_URL, f"kontur-dns/rule/{index}/{identity}")
         if len({rule.id for rule in self.rules}) != len(self.rules):
             raise ValueError("DNS rule IDs must be unique")
+        for items in (self.filter_profiles, self.client_groups):
+            if len({item.id for item in items}) != len(items) or len({item.name.casefold() for item in items}) != len(items):
+                raise ValueError("client group and filter profile IDs and names must be unique")
+        profiles = {profile.id for profile in self.filter_profiles}
+        if any(group.profile_id not in profiles for group in self.client_groups) or any(
+            rule.profile_id and rule.profile_id not in profiles for rule in self.rules
+        ):
+            raise ValueError("client groups and DNS rules must reference an existing filter profile")
+        networks = [network for group in self.client_groups for network in group.networks]
+        if len(set(networks)) != len(networks):
+            raise ValueError("the same client subnet cannot belong to multiple groups")
         if len({(server.address, server.port, server.transport,
                  server.tls_name if server.transport in {"dot", "doh", "doq"} else "",
                  server.doh_path if server.transport == "doh" else "") for server in self.upstreams}) != len(self.upstreams):

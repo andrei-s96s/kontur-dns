@@ -28,6 +28,7 @@ import (
 const ingressStatusDir = "/var/lib/dns-status"
 
 var certificateRevision = regexp.MustCompile("^[0-9a-f]{32}$")
+var errClientLimited = errors.New("DNS client rate limit exceeded")
 
 type clientIngress struct {
 	address     netip.Addr
@@ -35,11 +36,21 @@ type clientIngress struct {
 	slots       chan struct{}
 	certificate atomic.Pointer[tls.Certificate]
 	dotEnabled  atomic.Bool
+	limits      atomic.Pointer[clientLimits]
+	rejected    atomic.Uint64
 }
 
 type ingressSettings struct {
 	DoT bool `json:"dot"`
 	DoH bool `json:"doh"`
+}
+
+type appliedIngressSettings struct {
+	Revision string
+	Settings struct {
+		Transports ingressSettings     `json:"client_transports"`
+		Limits     clientLimitSettings `json:"client_limits"`
+	}
 }
 
 type ingressListener struct {
@@ -74,10 +85,14 @@ func (i *clientIngress) client(remote string) (netip.AddrPort, bool) {
 	return address, i.network.Contains(address.Addr())
 }
 
-func (i *clientIngress) resolve(ctx context.Context, message *dns.Msg, source netip.AddrPort, port uint16) (*dns.Msg, error) {
+func (i *clientIngress) resolve(ctx context.Context, message *dns.Msg, source netip.AddrPort, port uint16, udp bool) (*dns.Msg, error) {
 	if message.Response || message.Opcode != dns.OpcodeQuery || len(message.Question) != 1 ||
-		message.IsTsig() != nil || message.Question[0].Qclass != dns.ClassINET {
+		message.IsTsig() != nil || (port != 53 && message.Question[0].Qclass != dns.ClassINET) {
 		return nil, errors.New("invalid DNS query")
+	}
+	if !i.limits.Load().allow(source.Addr(), time.Now()) {
+		i.rejected.Add(1)
+		return nil, errClientLimited
 	}
 	select {
 	case i.slots <- struct{}{}:
@@ -85,6 +100,23 @@ func (i *clientIngress) resolve(ctx context.Context, message *dns.Msg, source ne
 	default:
 		return nil, errors.New("too many DNS requests")
 	}
+	var answer *dns.Msg
+	var err error
+	if udp {
+		answer, err = i.udpExchange(ctx, message, source)
+	} else {
+		answer, err = i.tcpExchange(ctx, message, source, port)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !validResponse(message, answer) {
+		return nil, errors.New("invalid DNS response")
+	}
+	return answer, nil
+}
+
+func (i *clientIngress) tcpExchange(ctx context.Context, message *dns.Msg, source netip.AddrPort, port uint16) (*dns.Msg, error) {
 	dialer := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 2)}, Timeout: 2 * time.Second}
 	raw, err := dialer.DialContext(ctx, "tcp4", "127.0.0.1:5354")
 	if err != nil {
@@ -99,14 +131,14 @@ func (i *clientIngress) resolve(ctx context.Context, message *dns.Msg, source ne
 	if err = conn.WriteMsg(message); err != nil {
 		return nil, err
 	}
-	answer, err := conn.ReadMsg()
-	if err != nil {
-		return nil, err
+	return conn.ReadMsg()
+}
+
+func dnsFailureCode(err error) int {
+	if errors.Is(err, errClientLimited) {
+		return dns.RcodeRefused
 	}
-	if !validResponse(message, answer) {
-		return nil, errors.New("invalid DNS response")
-	}
-	return answer, nil
+	return dns.RcodeServerFailure
 }
 
 func (i *clientIngress) serveDoH(w http.ResponseWriter, r *http.Request) {
@@ -146,8 +178,13 @@ func (i *clientIngress) serveDoH(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid DNS message", http.StatusBadRequest)
 		return
 	}
-	answer, err := i.resolve(r.Context(), message, remote, 8443)
+	answer, err := i.resolve(r.Context(), message, remote, 8443, false)
 	if err != nil {
+		if errors.Is(err, errClientLimited) {
+			w.Header().Set("Retry-After", "1")
+			http.Error(w, "DNS client rate limit exceeded", http.StatusTooManyRequests)
+			return
+		}
 		http.Error(w, "DNS request failed", http.StatusBadGateway)
 		return
 	}
@@ -161,7 +198,7 @@ func (i *clientIngress) serveDoH(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-func (i *clientIngress) serveDoT(listener net.Listener) {
+func (i *clientIngress) serveTCP(listener net.Listener, port uint16) {
 	connections := make(chan struct{}, 128)
 	for {
 		raw, err := listener.Accept()
@@ -182,15 +219,15 @@ func (i *clientIngress) serveDoT(listener net.Listener) {
 		go func() {
 			defer func() { <-connections; raw.Close() }()
 			conn := &dns.Conn{Conn: raw}
-			for i.dotEnabled.Load() {
+			for port == 53 || i.dotEnabled.Load() {
 				raw.SetDeadline(time.Now().Add(10 * time.Second))
 				message, err := conn.ReadMsg()
-				if err != nil || !i.dotEnabled.Load() {
+				if err != nil || (port == 853 && !i.dotEnabled.Load()) || message.Response {
 					return
 				}
-				answer, err := i.resolve(context.Background(), message, client, 853)
+				answer, err := i.resolve(context.Background(), message, client, port, false)
 				if err != nil {
-					answer = new(dns.Msg).SetRcode(message, dns.RcodeServerFailure)
+					answer = new(dns.Msg).SetRcode(message, dnsFailureCode(err))
 				}
 				if conn.WriteMsg(answer) != nil {
 					return
@@ -214,7 +251,7 @@ func (i *clientIngress) start(port uint16) (*ingressListener, error) {
 	}}
 	r := &ingressListener{listener: listener}
 	if port == 853 {
-		go i.serveDoT(tls.NewListener(listener, config))
+		go i.serveTCP(tls.NewListener(listener, config), port)
 	} else {
 		r.http = &http.Server{Handler: http.HandlerFunc(i.serveDoH), TLSConfig: config, ReadTimeout: 8 * time.Second,
 			WriteTimeout: 10 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 128 * 1024}
@@ -267,6 +304,19 @@ func runClientIngress() error {
 		return errors.New("invalid encrypted DNS client network")
 	}
 	i := clientIngress{address: address, network: network, slots: make(chan struct{}, 128)}
+	unified := os.Getenv("DNS_SECURITY_UNIFIED_INGRESS") == "1"
+	appliedPath := filepath.Join(ingressStatusDir, "applied.json")
+	var applied appliedIngressSettings
+	ingressJSON(appliedPath, &applied)
+	if unified {
+		i.configureLimits(applied.Settings.Limits)
+		tcp, udp, err := i.startPlain()
+		if err != nil {
+			return fmt.Errorf("start shared LAN DNS ingress: %w", err)
+		}
+		defer tcp.Close()
+		defer udp.Close()
+	}
 	listeners := map[uint16]*ingressListener{}
 	defer func() {
 		for _, listener := range listeners {
@@ -278,14 +328,14 @@ func runClientIngress() error {
 	tick := time.NewTicker(2 * time.Second)
 	defer tick.Stop()
 	for {
-		var applied struct {
-			Revision string
-			Settings struct {
-				Transports ingressSettings `json:"client_transports"`
-			}
+		var next appliedIngressSettings
+		if err := ingressJSON(appliedPath, &next); err == nil {
+			applied = next
 		}
-		ingressJSON(filepath.Join(ingressStatusDir, "applied.json"), &applied)
 		settings := applied.Settings.Transports
+		if unified {
+			i.configureLimits(applied.Settings.Limits)
+		}
 		i.dotEnabled.Store(settings.DoT)
 		var cert *tls.Certificate
 		var certErr error
@@ -319,7 +369,8 @@ func runClientIngress() error {
 				}
 			}
 		}
-		data, _ := json.Marshal(map[string]any{"revision": applied.Revision, "updated_at": time.Now().Unix(), "dot": states["dot"], "doh": states["doh"]})
+		data, _ := json.Marshal(map[string]any{"revision": applied.Revision, "updated_at": time.Now().Unix(),
+			"dot": states["dot"], "doh": states["doh"], "unified": unified, "rate_limited": i.rejected.Load()})
 		temp := filepath.Join(ingressStatusDir, "client-transports.tmp")
 		if err = os.WriteFile(temp, data, 0644); err != nil {
 			return fmt.Errorf("write encrypted DNS status: %w", err)

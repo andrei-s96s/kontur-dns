@@ -105,13 +105,18 @@ interface DnsRule {
   target_type: 'domain' | 'category' | 'any'
   target: string
   source_networks: string[]
+  profile_id?: string | null
   qtype: string
   action: 'allow' | 'block' | 'monitor' | 'log_continue'
   enabled: boolean
 }
-type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks'; networksText: string }
+type RuleDraft = Omit<DnsRule, 'source_networks'> & { sourceMode: 'any' | 'networks' | 'profile'; networksText: string }
+interface FilterProfile { id: string; name: string }
+interface ClientGroup extends FilterProfile { networks: string[]; profile_id: string }
+type ClientGroupDraft = Omit<ClientGroup, 'networks'> & { networksText: string }
 interface Settings {
   client_transports: { dot: boolean; doh: boolean }
+  client_limits: { per_ip: number; per_subnet: number; subnet_prefix: number }
   upstreams: UpstreamServer[]
   single_label_forwarder?: Server | null
   single_label_suffix?: string
@@ -123,6 +128,8 @@ interface Settings {
   local_records: LocalRecord[]
   categories: Category[]
   rules?: DnsRule[]
+  client_groups?: ClientGroup[]
+  filter_profiles?: FilterProfile[]
   feeds: Feed[]
   blocking_enabled: boolean
   blocking_response: "nxdomain" | "refused"
@@ -133,10 +140,12 @@ interface Settings {
     record_ttl: number
     negative_ttl: number
     refresh_on_ttl_perc: number
+    serve_stale_seconds: number
     packet_exclusions: string[]
   }
   log_queries: boolean
   geo_blocking: { enabled: boolean; countries: string[] }
+  rebinding: { enabled: boolean; trusted_zones: string[] }
   dga: { enabled: boolean; review_threshold: number; block_threshold: number }
 }
 interface Runtime {
@@ -149,7 +158,7 @@ interface Runtime {
   upstream_health?: UpstreamHealth[]
   logs: string[]
   cache_operation?: { id: string; error: string | null }
-  client_transports?: { revision: string; dot: string; doh: string }
+  client_transports?: { revision: string; dot: string; doh: string; unified?: boolean; rate_limited?: number }
 }
 
 const sections = [
@@ -263,12 +272,15 @@ export default defineComponent({
     countryCodes,
     categoryDrafts: [] as CategoryDraft[],
     ruleDrafts: [] as RuleDraft[],
+    groupDrafts: [] as ClientGroupDraft[],
+    profileDrafts: [] as FilterProfile[],
+    rebindingZonesText: '',
     previewDomain: '' as string,
     previewClient: '127.0.0.1' as string,
     previewType: 'A' as string,
     previewBusy: false,
     previewError: '' as string,
-    previewResult: null as null | { decision: { action: string; rule_name?: string; reason?: string }; warnings: Array<{ message: string }>; limitations: string[] },
+    previewResult: null as null | { decision: { action: string; rule_name?: string; client_group?: string; reason?: string }; warnings: Array<{ message: string }>; limitations: string[] },
     setupRevision: '',
     runtime: null as Runtime | null,
     runtimeQps: null as number | null,
@@ -644,8 +656,10 @@ export default defineComponent({
       return '/queries?' + params.toString()
     },
     setSnapshot(snapshot: { settings: Settings; revision: string }) {
-      this.settings = { ...snapshot.settings, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
-        client_transports: snapshot.settings.client_transports ?? { dot: false, doh: false } }
+      this.settings = { ...snapshot.settings, rebinding: snapshot.settings.rebinding ?? { enabled: false, trusted_zones: [] }, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
+        cache: { ...snapshot.settings.cache, serve_stale_seconds: snapshot.settings.cache.serve_stale_seconds ?? 0 },
+        client_transports: snapshot.settings.client_transports ?? { dot: false, doh: false },
+        client_limits: snapshot.settings.client_limits ?? { per_ip: 0, per_subnet: 0, subnet_prefix: 24 } }
       this.dnsMode = snapshot.settings.upstreams.length ? 'forward' : 'recursive'
       this.savedRouteSummary = {
         upstreams: snapshot.settings.upstreams.length,
@@ -655,14 +669,19 @@ export default defineComponent({
       }
       this.blacklistText = snapshot.settings.blacklist.join('\n')
       this.allowlistText = snapshot.settings.allowlist.join('\n')
+      this.rebindingZonesText = (snapshot.settings.rebinding?.trusted_zones ?? []).join('\n')
       this.packetExclusionsText = (snapshot.settings.cache.packet_exclusions ?? []).join('\n')
       this.categoryDrafts = snapshot.settings.categories.map(group => ({
         name: group.name, block: group.block, domainsText: group.domains.join('\n'),
         subscription: group.subscription ? { ...group.subscription } : null,
       }))
       this.ruleDrafts = (snapshot.settings.rules ?? []).map(({ source_networks, ...rule }) => ({
-        ...rule, sourceMode: source_networks.length ? 'networks' : 'any',
+        ...rule, sourceMode: rule.profile_id ? 'profile' : source_networks.length ? 'networks' : 'any',
         networksText: source_networks.join('\n'),
+      }))
+      this.profileDrafts = (snapshot.settings.filter_profiles ?? []).map(profile => ({ ...profile }))
+      this.groupDrafts = (snapshot.settings.client_groups ?? []).map(({ networks, ...group }) => ({
+        ...group, networksText: networks.join('\n'),
       }))
       this.setupRevision = snapshot.revision
       if (this.section === 'rules') this.consumeRuleQuickAction()
@@ -723,6 +742,25 @@ export default defineComponent({
       })
       this.openNewListEditor()
     },
+    addFilterProfile() {
+      this.profileDrafts.push({ id: crypto.randomUUID(), name: '' })
+    },
+    addClientGroup() {
+      this.groupDrafts.push({ id: crypto.randomUUID(), name: '', networksText: '', profile_id: this.profileDrafts[0].id })
+    },
+    clientPolicies() {
+      return {
+        filter_profiles: this.profileDrafts,
+        client_groups: this.groupDrafts.map(({ networksText, ...group }) => ({
+          ...group, networks: networksText.trim().split(/[\s,]+/).filter(Boolean),
+        })),
+        rules: this.ruleDrafts.map(({ sourceMode, networksText, ...rule }) => ({
+          ...rule,
+          profile_id: sourceMode === 'profile' ? (rule.profile_id || '') : null,
+          source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/).filter(Boolean) : [],
+        })),
+      }
+    },
     async previewRules() {
       if (!this.settings || !this.canReadDns || this.previewBusy) return
       this.previewBusy = true
@@ -733,8 +771,7 @@ export default defineComponent({
           ...this.settings,
           categories: this.categoryDrafts.map(group => ({ name: group.name, block: group.block,
             subscription: group.subscription ?? null, domains: group.domainsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean) })),
-          rules: this.ruleDrafts.map(({ sourceMode, networksText, ...rule }) => ({ ...rule,
-            source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/).filter(Boolean) : [] })),
+          ...this.clientPolicies(),
           allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
           blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
         }
@@ -1250,6 +1287,10 @@ export default defineComponent({
         const data = {
           ...this.settings,
           upstreams,
+          rebinding: {
+            enabled: this.settings.rebinding?.enabled ?? false,
+            trusted_zones: this.rebindingZonesText.split(/[\s,]+/).filter(Boolean),
+          },
           cache: {
             ...this.settings.cache,
             packet_exclusions: this.packetExclusionsText.split(/\r?\n/).map(line => line.trim())
@@ -1262,10 +1303,7 @@ export default defineComponent({
             domains: group.domainsText.split(/\r?\n/).map(line => line.trim())
               .filter(line => line && !line.startsWith('#')),
           })),
-          rules: this.ruleDrafts.map(({ sourceMode, networksText, ...rule }) => ({
-            ...rule,
-            source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/) : [],
-          })),
+          ...this.clientPolicies(),
           allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim())
             .filter(line => line && !line.startsWith('#')),
           blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim())

@@ -191,7 +191,8 @@ async def status(request: Request):
     return {"node_id": node, "local_revision": desired.revision,
             "applied_revision": runtime.get("revision"), "runtime_state": runtime.get("state"),
             "last_peer_sequence": ledger["sequence"], "last_peer_state": ledger.get("state"),
-            "last_peer_local_revision": ledger.get("local_revision")}
+            "last_peer_local_revision": ledger.get("local_revision"),
+            "last_peer_source_revision": ledger.get("source_revision")}
 
 
 @router.post("/apply", status_code=202)

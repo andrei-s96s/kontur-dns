@@ -18,9 +18,10 @@ COLUMNS = [
     "response_code", "action", "categories", "rule_name", "cache_hit", "upstream_servers",
     "upstream_latency_ms",
     "outgoing_queries", "response_time_ms",
-    "config_revision",
+    "config_revision", "client_group",
 ]
 RULES = {
+    "rebinding-block": ("block", "Защита DNS rebinding"),
     "dga-block": ("block", "Защита DGA · блокировка"),
     "dga-review": ("review", "Защита DGA · на экспертизу"),
     "geo-block": ("block", "Геоблокировка"),
@@ -33,6 +34,7 @@ RULES = {
 TAG_PREFIX = "dns-security:"
 CATEGORY_PREFIX = TAG_PREFIX + "category:"
 FEED_PREFIX = TAG_PREFIX + "feed:"
+CLIENT_GROUP_PREFIX = TAG_PREFIX + "client-group:"
 
 
 def row_for(event, event_id, node_id):
@@ -48,9 +50,12 @@ def row_for(event, event_id, node_id):
     for tag in tags:
         if tag.startswith(TAG_PREFIX + "rule:"):
             _, _, rule_action, rule_name = tag.split(":", 3)
-            if rule_action in {"allow", "block", "monitor"}:
+            if rule_action in {"allow", "block", "monitor"} and TAG_PREFIX + "rebinding-block" not in tags:
                 action, rule = rule_action, rule_name
                 break
+    if not rule:
+        prefix = TAG_PREFIX + "rule:log_continue:"
+        rule = next((tag[len(prefix):] for tag in tags if tag.startswith(prefix)), "")
     categories = [tag[len(CATEGORY_PREFIX):] for tag in tags if tag.startswith(CATEGORY_PREFIX)]
     feed_sources = list(dict.fromkeys(tag[len(FEED_PREFIX):] for tag in tags if tag.startswith(FEED_PREFIX)))
     if action == "block" and rule == "Список блокировки" and feed_sources:
@@ -68,6 +73,7 @@ def row_for(event, event_id, node_id):
         event.get("upstream_latency_ms", []),
         event.get("outgoing_queries"), event["latency_ms"],
         int(revision[:16], 16) if revision != "initial" else 0,
+        next((tag[len(CLIENT_GROUP_PREFIX):] for tag in tags if tag.startswith(CLIENT_GROUP_PREFIX)), ""),
     )
 
 

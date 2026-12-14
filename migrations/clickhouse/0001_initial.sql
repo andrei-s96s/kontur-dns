@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS dns_security.dns_events
     categories Array(LowCardinality(String)),
     rule_id Nullable(UUID),
     rule_name String,
+    client_group LowCardinality(String),
     cache_hit Nullable(UInt8),
     upstream_servers Array(String),
     upstream_latency_ms Array(Float32),

@@ -76,6 +76,7 @@ class NodeSyncTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(dns_settings.settings().revision, revision)
         status = await self.client.get("/node-sync/v1/status", headers=self.headers(method="GET", path="/node-sync/v1/status", sequence=0))
         self.assertEqual(status.json()["last_peer_sequence"], 1)
+        self.assertEqual(status.json()["last_peer_source_revision"], "initial")
         rollback = await self.send(self.payload(operation="rollback", expected=revision), sequence=2)
         self.assertEqual(rollback.status_code, 202, rollback.text)
         self.assertEqual(rollback.json()["operation"], "rollback")

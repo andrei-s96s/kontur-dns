@@ -21,7 +21,7 @@ HISTORY_FIELDS = {
     "name": "[domain]", "client": "[replaceOne(toString(client_ip), '::ffff:', '')]",
     "qtype": "[query_type]", "rcode": "[response_code]", "action": "[action]",
     "rule": "[rule_name]", "category": "categories", "upstream": "upstream_servers",
-    "latency": "[ifNull(toString(response_time_ms), '')]",
+    "latency": "[ifNull(toString(response_time_ms), '')]", "client_group": "[client_group]",
     "source": """[multiIf(ifNull(cache_hit, 0) = 1, 'Пакетный кэш',
         action = 'block', 'Правило DNS',
         notEmpty(upstream_servers), arrayStringConcat(upstream_servers, ', '),
@@ -33,7 +33,7 @@ HISTORY_FIELDS = {
 
 class HistoryCondition(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    field: Literal["name", "client", "qtype", "rcode", "action", "rule", "category", "upstream", "latency", "source"]
+    field: Literal["name", "client", "qtype", "rcode", "action", "rule", "category", "upstream", "latency", "source", "client_group"]
     operator: Literal["contains", "not-contains", "is", "is-not", "gt", "lt"]
     value: str = Field(min_length=1, max_length=253)
 
@@ -187,7 +187,7 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
                   qtype: str = "", upstream: str = "", source: str = "", rcode: str = "", *,
                   page: JournalHistory | None = None, snapshot: int = 0):
     predicates, paging_params = paging_conditions(page, snapshot) if page else ("", {})
-    select_cursor = ", toUnixTimestamp64Milli(timestamp), toString(event_id)" if page else ""
+    select_cursor = ", toUnixTimestamp64Milli(timestamp), toString(event_id), client_group" if page else ""
     size = page.page_size if page else HISTORY_LIMIT
     try:
         rows = storage.client().query(
@@ -249,12 +249,12 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
             "upstream_latency_ms": upstream_latency,
             "outgoing_queries": outgoing,
             "latency_ms": latency,
-            **({"event_id": cursor[1]} if cursor else {}),
+            **({"event_id": cursor[1], "client_group": cursor[2]} if cursor else {}),
         })
     if page:
         next_cursor = None
         if len(rows) > size:
-            time_ms, event_id = rows[size - 1][-2:]
+            time_ms, event_id = rows[size - 1][-3:-1]
             next_cursor = {"time_ms": time_ms, "event_id": event_id}
         return {"enabled": True, "events": events, "snapshot_ms": snapshot, "next_cursor": next_cursor}
     return {"enabled": True, "events": events, "truncated": len(rows) > HISTORY_LIMIT}

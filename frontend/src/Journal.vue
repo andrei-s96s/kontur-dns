@@ -22,6 +22,7 @@ interface Entry {
   tags?: string[]
   action?: string
   rule_name?: string
+  client_group?: string
   actor?: string
   status?: number
 }
@@ -77,7 +78,7 @@ const historyFilters = computed(() => {
   return filters
 })
 const filterFields = computed(() => props.kind === 'queries' ? [
-  ['name', 'Домен'], ['client', 'Клиент'], ['qtype', 'Тип запроса'], ['rcode', 'Код ответа'],
+  ['name', 'Домен'], ['client', 'Клиент'], ['client_group', 'Группа клиента'], ['qtype', 'Тип запроса'], ['rcode', 'Код ответа'],
   ['action', 'Действие политики'], ['rule', 'Правило'], ['category', 'Категория'],
   ['upstream', 'Апстрим'], ['source', 'Источник ответа'], ['transport', 'Транспорт'],
   ['answer', 'Данные ответа'], ['latency', 'Задержка, мс'],
@@ -101,7 +102,7 @@ function addCondition() {
 function matchesCondition(row: Entry, condition: Condition) {
   const term = condition.value.trim().toLocaleLowerCase('ru-RU')
   const values: Record<string, unknown> = {
-    name: row.name, client: row.client, qtype: row.qtype, rcode: row.rcode, action: row.action,
+    name: row.name, client: row.client, client_group: clientGroup(row), qtype: row.qtype, rcode: row.rcode, action: row.action,
     rule: verdict(row), category: categories(row), upstream: row.upstream_servers,
     source: responseSource(row), transport: row.transport, answer: row.answers?.map(answer => answer.data),
     latency: row.latency_ms, actor: row.actor, status: row.status, date: auditTimestamp(row.time),
@@ -131,11 +132,14 @@ const lines = computed(() => {
 const pages = computed(() => Math.max(1, Math.ceil(lines.value.length / pageSize.value)))
 const visible = computed(() => isHistory.value ? lines.value : lines.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value))
 const categoryPrefix = 'dns-security:category:'
+const clientGroupPrefix = 'dns-security:client-group:'
+const clientGroup = (row: Entry) => row.client_group || row.tags?.find(tag => tag.startsWith(clientGroupPrefix))?.slice(clientGroupPrefix.length)
 function verdict(row: Entry) {
   if (row.rule_name) return row.rule_name
-  const ruleLabels: Record<string, string> = { allow: 'Разрешено', block: 'Заблокировано', log_continue: 'Отмечено' }
+  if (row.tags?.includes('dns-security:rebinding-block')) return 'Защита DNS rebinding'
+  const ruleLabels: Record<string, string> = { allow: 'Разрешено', block: 'Заблокировано', monitor: 'Наблюдение', log_continue: 'Отмечено' }
   const policy = row.tags?.flatMap(tag => {
-    const match = /^dns-security:rule:(allow|block|log_continue):(.+)$/.exec(tag)
+    const match = /^dns-security:rule:(allow|block|monitor|log_continue):(.+)$/.exec(tag)
     return match ? [ruleLabels[match[1]] + ' · ' + match[2]] : []
   })
   if (policy?.length) return policy.join(' · ')
@@ -159,7 +163,7 @@ function responseSource(row: Entry) {
   if (row.cache_hit === true || row.cache_hit === 1) return 'Пакетный кэш'
   if (row.tags?.includes('dns-security:local-record')) return 'Локальная запись'
   if (row.tags?.includes('dns-security:geo-block')) return 'Геоблокировка'
-  if (row.action === 'block' || row.tags?.some(tag => tag.startsWith('dns-security:rule:block:'))
+  if (row.action === 'block' || row.tags?.includes('dns-security:rebinding-block') || row.tags?.some(tag => tag.startsWith('dns-security:rule:block:'))
       || row.tags?.includes('dns-security:blocklist') || row.tags?.includes('dns-security:category-block')) return 'Правило DNS'
   if (row.tags?.includes('dns-security:dga-block') || row.tags?.includes('dns-security:dga-review')) return 'Анализ DGA'
   if (row.upstream_servers?.length) return row.upstream_servers.join(', ')
@@ -184,7 +188,7 @@ function policyOutcome(row: Entry) {
   const tags = row.tags ?? []
   if (row.action === 'block' || tags.some(tag => tag.startsWith('dns-security:rule:block:'))
       || tags.includes('dns-security:blocklist') || tags.includes('dns-security:category-block')
-      || tags.includes('dns-security:geo-block') || tags.includes('dns-security:dga-block')) return 'Заблокировано политикой'
+      || tags.includes('dns-security:geo-block') || tags.includes('dns-security:rebinding-block') || tags.includes('dns-security:dga-block')) return 'Заблокировано политикой'
   if (row.action === 'review' || tags.includes('dns-security:dga-review')) return 'Отправлено на экспертизу'
   if (row.action === 'allow' || tags.some(tag => tag.startsWith('dns-security:rule:allow:'))
       || tags.includes('dns-security:allowlist') || tags.includes('dns-security:local-record')) return 'Разрешено политикой'
@@ -213,12 +217,12 @@ function csvCell(value: string | number | boolean | null | undefined) {
 
 function exportQueries() {
   const rows = lines.value.map(row => [
-    timestamp(row.time).toISOString(), row.client, row.name, row.qtype, row.rcode,
-    JSON.stringify(row.answers ?? []), row.latency_ms, row.cache_hit, JSON.stringify(row.tags ?? []), row.action, row.rule_name,
+    timestamp(row.time).toISOString(), row.client, clientGroup(row), row.name, row.qtype, row.rcode,
+    JSON.stringify(row.answers ?? []), row.latency_ms, row.cache_hit, JSON.stringify(row.tags ?? []), row.action, verdict(row),
     JSON.stringify(row.upstream_servers ?? []), JSON.stringify(row.upstream_latency_ms ?? []),
   ].map(csvCell).join(','))
   downloadCsv('dns-queries.csv', '\uFEFF' + [
-    'time_utc,client,name,qtype,rcode,answers,latency_ms,cache_hit,tags,action,rule_name,upstream_servers,upstream_latency_ms',
+    'time_utc,client,client_group,name,qtype,rcode,answers,latency_ms,cache_hit,tags,action,rule_name,upstream_servers,upstream_latency_ms',
     ...rows,
   ].join('\r\n'))
 }
@@ -434,7 +438,7 @@ onUnmounted(() => {
               @click="kind === 'queries' && openDetails(row)">
             <template v-if="kind === 'queries'">
               <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
-              <td><code>{{ row.client || '—' }}</code></td>
+              <td><code>{{ row.client || '—' }}</code><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
               <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code>{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
               <td class="policy-cell">
                 <div v-if="categories(row).length" class="category-labels"><span>Категория</span>{{ categories(row).join(' · ') }}</div>
@@ -468,6 +472,7 @@ onUnmounted(() => {
             </div>
             <h2 id="query-detail-title">{{ selected.name }}</h2>
             <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || 'DNS-запрос' }}</p>
+            <p v-if="clientGroup(selected)" class="detail-client">Группа «{{ clientGroup(selected) }}»</p>
           </div>
           <button class="detail-close" type="button" aria-label="Закрыть карточку" autofocus @click="detailDialog?.close()">×</button>
         </header>
