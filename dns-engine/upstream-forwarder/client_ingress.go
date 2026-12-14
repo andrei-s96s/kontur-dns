@@ -142,7 +142,11 @@ func dnsFailureCode(err error) int {
 }
 
 func (i *clientIngress) serveDoH(w http.ResponseWriter, r *http.Request) {
-	remote, allowed := i.client(r.RemoteAddr)
+	i.serveDoHFrom(w, r, r.RemoteAddr)
+}
+
+func (i *clientIngress) serveDoHFrom(w http.ResponseWriter, r *http.Request, address string) {
+	remote, allowed := i.client(address)
 	if !allowed {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
@@ -260,6 +264,26 @@ func (i *clientIngress) start(port uint16) (*ingressListener, error) {
 	return r, nil
 }
 
+func (i *clientIngress) startDoHProxy(path string) (*ingressListener, error) {
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0666); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		i.serveDoHFrom(w, r, r.Header.Get("X-Kontur-DNS-Client"))
+	}), ReadTimeout: 8 * time.Second, WriteTimeout: 10 * time.Second,
+		IdleTimeout: 15 * time.Second, MaxHeaderBytes: 128 * 1024}
+	go server.Serve(listener)
+	return &ingressListener{listener: listener, http: server}, nil
+}
+
 func ingressJSON(path string, target any) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -307,6 +331,9 @@ func runClientIngress() error {
 	i := clientIngress{address: address, network: network, slots: make(chan struct{}, 128)}
 	unified := os.Getenv("DNS_SECURITY_UNIFIED_INGRESS") == "1"
 	dohOnHTTPSPort := os.Getenv("DNS_SECURITY_DOH_ON_443") == "1"
+	dohProxyPath := os.Getenv("DNS_SECURITY_DOH_PROXY_SOCKET")
+	var dohProxy *ingressListener
+	defer func() { dohProxy.close() }()
 	appliedPath := filepath.Join(ingressStatusDir, "applied.json")
 	var applied appliedIngressSettings
 	ingressJSON(appliedPath, &applied)
@@ -345,6 +372,17 @@ func runClientIngress() error {
 			cert, certErr = ingressCertificate()
 		}
 		i.certificate.Store(cert)
+		if settings.DoH && dohProxyPath != "" {
+			if dohProxy == nil {
+				dohProxy, err = i.startDoHProxy(dohProxyPath)
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "start DoH proxy socket: %v\n", err)
+				}
+			}
+		} else {
+			dohProxy.close()
+			dohProxy = nil
+		}
 		states := map[string]string{}
 		for _, mode := range []struct {
 			name    string

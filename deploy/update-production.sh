@@ -24,6 +24,9 @@ write_pointer() {
     printf '%s\n' "$2" > "$state/$1.new"
     mv -f "$state/$1.new" "$state/$1"
 }
+standard_https() {
+    [[ -f "$private/standard-https" && -f "$1/deploy/compose.https.yml" ]]
+}
 compose() {
     local bundle=$1
     shift
@@ -33,18 +36,23 @@ compose() {
     else
         files+=(-f "$private/compose.site.yml")
     fi
+    if standard_https "$bundle"; then
+        files+=(-f "$bundle/deploy/compose.https.yml")
+    fi
     docker compose -p kontur-dns --env-file "$private/host.env" "${files[@]}" "$@"
 }
 verify() {
     local bundle=$1 panel address pin
     address=$(sed -n 's/^DNS_SECURITY_LAN_IP=//p' "$private/host.env")
     panel=$(sed -n 's/^DNS_SECURITY_WEB_PORT=//p' "$private/host.env")
+    if standard_https "$bundle"; then panel=443; fi
     for attempt in {1..12}; do
         if pin=$(compose "$bundle" exec -T web cat /run/dns-tls/current/certificate.pem 2>/dev/null |
             openssl x509 -pubkey -noout 2>/dev/null | openssl pkey -pubin -outform der 2>/dev/null |
             openssl dgst -sha256 -binary | openssl base64 -A) && [[ -n "$pin" ]] &&
             curl -fsS --max-time 3 http://127.0.0.1:8088/readyz >/dev/null &&
             curl -kfsSL --pinnedpubkey "sha256//$pin" --max-time 5 "https://$address:$panel/" >/dev/null &&
+            { [[ "$panel" != 443 ]] || [[ "$(curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 3 "http://$address/")" == "308 https://$address/" ]]; } &&
             python3 "$bundle/deploy/preflight.py" --resolver "$address" > "$state/preflight.json" &&
             { [[ ! -x "$private/check-update" ]] || "$private/check-update" "$address"; }; then
             return 0
@@ -54,7 +62,12 @@ verify() {
     return 1
 }
 deploy() {
-    local bundle=$1
+    local bundle=$1 from=$2
+    if standard_https "$bundle" && ! standard_https "$from"; then
+        compose "$from" stop -t 3 dns-ingress || return 1
+    elif ! standard_https "$bundle" && standard_https "$from"; then
+        compose "$from" stop -t 3 web || return 1
+    fi
     compose "$bundle" up -d --no-build --pull never --no-deps --wait --wait-timeout 120 "${services[@]}" &&
         verify "$bundle"
 }
@@ -111,12 +124,12 @@ if [[ "$target" != --rollback ]] && ! verify "$current"; then
     echo "Current installation failed preflight. No changes applied." >&2
     exit 1
 fi
-if deploy "$next"; then
+if deploy "$next" "$current"; then
     write_pointer previous "$current"
     write_pointer current "$next"
     echo "Updated: $next"
 else
     echo "Update failed. Restoring: $current" >&2
-    deploy "$current" || { echo "Rollback failed. Check the Compose logs." >&2; exit 2; }
+    deploy "$current" "$next" || { echo "Rollback failed. Check the Compose logs." >&2; exit 2; }
     exit 1
 fi

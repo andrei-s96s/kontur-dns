@@ -1,0 +1,18 @@
+services:
+  dns-ingress:
+    environment:
+      DNS_SECURITY_DOH_ON_443: "0"
+      DNS_SECURITY_DOH_PROXY_SOCKET: /run/kontur-doh/dns.sock
+    volumes:
+      - doh-proxy:/run/kontur-doh
+  web:
+    ports: !override
+      - "${DNS_SECURITY_LAN_IP:-192.168.50.10}:80:8081"
+      - "${DNS_SECURITY_LAN_IP:-192.168.50.10}:443:443"
+    volumes:
+      - doh-proxy:/run/kontur-doh:ro
+      - ./nginx-doh.conf:/etc/nginx/doh-mode/doh.conf:ro
+      - ./nginx-redirect.conf:/etc/nginx/conf.d/redirect.conf:ro
+
+volumes:
+  doh-proxy:
