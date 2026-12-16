@@ -200,6 +200,31 @@ jobs:
               "network": r"connection refused|timed out|network is unreachable",
               "cpu": r"illegal instruction|unsupported cpu|does not support",
           }
+          markers = [line for line in text.splitlines()
+                     if re.search(r"Code:\s*1000\b|Poco::Exception|e\.what\(\)", line, re.I)]
+          fingerprints = {
+              "pthread_create": r"pthread_create|pthread error",
+              "cannot start thread": r"cannot (?:create|start) (?:a |new |background )?thread",
+              "thread pool": r"background.{0,30}thread.{0,30}pool|thread pool",
+              "EAGAIN / resource temporarily unavailable": r"resource temporarily unavailable|\bEAGAIN\b",
+              "could not get available threads": r"could not get.{0,30}threads",
+              "system exception": r"system exception",
+              "Poco exception": r"Poco::Exception",
+              "operation not permitted": r"operation not permitted|\bEPERM\b",
+              "permission denied": r"permission denied|\bEACCES\b",
+              "seccomp / syscall": r"seccomp|syscall|clone3",
+              "mount / read-only filesystem": r"cannot mount|read-only file system|mount point",
+              "cannot bind / listen": r"cannot bind|cannot listen|address already in use",
+              "file not found": r"no such file or directory",
+              "bad CPU / unsupported instruction": r"unsupported cpu|illegal instruction",
+              "failed to load configuration": r"failed to load configuration|cannot load configuration",
+              "I/O error": r"input/output error|\bEIO\b",
+          }
+          # Only fixed phrases, never print source lines or their arguments.
+          focus = " ".join(line[:1024] for line in markers[:6])
+          print("ClickHouse marker count:", len(markers))
+          print("ClickHouse marker fingerprints:", "; ".join(k for k,p in fingerprints.items() if re.search(p,focus,re.I)) or "none")
+          print("ClickHouse all fingerprints:", "; ".join(k for k,p in fingerprints.items() if re.search(p,text,re.I)) or "none")
           print("ClickHouse error codes:", ",".join(map(str,codes[:20])) or "none")
           print("ClickHouse labels:", ",".join(label for label in fixed_labels if label in text) or "none")
           print("ClickHouse categories:", ",".join(k for k,p in categories.items() if re.search(p,text,re.I)) or "unclassified")
