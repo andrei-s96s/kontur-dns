@@ -181,7 +181,7 @@ jobs:
             if docker cp "$id:/var/log/clickhouse-server/clickhouse-server.err.log" "$tmp/error.log" >/dev/null 2>&1; then
               tail -c 65536 "$tmp/error.log"
             fi
-          } | python3 -c '
+          } | sudo --preserve-env=RUNNER_TEMP python3 -c '
           import re, sys
           text = sys.stdin.read()
           codes = sorted({int(m) for m in re.findall(r"(?i)\bcode[:= ]+([0-9]{1,5})\b", text)})
@@ -222,6 +222,24 @@ jobs:
           }
           # Only fixed phrases, never print source lines or their arguments.
           focus = " ".join(line[:1024] for line in markers[:6])
+          import os
+          from pathlib import Path
+          passwordfile = Path(os.environ["RUNNER_TEMP"]) / "kontur-private" / "password"
+          password = passwordfile.read_text().strip() if passwordfile.is_file() else ""
+          # Never output a raw exception or stack. Select the first bounded detail only.
+          exact = next((line for line in markers if re.search(r"Code:\s*1000\b",line,re.I)), "")
+          m = re.search(r"(?i)Code:\s*1000\s*\.\s*(?:DB::Exception:\s*)?(.*)", exact)
+          body = m.group(1) if m else ""
+          body = re.split(r"(?i)stack trace|\(version |version [0-9]",body,maxsplit=1)[0][:700]
+          if password:
+              body = body.replace(password, "[REDACTED]")
+          body = re.sub(r"(?i)\b(?:bearer|password|passwd|passphrase|secret|token|authorization|cookie)\b.*", "[REDACTED]", body)
+          body = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s,;]+", "[URI]", body)
+          body = re.sub(r"(?<![A-Za-z0-9])/(?:[^\s,;()]+)", "[PATH]", body)
+          body = re.sub(r"\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|(?<!\w)[a-fA-F0-9]*:[a-fA-F0-9:]+:[a-fA-F0-9]*", "[ADDR]", body)
+          body = re.sub(r"\b[A-Za-z0-9_+.-]{20,}\b", "[LONG]", body)
+          body = re.sub(r"[^A-Za-z0-9 :;,._()\[\]=+\-]", " ", body)
+          print("ClickHouse bounded exception:", body.strip()[:200] or "not found")
           print("ClickHouse marker count:", len(markers))
           print("ClickHouse marker fingerprints:", "; ".join(k for k,p in fingerprints.items() if re.search(p,focus,re.I)) or "none")
           print("ClickHouse all fingerprints:", "; ".join(k for k,p in fingerprints.items() if re.search(p,text,re.I)) or "none")
