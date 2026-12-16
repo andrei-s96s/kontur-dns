@@ -228,8 +228,9 @@ jobs:
           password = passwordfile.read_text().strip() if passwordfile.is_file() else ""
           # Never output a raw exception or stack. Select the first bounded detail only.
           exact = next((line for line in markers if re.search(r"Code:\s*1000\b",line,re.I)), "")
-          m = re.search(r"(?i)Code:\s*1000\s*\.\s*(?:DB::Exception:\s*)?(.*)", exact)
+          m = re.search(r"(?i)Code:\s*1000\b\s*[,.:]?\s*(.*)", exact)
           body = m.group(1) if m else ""
+          body = re.sub(r"(?i)^(?:(?:DB::Exception|Poco::Exception)\s*:\s*|e\.code\(\)\s*=\s*-?\d+\s*,?\s*)+", "", body)
           body = re.split(r"(?i)stack trace|\(version |version [0-9]",body,maxsplit=1)[0][:700]
           if password:
               body = body.replace(password, "[REDACTED]")
