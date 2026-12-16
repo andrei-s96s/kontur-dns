@@ -163,3 +163,44 @@ jobs:
           wait_dns(restored["revision"])
           print("Verified encrypted export, validation, restore, session invalidation and renewed login.")
           PY
+
+      - name: Report ClickHouse bootstrap failure categories
+        if: failure()
+        shell: bash
+        run: |
+          id=$(docker ps -aq --filter label=com.docker.compose.project=kontur-release-test --filter label=com.docker.compose.service=clickhouse)
+          if [[ ! "$id" =~ ^[0-9a-f]{12,64}$ ]]; then
+            echo 'One test ClickHouse container was not found.'
+            exit 0
+          fi
+          docker inspect --format 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}} status={{.State.Status}}' "$id"
+          {
+            docker logs --tail 160 "$id" 2>&1 || true
+            tmp=$(mktemp -d)
+            trap 'rm -rf -- "$tmp"' EXIT
+            if docker cp "$id:/var/log/clickhouse-server/clickhouse-server.err.log" "$tmp/error.log" >/dev/null 2>&1; then
+              tail -c 65536 "$tmp/error.log"
+            fi
+          } | python3 -c '
+          import re, sys
+          text = sys.stdin.read()
+          codes = sorted({int(m) for m in re.findall(r"(?i)\bcode[:= ]+([0-9]{1,5})\b", text)})
+          fixed_labels = ("BAD_ARGUMENTS", "INVALID_CONFIG_PARAMETER", "UNRECOGNIZED_ARGUMENTS",
+                          "CANNOT_LOAD_CONFIG", "UNKNOWN_SETTING", "ACCESS_DENIED",
+                          "CANNOT_OPEN_FILE", "CANNOT_CREATE_DIRECTORY", "NETWORK_ERROR",
+                          "CANNOT_BIND_SOCKET", "MISMATCHING_USERS_FOR_PROCESS_AND_DATA",
+                          "XML_PARSE_ERROR", "NOT_ENOUGH_SPACE", "MEMORY_LIMIT_EXCEEDED")
+          categories = {
+              "permissions": r"permission denied|operation not permitted|access denied",
+              "bind": r"address already in use|cannot bind|listen socket",
+              "configuration": r"configuration error|config(?:uration)? file.*(?:invalid|failed)|unknown setting|parse error|not allowed",
+              "ownership": r"owner(?:ship)?|mismatch.*user",
+              "memory": r"out of memory|memory limit|cannot allocate memory",
+              "disk": r"no space left|read-only file system|disk.*full",
+              "network": r"connection refused|timed out|network is unreachable",
+              "cpu": r"illegal instruction|unsupported cpu|does not support",
+          }
+          print("ClickHouse error codes:", ",".join(map(str,codes[:20])) or "none")
+          print("ClickHouse labels:", ",".join(label for label in fixed_labels if label in text) or "none")
+          print("ClickHouse categories:", ",".join(k for k,p in categories.items() if re.search(p,text,re.I)) or "unclassified")
+          '
