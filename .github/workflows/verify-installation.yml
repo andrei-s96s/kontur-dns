@@ -6,7 +6,7 @@ on:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.8
+        default: v0.1.0-alpha.16
 
 permissions:
   contents: read
@@ -33,7 +33,12 @@ jobs:
           # unrestricted direct access to authoritative DNS servers.
           resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}' /etc/resolv.conf)
           test -n "$resolver"
-          printf '%s\n' "$address" "$subnet" 18741 "$directory" "$private" "$project" y |
+          answers=("$address" "$subnet" 18741 "$directory" "$private" "$project")
+          # Starting with alpha.16 the wizard asks for an analytics mode.
+          if [[ ! "$VERSION" =~ ^v0\.1\.0-alpha\.([1-9]|1[0-5])$ ]]; then
+            answers+=(local)
+          fi
+          printf '%s\n' "${answers[@]}" y |
             script -qec "bash -o pipefail -c 'curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/install.sh | sudo env DNS_FORWARD_ZONES_RECURSE=.=$resolver bash -s -- $VERSION'" /dev/null
           sudo test -s "$private/install-state.json"
           sudo jq -e '.status == "ready"' "$private/install-state.json" > /dev/null
@@ -83,7 +88,8 @@ jobs:
           sign_in()
           assert request("/api/v1/dns/status")[1]["state"] == "running"
           print("Verified HTTPS, administrator login and protected DNS status.")
-          if version in {"v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
+          current = version not in {f"v0.1.0-alpha.{i}" for i in range(1, 16)}
+          if current or version in {"v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
               status, _ = request("/api/v1/settings/clickhouse", {
                   "host": "clickhouse", "port": 8123, "username": "default",
                   "password": "", "secure": False,
@@ -96,7 +102,7 @@ jobs:
           settings_path = "/api/v1/dns/settings"
           backup_path = "/api/v1/backup/full"
           original = request(settings_path)[1]["settings"]
-          if version == "v0.1.0-alpha.8":
+          if current or version == "v0.1.0-alpha.8":
               assert original["client_limits"] == {"per_ip": 0, "per_subnet": 0, "subnet_prefix": 24}
               assert request("/api/v1/dns/status")[1]["client_transports"]["unified"]
           passphrase = secrets.token_urlsafe(32)
@@ -104,7 +110,7 @@ jobs:
               "current_password": password, "passphrase": passphrase,
           })[1]
           changed = {**original, "blocking_enabled": not original["blocking_enabled"]}
-          if version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6", "v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
+          if current or version in {"v0.1.0-alpha.5", "v0.1.0-alpha.6", "v0.1.0-alpha.7", "v0.1.0-alpha.8"}:
               assert "client_transports" in original
           if "client_transports" in original:
               assert original["client_transports"] == {"dot": False, "doh": False}

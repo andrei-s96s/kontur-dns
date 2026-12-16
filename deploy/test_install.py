@@ -31,7 +31,7 @@ class InstallerTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 installer.install('192.168.50.10', '192.168.50.0/24', 18741, directory / 'new', '../wrong')
 
-    def run_install(self, *, fail=False, released=False):
+    def run_install(self, *, fail=False, released=False, analytics="local"):
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         directory = Path(temporary.name) / 'installation'
@@ -56,10 +56,13 @@ class InstallerTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     installer.install('192.168.50.10', '192.168.50.0/24', 18741, directory, 'kontur-test', apply=True)
             else:
-                result = installer.install('192.168.50.10', '192.168.50.0/24', 18741, directory, 'kontur-test', apply=True)
+                result = installer.install('192.168.50.10', '192.168.50.0/24', 18741, directory, 'kontur-test', apply=True, analytics=analytics)
                 self.assertNotIn('FixtureBootstrapSecret', json.dumps(result))
                 link.assert_called_once_with(directory, installer.PROJECT, 'kontur-test')
         state = json.loads((directory / 'install-state.json').read_text())
+        if released and state['status'] == 'ready':
+            self.assertEqual(state['bundle'], str(project.resolve()))
+            self.assertEqual((directory / 'update.sh').stat().st_mode & 0o777, 0o700)
         self.assertEqual((directory / 'install-state.json').stat().st_mode & 0o777, 0o600)
         return calls, state
 
@@ -77,6 +80,11 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(state['status'], 'failed')
         self.assertEqual(state['stage'], 'build')
         self.assertFalse(any('up' in args for args in calls))
+
+    def test_replica_skips_clickhouse(self):
+        calls, state = self.run_install(released=True, analytics="replica")
+        self.assertEqual(state["status"], "ready")
+        self.assertFalse(any("clickhouse" in args for args in calls))
 
     def test_release_pulls_all_images_without_building_from_source(self):
         calls, state = self.run_install(released=True)

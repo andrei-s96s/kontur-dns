@@ -191,7 +191,11 @@ def scheduled_scan():
 
 
 async def run():
+    from . import cluster
     while True:
+        if cluster.replica():
+            await asyncio.sleep(10)
+            continue
         try:
             await run_in_threadpool(scheduled_scan)
         except (ValueError, OSError):

@@ -259,7 +259,11 @@ def refresh_registered() -> bool:
 
 
 async def run() -> None:
+    from . import cluster
     while True:
+        if cluster.replica():
+            await asyncio.sleep(10)
+            continue
         try:
             await run_in_threadpool(refresh_registered)
         except Exception as error:

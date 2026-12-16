@@ -651,15 +651,19 @@ def publish_queries(journal):
         print(f"Could not publish query journal: {failure}", file=sys.stderr, flush=True)
 
 
-def publish_analytics(journal):
+def publish_analytics(journal, *, full_batches_only=False):
     if journal is None:
         return
     try:
+        events = journal.peek_pending(SPOOL_BATCH_SIZE)
+        if not events or (full_batches_only and len(events) < SPOOL_BATCH_SIZE):
+            return
         SPOOL.mkdir(mode=0o700, exist_ok=True)
         available = SPOOL_BATCH_LIMIT - sum(1 for _ in SPOOL.glob("*.json"))
-        for _ in range(available):
-            events = journal.peek_pending(SPOOL_BATCH_SIZE)
-            if not events:
+        for index in range(available):
+            if index:
+                events = journal.peek_pending(SPOOL_BATCH_SIZE)
+            if not events or (full_batches_only and len(events) < SPOOL_BATCH_SIZE):
                 break
             write_json(SPOOL / f"{time():020.6f}-{uuid4().hex}.json", events)
             journal.ack_pending(events)
@@ -820,6 +824,9 @@ def main():
                     except OSError as failure:
                         logs.append(f"Could not publish managed DNS status: {failure}")
                 next_status = monotonic() + 4
+            else:
+                # Drain bursts between status updates, without fragmenting quiet traffic.
+                publish_analytics(journal, full_batches_only=True)
             stop.wait(0.5)
     finally:
         if health:

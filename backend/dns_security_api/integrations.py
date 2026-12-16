@@ -198,6 +198,10 @@ def _write(name: str, value: Any):
 def read_config() -> dict:
     data = _read(_path("integrations.json"), {"revision": "initial", "directory_revision": "initial", "ldap": {},
         "siem": {}, "webhook": {}, "enabled_since": None, "webhook_enabled_since": None})
+    from .cluster_access import overlay
+    directory = overlay()
+    if directory is not None:
+        data.update(ldap=directory["ldap"], directory_revision=directory["directory_revision"])
     raw_ldap = data["ldap"]
     ldap = _stored_ldap(raw_ldap).model_dump(mode="json", exclude={"bind_password", "clear_bind_password"})
     if raw_ldap.get("bind_password_encrypted"):
@@ -910,7 +914,11 @@ def _deliver_webhook() -> bool:
 
 
 async def run(worker=cycle, label="SIEM"):
+    from . import cluster
     while True:
+        if cluster.replica():
+            await asyncio.sleep(10)
+            continue
         try:
             if await run_in_threadpool(worker):
                 await asyncio.sleep(0)

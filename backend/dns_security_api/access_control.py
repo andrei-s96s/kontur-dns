@@ -101,7 +101,7 @@ class SecurityPolicy(BaseModel):
     lockout: LockoutPolicy
 
 
-def _load() -> dict[str, Any]:
+def _local_state() -> dict[str, Any]:
     try:
         data = json.loads(FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -126,7 +126,20 @@ def _load() -> dict[str, Any]:
     return data
 
 
+def _load() -> dict[str, Any]:
+    from .cluster_access import overlay
+    data = _local_state()
+    directory = overlay()
+    if directory is not None:
+        data.update(directory["access"])
+    return data
+
+
 def _save(data: dict[str, Any]) -> None:
+    from .cluster_access import overlay
+    if overlay() is not None:
+        local = _local_state()
+        data = {**data, "roles": local["roles"], "security_policy": local["security_policy"]}
     storage.write_private(FILE, json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
@@ -293,7 +306,8 @@ def capabilities(dns_console_session: str = Cookie(default="")) -> dict[str, Any
         raise HTTPException(status_code=401, detail="login_required")
     permissions = [] if principal.get("enrollment_only") else sorted(role_permissions(principal["role"]))
     role = role_catalog().get(principal["role"])
-    return {"mfa_enrollment_required": bool(principal.get("enrollment_only")),
+    from . import cluster
+    return {"replica": cluster.replica(), "mfa_enrollment_required": bool(principal.get("enrollment_only")),
             "user": {"id": principal["id"], "username": principal["username"]},
             "role": {"id": principal["role"], "name": role["name"] if role else principal["role"],
                      "system": bool(role and role["system"])},

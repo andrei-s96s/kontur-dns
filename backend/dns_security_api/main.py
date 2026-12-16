@@ -20,7 +20,7 @@ from dns_security_policy import Action, PolicyEngine, Rule
 
 from . import (access_control, account_security, alerts, auth, dns_backups, dns_settings,
                feeds, full_backup, ingest, integrations, journals, session_store, storage, users)
-from . import ad_zones, certificates, dns_client, forwarding_probe, monitoring, node_sync, policy_preview
+from . import cluster, node_monitor, ad_zones, certificates, dns_client, forwarding_probe, monitoring, node_sync, policy_preview
 
 
 @asynccontextmanager
@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):
                 "ClickHouse schema initialization failed (%s)", type(error).__name__
             )
     workers = [asyncio.create_task(worker()) for worker in
-               (feeds.run, ingest.run, integrations.run, alerts.run, ad_zones.run)]
+               (node_monitor.run, cluster.run, feeds.run, ingest.run, integrations.run, alerts.run, ad_zones.run)]
     workers.append(asyncio.create_task(integrations.run(integrations.webhook_cycle, "Webhook")))
     try:
         yield
@@ -66,6 +66,7 @@ app.include_router(dns_client.router)
 app.include_router(policy_preview.router)
 app.include_router(certificates.router)
 app.include_router(node_sync.router)
+app.include_router(cluster.router)
 app.include_router(dns_backups.router)
 app.include_router(auth.router)
 app.include_router(account_security.router)
@@ -138,11 +139,24 @@ async def authorize_console_roles(request: Request, call_next):
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "invalid_role_context"}, status_code=403)
 
+    if cluster.replica() and method not in {"GET", "HEAD", "OPTIONS"} and path.startswith(
+            ("/api/v1/users", "/api/v1/access", "/api/v1/auth/security/", "/api/v1/backup/full")):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "replica_read_only"}, status_code=409)
+
     # Every authenticated account may inspect its own capabilities and profile.
     if (path in {"/api/v1/access/capabilities", "/api/v1/users/me", "/api/v1/auth/security", "/api/v1/auth/sessions"}
             or path.startswith(("/api/v1/auth/security/", "/api/v1/auth/sessions/"))):
         return await call_next(request)
 
+    if path in {"/api/v1/cluster", "/api/v1/cluster/monitor"}:
+        return await call_next(request)
+    if cluster.replica() and method not in {"GET", "HEAD", "OPTIONS"} and (
+        path.startswith(("/api/v1/dns/settings", "/api/v1/dns/backups", "/api/v1/dns/feed-refresh",
+                         "/api/v1/integrations", "/api/v1/settings/clickhouse/retention", "/api/v1/alerts/settings",
+                         "/api/v1/dns/revisions"))):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": "replica_read_only"}, status_code=409)
     permission = None
     if path.startswith("/api/v1/users"):
         permission = "users_manage" if path == "/api/v1/users" or path.startswith("/api/v1/users/") and path != "/api/v1/users/me" else "dns_read"
@@ -175,7 +189,7 @@ async def authorize_console_roles(request: Request, call_next):
                           else "security_policy_manage")
         else:
             permission = "dns_read" if method == "GET" else "dns_write"
-    elif path == "/api/v1/settings/clickhouse":
+    elif path in {"/api/v1/settings/clickhouse", "/api/v1/settings/clickhouse/retention"}:
         permission = "clickhouse_manage"
     elif path == "/api/v1/dns/settings":
         permission = "dns_write" if method in {"PUT", "PATCH", "POST"} else "dns_read"
@@ -393,6 +407,8 @@ def analytics_traffic(
     source: Literal["all", "powerdns"] = "all",
 ) -> TrafficReport:
     """Return DNS activity in UTC buckets, including intervals with no events."""
+    if cluster.uses_master():
+        return TrafficReport.model_validate(cluster.query_master("traffic", hours=hours))
     if not storage.CONFIG.exists():
         raise HTTPException(status_code=503, detail="analytics_unavailable: ClickHouse is not configured")
     end = datetime.now(UTC)
@@ -458,6 +474,8 @@ def analytics_traffic(
 @app.get("/api/v1/analytics/dashboard", tags=["Analytics"])
 def analytics_dashboard(hours: Literal["6", "24", "168"] = "24") -> dict:
     """Return the ranked and categorical data used by the DNS dashboard."""
+    if cluster.uses_master():
+        return cluster.query_master("dashboard", hours=hours)
     if not storage.CONFIG.exists():
         raise HTTPException(status_code=503, detail="analytics_unavailable")
     end = datetime.now(UTC)
@@ -562,6 +580,42 @@ def clickhouse_connection() -> storage.ClickHouseConnection | None:
         return None
 
 
+def retention_policy(change: storage.RetentionChange | None = None) -> dict[str, int]:
+    with storage.setup_lock:
+        if not storage.CONFIG.exists():
+            raise HTTPException(404, "clickhouse_not_configured")
+        try:
+            client = storage.admin_client()
+            current = storage.retention_days(client)
+            if not current:
+                raise HTTPException(409, "unsupported_retention")
+            if change and change.expected_days != current:
+                raise HTTPException(409, "retention_changed")
+            if change and change.days < current and not change.confirm_shortening:
+                raise HTTPException(409, "confirm_shortening")
+            if change and change.days != current:
+                client.command(f"ALTER TABLE dns_events MODIFY TTL timestamp + INTERVAL {change.days} DAY")
+                current = storage.retention_days(client)
+                if current != change.days:
+                    raise HTTPException(502, "retention_unverified")
+            return {"days": current}
+        except HTTPException:
+            raise
+        except Exception as error:
+            raise HTTPException(502, "retention_unavailable") from error
+
+
+@app.get("/api/v1/settings/clickhouse/retention", tags=["Settings"])
+def get_retention() -> dict[str, int]:
+    return retention_policy()
+
+
+@app.put("/api/v1/settings/clickhouse/retention", tags=["Settings"])
+def set_retention(change: storage.RetentionChange, x_setup_token: str = Header(default="")) -> dict[str, int]:
+    dns_settings.require_setup_token(x_setup_token)
+    return retention_policy(change)
+
+
 @app.put("/api/v1/settings/clickhouse", tags=["Settings"])
 def configure_clickhouse(
     settings: storage.ClickHouseSettings,
@@ -572,6 +626,12 @@ def configure_clickhouse(
     dns_settings.require_setup_token(x_setup_token)
     with users.security_transaction():
         access_control.require_permission(users.require_current_session(dns_console_session), "clickhouse_manage")
+    if cluster.replica():
+        full_backup._admin(dns_console_session)
+        if (storage.STATE / "analytics-inflight.json").exists() and cluster.load().get("destination") == "paused":
+            raise HTTPException(409, "delivery_pending")
+        if cluster.load().get("destination") == "direct":
+            raise HTTPException(409, "pause_delivery_first")
     with storage.setup_lock:
         try:
             client = storage.connect(settings)

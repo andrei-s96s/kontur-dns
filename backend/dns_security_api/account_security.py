@@ -60,11 +60,19 @@ def _record(data, account_id):
 
 
 def generation(account_id):
+    from .cluster_access import overlay
+    directory = overlay()
+    if directory is not None:
+        return directory["factors"].get(account_id, {}).get("generation", 0)
     with _lock:
         return int(_load()["accounts"].get(account_id, {}).get("generation", 0))
 
 
 def is_enabled(account_id):
+    from .cluster_access import overlay
+    directory = overlay()
+    if directory is not None:
+        return directory["factors"].get(account_id, {}).get("enabled", False)
     with _lock:
         return bool(_load()["accounts"].get(account_id, {}).get("enabled", False))
 
@@ -103,6 +111,9 @@ def _matched_step(secret, code, last_step):
 
 def verify_factor(account_id, code):
     """Consume an OTP counter/recovery token atomically, including concurrent requests."""
+    from .cluster_access import overlay, remote_factor
+    if overlay() is not None:
+        return remote_factor(account_id, code)
     with _lock:
         data = _load()
         row = _record(data, account_id)
@@ -165,7 +176,9 @@ def status(dns_console_session: str = Cookie(default="")):
     from . import access_control, users
     with users.security_transaction():
         principal = _principal(dns_console_session)
-        row = _load()["accounts"].get(principal["id"], {})
+        from .cluster_access import overlay
+        directory = overlay()
+        row = (directory["factors"] if directory is not None else _load()["accounts"]).get(principal["id"], {})
         return {"enabled": bool(row.get("enabled")), "recovery_codes_remaining": len(row.get("recovery_hashes", [])),
                 "enabled_at": row.get("enabled_at"), "pending": row.get("pending_expires_at", 0) > time(),
                 "recovery_codes_need_regeneration": bool(row.get("enabled") and not row.get("recovery_hashes")),

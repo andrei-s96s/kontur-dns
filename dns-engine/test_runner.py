@@ -10,7 +10,7 @@ from threading import Lock
 import unittest
 from unittest.mock import patch
 
-from query_journal import QueryJournal
+from query_journal import MAX_PENDING_EVENTS, QueryJournal
 
 BASE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("runner_review", BASE / "run-recursor.py")
@@ -26,6 +26,62 @@ class RunnerTests(unittest.TestCase):
         self.settings = {"upstreams": [], "forwarding": [], "blacklist": [], "allowlist": [],
                          "feeds": [], "categories": [], "rules": [], "local_records": [],
                          "cache": {"packet_enabled": True, "packet_entries": 10000, "record_entries": 10000}}
+
+    def analytics_journal(self):
+        journal = object.__new__(QueryJournal)
+        journal.enabled = journal.analytics_enabled = True
+        journal.lock = Lock()
+        journal.events = deque(maxlen=100)
+        journal.pending = deque(maxlen=MAX_PENDING_EVENTS)
+        journal.pending_by_request = {}
+        journal.dropped_events = 0
+        journal.forwarder_address = None
+        journal.revision = "test"
+        return journal
+
+    def test_analytics_between_status_updates(self):
+        journal = self.analytics_journal()
+        with patch.object(runner, "SPOOL", self.root):
+            for tick in range(8):
+                for i in range(500):
+                    journal.record({"time": tick * 500 + i})
+                runner.publish_analytics(journal, full_batches_only=tick < 7)
+        self.assertEqual(journal.dropped_events, 0)
+        self.assertFalse(journal.pending)
+        self.assertEqual(sorted(row["time"] for f in self.root.glob("*.json")
+                                for row in json.loads(f.read_text())), list(range(4000)))
+
+    def test_analytics_grace_and_partial_flush(self):
+        journal = self.analytics_journal()
+        journal.forwarder_address = ("127.0.0.1", 1234)
+        with patch.object(runner, "SPOOL", self.root), patch("query_journal.monotonic", return_value=1) as clock:
+            for i in range(300):
+                journal.record({"time": i, "outgoing_queries": 1})
+            runner.publish_analytics(journal)
+            self.assertEqual(len(journal.pending), 300)
+            clock.return_value = 1.6
+            runner.publish_analytics(journal, full_batches_only=True)
+            self.assertEqual(len(journal.pending), 44)
+            runner.publish_analytics(journal)
+            self.assertFalse(journal.pending)
+            self.assertEqual(sorted(len(json.loads(f.read_text())) for f in self.root.glob("*.json")), [44, 256])
+
+    def test_analytics_saturated_spool(self):
+        journal = self.analytics_journal()
+        with patch.multiple(runner, SPOOL=self.root, SPOOL_BATCH_LIMIT=1):
+            for i in range(256):
+                journal.record({"time": i})
+            runner.publish_analytics(journal, full_batches_only=True)
+            for i in range(MAX_PENDING_EVENTS + 1):
+                journal.record({"time": 256 + i})
+            runner.publish_analytics(journal, full_batches_only=True)
+            self.assertEqual(len(journal.pending), MAX_PENDING_EVENTS)
+            self.assertEqual(journal.dropped_events, 1)
+            next(self.root.glob("*.json")).unlink()
+            runner.publish_analytics(journal, full_batches_only=True)
+            self.assertEqual(len(journal.pending), MAX_PENDING_EVENTS - 256)
+            self.assertEqual(json.loads(next(self.root.glob("*.json")).read_text())[0]["time"], 257)
+            self.assertEqual(journal.dropped_events, 1)
 
     def stage(self, **options):
         with patch.multiple(runner, BASE=BASE, FEEDS=self.root / "feeds.json", GEO_PREFIXES=self.root / "geo.json"), \

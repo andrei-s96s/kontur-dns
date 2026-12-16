@@ -23,6 +23,7 @@ interface Entry {
   action?: string
   rule_name?: string
   client_group?: string
+  sensor?: string
   actor?: string
   status?: number
 }
@@ -100,11 +101,11 @@ const historyFilters = computed(() => {
   return filters
 })
 const filterFields = computed(() => props.kind === 'queries' ? [
-  ['name', 'Домен'], ['client', 'Клиент'], ['client_group', 'Группа клиента'], ['qtype', 'Тип запроса'], ['rcode', 'Код ответа'],
+  ['name', 'Домен'], ['client', 'Клиент'], ['client_group', 'Группа клиента'], ['sensor', 'Узел DNS'], ['qtype', 'Тип запроса'], ['rcode', 'Код ответа'],
   ['action', 'Действие политики'], ['rule', 'Правило'], ['category', 'Категория'],
   ['upstream', 'Апстрим'], ['source', 'Источник ответа'], ['transport', 'Транспорт'],
   ['answer', 'Данные ответа'], ['latency', 'Задержка, мс'],
-].filter(([key]) => !isHistory.value || !['transport', 'answer'].includes(key)) :
+].filter(([key]) => isHistory.value ? !['transport', 'answer'].includes(key) : key !== 'sensor') :
   [['actor', 'Пользователь'], ['action', 'Действие'], ['status', 'Код HTTP'], ['date', 'Дата и время']])
 function invalidNumericCondition(condition: Condition) {
   const value = condition.value.trim().replace(',', '.')
@@ -124,7 +125,7 @@ function addCondition() {
 function matchesCondition(row: Entry, condition: Condition) {
   const term = condition.value.trim().toLocaleLowerCase('ru-RU')
   const values: Record<string, unknown> = {
-    name: row.name, client: row.client, client_group: clientGroup(row), qtype: row.qtype, rcode: row.rcode, action: row.action,
+    name: row.name, client: row.client, sensor: row.sensor, client_group: clientGroup(row), qtype: row.qtype, rcode: row.rcode, action: row.action,
     rule: verdict(row), category: categories(row), upstream: row.upstream_servers,
     source: responseSource(row), transport: row.transport, answer: row.answers?.map(answer => answer.data),
     latency: row.latency_ms, actor: row.actor, status: row.status, date: auditTimestamp(row.time),
@@ -295,12 +296,12 @@ function csvCell(value: string | number | boolean | null | undefined) {
 
 function exportQueries() {
   const rows = lines.value.map(row => [
-    timestamp(row.time).toISOString(), row.client, clientGroup(row), row.name, row.qtype, row.rcode,
+    timestamp(row.time).toISOString(), row.client, clientGroup(row), row.sensor, row.name, row.qtype, row.rcode,
     JSON.stringify(row.answers ?? []), row.latency_ms, row.cache_hit, JSON.stringify(row.tags ?? []), row.action, verdict(row),
     JSON.stringify(row.upstream_servers ?? []), JSON.stringify(row.upstream_latency_ms ?? []),
   ].map(csvCell).join(','))
   downloadCsv('dns-queries.csv', '\uFEFF' + [
-    'time_utc,client,client_group,name,qtype,rcode,answers,latency_ms,cache_hit,tags,action,rule_name,upstream_servers,upstream_latency_ms',
+    'time_utc,client,client_group,sensor,name,qtype,rcode,answers,latency_ms,cache_hit,tags,action,rule_name,upstream_servers,upstream_latency_ms',
     ...rows,
   ].join('\r\n'))
 }
@@ -602,6 +603,7 @@ onUnmounted(() => {
             </div>
             <h2 id="query-detail-title">{{ selected.name }}</h2>
             <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || 'DNS-запрос' }}</p>
+            <p v-if="selected.sensor" class="detail-client">Узел DNS · {{ selected.sensor }}</p>
             <p v-if="clientGroup(selected)" class="detail-client">Группа «{{ clientGroup(selected) }}»</p>
           </div>
           <button class="detail-close" type="button" aria-label="Закрыть карточку" autofocus @click="detailDialog?.close()">×</button>

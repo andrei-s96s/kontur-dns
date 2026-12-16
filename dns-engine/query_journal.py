@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from hmac import compare_digest
 from ipaddress import ip_address
 import json
+import os
 from math import isfinite
 from secrets import token_hex
 from socketserver import TCPServer, UDPServer, ThreadingMixIn, BaseRequestHandler
@@ -19,6 +20,7 @@ from time import monotonic, time
 # downstream and outgoing protobuf streams. Eight slots can reject valid
 # streams in the default Recursor configuration; keep bounded headroom.
 MAX_CONNECTIONS = 32
+FRAME_TIMEOUT = 60
 MAX_EVENTS = 100
 MAX_PENDING_EVENTS = 2048
 MAX_ANSWERS = 12
@@ -200,12 +202,20 @@ def receive(connection, size):
 
 class ResponseHandler(BaseRequestHandler):
     def handle(self):
-        self.request.settimeout(60)
         while True:
             try:
-                header = receive(self.request, 2)
+                # PowerDNS keeps one stream per worker. Quiet workers can go
+                # hours between messages. Time out only incomplete frames.
+                self.request.settimeout(None)
+                header = self.request.recv(2)
                 if not header:
                     return
+                self.request.settimeout(FRAME_TIMEOUT)
+                if len(header) == 1:
+                    second = receive(self.request, 1)
+                    if not second:
+                        return
+                    header += second
                 length = int.from_bytes(header, "big")
                 if not length:
                     return
@@ -250,6 +260,8 @@ class QueryJournal(ThreadingMixIn, TCPServer):
         self.slots = BoundedSemaphore(MAX_CONNECTIONS)
         self.enabled = False
         self.events = deque(maxlen=MAX_EVENTS)
+        self.analytics_enabled = os.getenv("DNS_SECURITY_ANALYTICS") != "disabled"
+        self.dropped_events = 0
         self.pending = deque(maxlen=MAX_PENDING_EVENTS)
         self.upstream_by_request = OrderedDict()
         self.events_by_request = OrderedDict()
@@ -343,7 +355,10 @@ class QueryJournal(ThreadingMixIn, TCPServer):
                 # Hold the last half second of parallel events before durable
                 # spooling so a late winner can update the same analytics row.
                 ready_at = monotonic() + FORWARDER_SPOOL_GRACE if self.forwarder_address and event.get("outgoing_queries") != 0 else 0
-                self.pending.append((ready_at, pending))
+                if self.analytics_enabled:
+                    if len(self.pending) == MAX_PENDING_EVENTS:
+                        self.dropped_events += 1
+                    self.pending.append((ready_at, pending))
                 if request_id is not None:
                     self.events_by_request[request_id] = event
                     self.pending_by_request[request_id] = pending
@@ -538,7 +553,8 @@ class QueryJournal(ThreadingMixIn, TCPServer):
     def snapshot(self):
         with self.lock:
             events = sorted(self.events, key=lambda event: event["time"], reverse=True)
-            return {"updated_at": time(), "enabled": self.enabled, "events": events}
+            return {"updated_at": time(), "enabled": self.enabled, "events": events,
+                    "dropped_events": self.dropped_events, "pending_events": len(self.pending)}
 
     def close(self):
         if self.telemetry_server is not None:

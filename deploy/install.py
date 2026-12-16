@@ -43,7 +43,7 @@ def host_checks(address, web_port):
     if address not in {item['local'] for interface in addresses for item in interface.get('addr_info', [])}:
         raise ValueError('The chosen address is not assigned to this host')
     for bind_address, port, kind in [(address, 53, socket.SOCK_DGRAM), (address, 53, socket.SOCK_STREAM),
-                                      (address, web_port, socket.SOCK_STREAM), ('127.0.0.1', web_port, socket.SOCK_STREAM)]:
+                                      (address, 9443, socket.SOCK_STREAM), (address, web_port, socket.SOCK_STREAM), ('127.0.0.1', web_port, socket.SOCK_STREAM)]:
         with socket.socket(socket.AF_INET, kind) as probe:
             try:
                 probe.bind((bind_address, port))
@@ -51,8 +51,11 @@ def host_checks(address, web_port):
                 raise ValueError(f'Address/port unavailable: {bind_address}:{port}; existing services were not stopped') from error
 
 
-def install(address, network, web_port, directory, project_name, *, apply=False, images_archive=None):
+def install(address, network, web_port, directory, project_name, *, apply=False, images_archive=None, analytics="local"):
     address, network, web_port = host.validate(address, network, web_port)
+    if analytics not in {"local", "external", "disabled", "replica"} or web_port == 9443:
+        raise ValueError("Invalid analytics mode or reserved cluster port 9443")
+    database = ["clickhouse"] if analytics == "local" else []
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', project_name):
         raise ValueError('Invalid Compose project name')
     directory = Path(directory).resolve()
@@ -64,12 +67,14 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     if images_archive and (not local_images or Path(images_archive).name != manifest.get('image_archive')):
         raise ValueError('Image archive must match the selected release')
     plan = host.prepare(address, network, web_port, directory)
-    plan.update({'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
+    plan.update({'analytics': analytics, 'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
         'stages': ['Check Ubuntu/Debian, Docker, local IP and free ports', 'Create fresh private credentials and TLS',
                    {'load': 'Load release images from archive', 'pull': 'Pull release images', 'build': 'Build images'}[image_step],
-                   'Start and wait for ClickHouse, API and DNS', 'Link private API key to nginx',
+                   ('Start and wait for ClickHouse, API and DNS' if database else 'Start API and DNS without local ClickHouse'), 'Link private API key to nginx',
                    'Start and wait for HTTPS panel', 'Check DNS over UDP and TCP'],
         'next': 'Log in locally using the private password file, import an encrypted backup if migrating, then validate before changing DHCP/DNS clients.'})
+    if analytics == "replica":
+        plan["next"] = "Open the DNS nodes panel, select replica and paste the invitation from the master."
     if not apply:
         return plan
     if local_images and (not images_archive or not Path(images_archive).is_file()):
@@ -81,7 +86,9 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     if command(['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project_name], capture=True, timeout=15):
         raise ValueError('Compose project already exists; choose another name or inspect the existing installation')
     host.prepare(address, network, web_port, directory, write=True)
-    state = {'project': project_name, 'stage': 'prepared', 'status': 'running'}
+    with (directory / 'host.env').open('a', encoding='utf-8') as env:
+        env.write(f'DNS_SECURITY_ANALYTICS={analytics}\n')
+    state = {'bundle': str(PROJECT.resolve()), 'project': project_name, 'stage': 'prepared', 'status': 'running', 'analytics': analytics}
     def save(stage, status='running'):
         state.update(stage=stage, status=status, updated_at=datetime.now(timezone.utc).isoformat())
         temporary = directory / '.install-state.tmp'
@@ -96,9 +103,9 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
             command(['docker', 'load', '-i', str(Path(images_archive).resolve())])
             command(['docker', 'image', 'inspect', *local_images.values()], capture=True, timeout=20)
         else:
-            command(args + (['pull', 'clickhouse', 'api', 'dns-recursor', 'web'] if released else ['build']))
+            command(args + (['pull', *database, 'api', 'dns-recursor', 'web'] if released else ['build']))
         save('services')
-        command(args + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180', 'clickhouse', 'api', 'dns-recursor'])
+        command(args + ['up', '-d', '--no-build', '--wait', '--wait-timeout', '180', *database, 'api', 'dns-recursor'])
         save('link-panel')
         host.link_panel(directory, PROJECT, project_name)
         save('panel')
@@ -107,6 +114,10 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
         save('dns-check')
         command(['python3', str(HERE / 'preflight.py'), '--resolver', address, '--port', '53',
                  '--output', str(directory / 'dns-check.json')], capture=True, timeout=60)
+        if released:
+            updater = directory / 'update.sh'
+            updater.write_bytes((HERE / 'update-production.sh').read_bytes())
+            updater.chmod(0o700)
         save('ready-for-setup', 'ready')
     except Exception:
         save(state['stage'], 'failed')
@@ -121,12 +132,13 @@ def main():
     parser.add_argument('--web-port', type=int, default=18741)
     parser.add_argument('--directory', type=Path, default=HERE / '.installation')
     parser.add_argument('--project-name', default='kontur-dns')
+    parser.add_argument('--analytics', choices=['local', 'external', 'disabled', 'replica'], default='local')
     parser.add_argument('--apply', action='store_true', help='execute the plan on this fresh host')
     parser.add_argument('--images-archive', type=Path, help='verified Docker image archive from GitHub Releases')
     args = parser.parse_args()
     try:
         result = install(args.address, args.network, args.web_port, args.directory, args.project_name,
-                         apply=args.apply, images_archive=args.images_archive)
+                         apply=args.apply, images_archive=args.images_archive, analytics=args.analytics)
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         parser.exit(2, str(error) + '\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))

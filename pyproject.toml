@@ -4,13 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "dns-security"
-version = "0.1.0a8"
+version = "0.1.0a16"
 description = "Open, self-hosted DNS policy and telemetry platform"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 dependencies = [
   "fastapi>=0.115,<1",
+  "h11>=0.16,<1",
   "uvicorn[standard]>=0.30,<1",
   "clickhouse-connect>=0.8,<1",
   "cryptography>=46,<53",

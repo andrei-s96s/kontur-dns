@@ -40,6 +40,7 @@ services:
       DNS_SECURITY_UNIFIED_INGRESS: ${DNS_SECURITY_UNIFIED_INGRESS:-1}
       DNS_SECURITY_DNS_LAN_IP: ${DNS_SECURITY_LAN_IP:-192.168.50.10}
       DNS_SECURITY_DNS_LAN_NETWORK: ${DNS_SECURITY_DNS_LAN_NETWORK:-${DNS_SECURITY_LAN_NETWORK:-192.168.50.0/24}}
+      DNS_SECURITY_ANALYTICS: ${DNS_SECURITY_ANALYTICS:-local}
     healthcheck:
       test: ["CMD", "setpriv", "--reuid=pdns", "--regid=pdns", "--clear-groups", "rec_control", "--socket-dir=/tmp", "ping"]
   web:
@@ -53,8 +54,12 @@ services:
       - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/panel.key:/etc/nginx/lan.key:ro
       - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/operator.conf:/etc/nginx/lan-operator.conf:ro
   api:
+    ports:
+      - "${DNS_SECURITY_LAN_IP:-192.168.50.10}:9443:9443"
     environment:
       DNS_SECURITY_DNS_LAN_IP: ${DNS_SECURITY_LAN_IP:-192.168.50.10}
       DNS_SECURITY_TLS_ENABLED: "1"
+      DNS_SECURITY_ANALYTICS: ${DNS_SECURITY_ANALYTICS:-local}
+      DNS_SECURITY_NODE_NAME: ${DNS_SECURITY_NODE_NAME:-}
     volumes:
       - ${DNS_SECURITY_SECRETS_DIR:-./.lan}/password:/run/secrets/dns-console-password:ro

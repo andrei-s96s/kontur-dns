@@ -48,6 +48,7 @@ def package(version, images, output, image_archive=None):
         (bundle / "docs").mkdir()
         for filename in DEPLOY:
             shutil.copyfile(ROOT / "deploy" / filename, bundle / "deploy" / filename)
+        compose["services"]["api"].setdefault("environment", {})["DNS_SECURITY_BUILD"] = version
         lan = yaml.safe_load((ROOT / "deploy/compose.lan.yml").read_text())
         ingress = lan["services"]["dns-ingress"]
         ingress.pop("build")
@@ -59,7 +60,7 @@ def package(version, images, output, image_archive=None):
             shutil.copyfile(ROOT / "docs" / filename, bundle / "docs" / filename)
         shutil.copyfile(ROOT / "LICENSE", bundle / "LICENSE")
         (bundle / "deploy/compose.yml").write_text(yaml.safe_dump(compose, sort_keys=False))
-        manifest = {"version": version, "platform": "linux/amd64", "images": images}
+        manifest = {"cluster_protocol": 1, "version": version, "platform": "linux/amd64", "images": images}
         if local_images:
             manifest["image_archive"] = image_archive.name
             manifest["local_images"] = local_images

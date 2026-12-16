@@ -1,3 +1,6 @@
+import Cluster from './Cluster.vue'
+import Guide from './Guide.vue'
+import Retention from './Retention.vue'
 import { defineComponent } from 'vue'
 import Journal from './Journal.vue'
 import ThemePicker from './ThemePicker.vue'
@@ -88,6 +91,7 @@ interface GeoStatus { error?: string; updated_at?: number; ipv4_count?: number; 
 interface LocalRecord { name: string; address: string; ttl: number }
 interface AccessRole { id: string; name: string; description: string; permissions: string[]; system: boolean; assigned_users: number }
 interface AccessCapabilities {
+  replica?: boolean
   mfa_enrollment_required?: boolean
   user: { id: string; username: string }
   role: { id: string; name: string; system: boolean }
@@ -168,6 +172,7 @@ const sections = [
   { id: 'queries', title: 'DNS-запросы', icon: '≡' },
   { id: 'audit', title: 'Действия пользователей', icon: '◫' },
   { id: 'logs', title: 'Журналы', icon: '≡' },
+  { id: 'guide', title: 'Документация', icon: '' },
   { id: 'alerts', title: 'Оповещения', icon: '' },
   { id: 'upstreams', title: 'Режим DNS', icon: '↗' },
   { id: 'rules', title: 'Правила DNS', icon: '≡' },
@@ -182,6 +187,7 @@ const sections = [
   { id: 'blacklist', title: 'Список блокировки', icon: '⊘' },
   { id: 'cache', title: 'Кэши', icon: '▱' },
   { id: 'dns-client', title: 'DNS Client', icon: '' },
+  { id: 'cluster', title: 'Узлы DNS', icon: '' },
   { id: 'storage', title: 'ClickHouse', icon: '◫' },
   { id: 'backups', title: 'Копии и восстановление', icon: '' },
   { id: 'integrations', title: 'Интеграции', icon: '' },
@@ -252,7 +258,7 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
+  components: { Guide, Cluster, Retention, Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
   data: () => ({
     api,
     sections,
@@ -295,6 +301,7 @@ export default defineComponent({
     canWrite: false,
     canManageUsers: false,
     canManageClickhouse: false,
+    connectionRevision: 0,
     accessReady: false,
     capabilitiesError: '',
     currentUserId: '',
@@ -350,11 +357,11 @@ export default defineComponent({
       return this.profileDraft.username !== this.currentUsername || !!this.profileDraft.new_password
     },
     visibleSettingsSections() {
-      return sections.filter(item => !['overview', 'queries', 'audit', 'logs', 'alerts'].includes(item.id))
+      return sections.filter(item => !['overview', 'queries', 'audit', 'logs', 'alerts', 'guide'].includes(item.id))
         .filter(item => this.canViewSection(item.id))
     },
     monitoringSections() {
-      return sections.filter(item => ['overview', 'queries', 'audit', 'logs', 'alerts'].includes(item.id))
+      return sections.filter(item => ['overview', 'queries', 'audit', 'logs', 'alerts', 'guide'].includes(item.id))
         .filter(item => this.canViewSection(item.id))
     },
     canReadDns() {
@@ -377,16 +384,16 @@ export default defineComponent({
       return !!(permissions?.users_manage && permissions.roles_manage && permissions.security_policy_manage)
     },
     canManageRoles() {
-      return this.accessCapabilities?.capabilities.roles_manage === true
+      return !this.accessCapabilities?.replica && this.accessCapabilities?.capabilities.roles_manage === true
     },
     canManageSecurityPolicy() {
-      return this.accessCapabilities?.capabilities.security_policy_manage === true
+      return !this.accessCapabilities?.replica && this.accessCapabilities?.capabilities.security_policy_manage === true
     },
     canFlushCache() {
       return this.accessCapabilities?.capabilities.cache_flush === true
     },
     canRefreshFeeds() {
-      return this.accessCapabilities?.capabilities.feeds_update === true
+      return !this.accessCapabilities?.replica && this.accessCapabilities?.capabilities.feeds_update === true
     },
     refreshableLists(): Array<{ name: string; url: string; enabled: boolean }> {
       if (this.section === 'feeds') return this.settings?.feeds ?? []
@@ -600,7 +607,8 @@ export default defineComponent({
     canViewSection(id: string): boolean {
       if (!this.accessCapabilities) return false
       if (this.enrollmentOnly) return id === 'access'
-      if (id === 'access') return true
+      if (id === 'access' || id === 'guide') return true
+      if (id === 'cluster') return this.canManageFullBackup
       if (id === 'storage') return this.canManageClickhouse
       if (id === 'integrations') return this.canManageSecurityPolicy
       if (id === 'alerts') return this.canReadDns || this.canManageSecurityPolicy
@@ -642,6 +650,7 @@ export default defineComponent({
       if (!anchor || anchor.target || anchor.hasAttribute('download')) return
       const url = new URL(anchor.href, window.location.href)
       if (url.origin !== window.location.origin || !sections.some(item => sectionPath(item.id) === (url.pathname.replace(/\/$/, '') || '/'))) return
+      if (url.pathname === window.location.pathname && url.hash.startsWith('#guide-')) return
       event.preventDefault()
       if (!confirmNavigation()) return
       const next = url.pathname + url.search + url.hash
@@ -968,9 +977,9 @@ export default defineComponent({
         this.currentUsername = access.user.username
         this.currentRole = access.role.id
         this.accessCapabilities = access
-        this.canManageUsers = access.capabilities.users_manage === true
+        this.canManageUsers = !access.replica && access.capabilities.users_manage === true
         this.canManageClickhouse = access.capabilities.clickhouse_manage === true
-        this.canWrite = access.capabilities.dns_write === true
+        this.canWrite = !access.replica && access.capabilities.dns_write === true
         if (access.mfa_enrollment_required) {
           this.accessTab = 'signin'
           this.section = 'access'
@@ -1015,9 +1024,9 @@ export default defineComponent({
           for (const field of ['full_name', 'phone', 'office', 'position', 'email'] as const) this.profileDraft[field] = user[field] || ''
         }
         await this.fetchProfileSecurity()
-        this.canManageUsers = data.capabilities.users_manage === true
+        this.canManageUsers = !data.replica && data.capabilities.users_manage === true
         this.canManageClickhouse = data.capabilities.clickhouse_manage === true
-        this.canWrite = data.capabilities.dns_write === true
+        this.canWrite = !data.replica && data.capabilities.dns_write === true
         if (!this.visibleAccessTabs.some(tab => tab.id === this.accessTab)) this.accessTab = this.enrollmentOnly ? 'signin' : 'profile'
         if (this.canManageUsers || this.canManageRoles) await this.fetchRoles()
         if (this.accessTab === 'users' && this.canManageUsers) await this.fetchUsers()
@@ -1549,6 +1558,7 @@ export default defineComponent({
         })
         if (response.ok) {
           this.setupMessage = 'Соединение проверено. Схема инициализирована, настройки сохранены.'
+          this.connectionRevision++
           this.storage.password = ''
           this.storage.reader_password = ''
           this.storage.writer_password = ''
@@ -1556,6 +1566,9 @@ export default defineComponent({
         } else {
           const { detail } = await response.json()
           const errors: Record<string, string> = {
+            pause_delivery_first: 'Сначала приостановите прямую запись в разделе «Узлы DNS».',
+            delivery_pending: 'Дождитесь подтверждения начатой передачи перед сменой базы.',
+            local_administrator_required: 'Подключение реплики может изменить локальный администратор.',
             invalid_setup_token: 'Для изменений войдите в панель через HTTPS.',
             clickhouse_connection_failed: 'ClickHouse не принял соединение. Проверьте адрес, TLS и учётные данные.',
             clickhouse_initialization_failed: 'Соединение установлено, но схема не создана. Проверьте права пользователя ClickHouse.',

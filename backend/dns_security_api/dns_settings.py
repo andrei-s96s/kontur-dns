@@ -7,7 +7,7 @@ from ipaddress import ip_address, ip_network
 from pathlib import Path
 from secrets import compare_digest
 from tempfile import NamedTemporaryFile
-from threading import Lock
+from threading import Lock, RLock
 from time import time
 from typing import Literal
 from urllib.parse import urlsplit
@@ -29,7 +29,7 @@ LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 ZONE_OWNER_LABEL = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?", re.IGNORECASE | re.ASCII)
 router = APIRouter(prefix="/api/v1/dns", tags=["DNS"])
 cache_lock = Lock()
-settings_lock = Lock()
+settings_lock = RLock()
 
 
 def normalize_zone(value: str, *, allow_service_labels: bool = False) -> str:
@@ -594,15 +594,24 @@ def managed_records_status() -> dict:
     return current
 
 
-def publish(path: Path, payload: BaseModel) -> None:
+def publish(path: Path, payload: BaseModel, *, durable: bool = False) -> None:
     STATE.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(dir=STATE, mode="w", encoding="utf-8", delete=False) as file:
         pending = Path(file.name)
         try:
             file.write(payload.model_dump_json())
+            if durable:
+                file.flush()
+                os.fsync(file.fileno())
             file.close()
             pending.chmod(0o644)
             pending.replace(path)
+            if durable:
+                descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
         finally:
             pending.unlink(missing_ok=True)
 
@@ -654,7 +663,8 @@ def session_actor(token: str) -> str:
 
 
 def stage_settings(new: Settings, *, actor: str, source: str = "save",
-                   restored_from: str | None = None, expected_revision: str | None = None) -> Snapshot:
+                   restored_from: str | None = None, expected_revision: str | None = None,
+                   reserved_revision: str | None = None) -> Snapshot:
     from . import dns_backups
     with settings_lock:
         previous = settings()
@@ -662,14 +672,14 @@ def stage_settings(new: Settings, *, actor: str, source: str = "save",
             raise HTTPException(status_code=409, detail="dns_revision_changed")
         new = new.model_copy(deep=True)
         _advance_serials(new, previous.settings)
-        snapshot = Snapshot(revision=uuid4().hex, settings=new)
+        snapshot = Snapshot(revision=reserved_revision or uuid4().hex, settings=new)
         try:
             dns_backups.archive(previous, actor="Система", source="baseline")
             applied = applied_snapshot()
             if applied is not None:
                 dns_backups.archive(applied, actor="Система", source="baseline")
             dns_backups.archive(snapshot, actor=actor, source=source, restored_from=restored_from)
-            publish(SNAPSHOT, snapshot)
+            publish(SNAPSHOT, snapshot, durable=reserved_revision is not None)
         except OSError as failure:
             dns_backups.discard(snapshot.revision)
             raise HTTPException(status_code=503, detail="dns_history_write_failed") from failure

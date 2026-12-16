@@ -4,6 +4,7 @@ import json
 import logging
 from datetime import datetime
 from ipaddress import IPv6Address, ip_address
+from threading import Lock
 from time import time
 from uuid import UUID, uuid4, uuid5
 
@@ -80,8 +81,18 @@ def row_for(event, event_id, node_id):
     )
 
 
+delivery_lock = Lock()
+
+
 def send_batch():
-    if not storage.CONFIG.exists():
+    with delivery_lock:
+        return _deliver()
+
+
+def _deliver():
+    from . import cluster, node_monitor
+    destination = node_monitor.destination(cluster.load())
+    if destination in {"disabled", "paused"} or (destination == "direct" and not storage.CONFIG.exists()):
         return False
     receipt = storage.STATE / "analytics-inflight.json"
     try:
@@ -93,7 +104,7 @@ def send_batch():
         if (len(batches) < MAX_SPOOL_FILES_PER_INSERT
                 and time() - batches[0].stat().st_mtime < MAX_INSERT_DELAY_SECONDS):
             return False
-        delivery = {"token": uuid4().hex, "files": [batch.name for batch in batches], "committed": False}
+        delivery = {"destination": destination, "token": uuid4().hex, "files": [batch.name for batch in batches], "committed": False}
         storage.write_private(receipt, json.dumps(delivery))
     batches = [SPOOL / name for name in delivery["files"]]
     if not delivery["committed"]:
@@ -103,7 +114,12 @@ def send_batch():
             # A token from a different set of files must never be reused.
             receipt.unlink()
             return bool(present)
-        insert_delivery(batches, delivery["token"])
+        if delivery.get("destination", destination) != destination:
+            raise ValueError("in-flight batch belongs to another destination")
+        if destination == "master":
+            cluster.forward(batches, delivery["token"])
+        else:
+            insert_delivery(batches, delivery["token"])
         delivery["committed"] = True
         storage.write_private(receipt, json.dumps(delivery))
     for batch in batches:
@@ -124,7 +140,9 @@ def insert_delivery(batches, token: str):
         batch_id = UUID(batch.stem.rsplit("-", 1)[1])
         events = json.loads(batch.read_text())
         try:
-            integrations.capture_dns_batch(batch, events)
+            from . import cluster
+            if not cluster.replica():
+                integrations.capture_dns_batch(batch, events)
         except Exception as error:
             # Delivery to analytics must continue if the optional SIEM queue fails.
             integrations.record_capture_failure(len(events), error)

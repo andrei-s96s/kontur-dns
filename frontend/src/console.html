@@ -55,9 +55,11 @@
           <p v-else-if="section === 'logs'">Последние 100 строк от PowerDNS Recursor</p>
           <p v-else-if="section === 'access'">Моя учётная запись, роли, права и требования к входу</p>
           <p v-else-if="section === 'backups'">Защищённые копии системы и история настроек DNS</p>
+          <p v-else-if="section === 'cluster'">Роли серверов, состояние синхронизации и сертификаты</p>
           <p v-else-if="section === 'integrations'">Вход через каталог AD/LDAP и отправка событий в SIEM</p>
           <p v-else-if="section === 'alerts'">Доступность DNS, задержки, ошибки и состояние внешних списков</p>
           <p v-else-if="section === 'dns-client'">Проверка имени и типа записи через локальный резолвер</p>
+          <p v-else-if="section === 'guide'">Подключение клиентов, проверка узлов и обслуживание</p>
           <p v-else>Хранилище DNS-событий и аналитики</p>
         </div>
         <div v-if="section === 'overview' && canReadAnalytics" class="controls">
@@ -75,9 +77,12 @@
       <p v-else-if="!sectionAllowed" class="panel notice" role="status">У вашей роли нет доступа к этому разделу. Выберите доступный раздел в меню.</p>
       <template v-if="accessReady && sectionAllowed">
 
-      <p v-if="showsDnsForm && !canWrite" class="panel notice">
+      <p v-if="accessCapabilities?.replica && section !== 'cluster'" class="panel notice">Реплика DNS. Правила, учётные записи и интеграции настраиваются на мастере.</p>
+      <p v-else-if="showsDnsForm && !canWrite" class="panel notice">
         Настройки DNS доступны для просмотра. Для изменений нужно право «Изменение DNS».
       </p>
+
+      <Guide v-if="section === 'guide'" />
 
       <template v-if="section === 'overview'">
         <dl v-if="report && !message" class="metrics overview-metrics">
@@ -469,7 +474,7 @@
               <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>
               <p v-else class="field-hint">Правило для <code>corp.example</code> действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например <code>1.168.192.in-addr.arpa</code>.</p>
               <label v-if="settings.forwarding.length" class="forward-zone-filter">Поиск по зоне или IP сервера
-                <input v-model="forwardingFilter" type="search" placeholder="Например, 172.30.1.250">
+                <input v-model="forwardingFilter" type="search" placeholder="Например, 192.0.2.250">
               </label>
               <p v-if="forwardingFilter.trim() && !settings.forwarding.some(matchesForwarding)" class="field-hint">Зоны по этому фильтру не найдены.</p>
               <details v-for="(rule, index) in settings.forwarding" v-show="matchesForwarding(rule)" :key="index" class="list-editor forward-zone-editor">
@@ -862,6 +867,7 @@
       <p v-if="section === 'storage' && !canManageClickhouse" class="panel notice">Для настройки подключения нужно право «Хранилище событий».</p>
       <form v-if="section === 'storage' && canManageClickhouse" class="panel settings" @submit.prevent="saveStorage">
         <h2>Подключение ClickHouse</h2>
+        <p v-if="accessCapabilities?.replica" class="field-hint">Это подключение используется при прямой записи. Перед заменой приостановите доставку в разделе «Узлы DNS». Подключение меняет локальный администратор.</p>
         <fieldset :disabled="saving || !canManageClickhouse">
           <div class="fields">
             <label>Адрес <input v-model.trim="storage.host" required placeholder="clickhouse.example.org" spellcheck="false"></label>
@@ -888,6 +894,8 @@
         </fieldset>
         <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
       </form>
+      <Cluster v-if="section === 'cluster' && canManageFullBackup" />
+      <Retention v-if="section === 'storage' && canManageClickhouse && !accessCapabilities?.replica" :key="connectionRevision" />
 
       <template v-if="section === 'backups'">
         <FullBackup :can-manage="canManageFullBackup" />

@@ -215,6 +215,10 @@ class UserSelfPatch(BaseModel):
 
 
 def _read_users() -> list[dict[str, Any]]:
+    from .cluster_access import overlay
+    directory = overlay()
+    if directory is not None:
+        return directory["users"]
     try:
         data = json.loads(_users_file().read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -237,6 +241,9 @@ def _write_users(rows: list[dict[str, Any]]) -> None:
 
 
 def bootstrap_disabled() -> bool:
+    from .cluster_access import overlay
+    if overlay() is not None:
+        return True
     return _bootstrap_disabled_file().exists()
 
 
@@ -442,7 +449,9 @@ def authenticate(username: str, password: str) -> dict[str, Any] | None:
         now = datetime.now(UTC).isoformat()
         row["last_login"] = now
         row["updated_at"] = now
-        _write_users(rows)
+        from .cluster_access import overlay
+        if overlay() is None:
+            _write_users(rows)
         return {**_public(row), "authenticated_version": row["token_version"]}
 
 

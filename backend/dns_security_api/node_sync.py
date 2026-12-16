@@ -145,6 +145,9 @@ def _save_ledger(peer: str, value: dict) -> None:
 
 
 def _apply(peer: str, sequence: int, payload: SyncInput) -> dict:
+    from . import cluster
+    if cluster.replica():
+        raise HTTPException(409, "replica_read_only")
     with _lock:
         ledger = _ledger(peer)
         if sequence <= ledger["sequence"]:

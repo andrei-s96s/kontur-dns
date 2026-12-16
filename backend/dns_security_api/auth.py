@@ -30,7 +30,9 @@ def sign(message: str) -> str:
 
 
 def _record_attempt(username, success):
-    from . import access_control
+    from . import access_control, cluster_access
+    if success:
+        cluster_access.login_budget(username, complete=True)
     try:
         access_control.record_login_attempt(username, success)
     except (OSError, RuntimeError, ValueError):
@@ -63,7 +65,8 @@ def login(credentials: Login, request: Request) -> Response:
         reservation = access_control.reserve_login_attempt(username)
     except (OSError, RuntimeError, ValueError):
         raise HTTPException(status_code=503, detail="login_unavailable") from None
-    if reservation is None:
+    from . import cluster_access
+    if reservation is None or not cluster_access.login_budget(username):
         raise HTTPException(status_code=401, detail="invalid_credentials")
     try:
         # A disabled or wrong-password local account never falls through to LDAP.

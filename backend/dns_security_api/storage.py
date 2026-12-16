@@ -155,3 +155,21 @@ def write_client():
 
 def admin_client():
     return _client_for(CONFIG.read_text(encoding="utf-8"), "admin")
+
+
+class RetentionChange(BaseModel):
+    days: int = Field(strict=True, ge=1, le=36500)
+    expected_days: int = Field(strict=True, ge=1)
+    confirm_shortening: bool = Field(default=False, strict=True)
+
+
+def retention_days(client) -> int | None:
+    # Only edit the application's single deletion rule. Preserve custom policies.
+    engine = client.query(
+        "SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = 'dns_events'"
+    ).result_rows[0][0]
+    match = re.search(
+        r"\bTTL\s+`?timestamp`?\s*\+\s*(?:toIntervalDay\(\s*(\d+)\s*\)|INTERVAL\s+(\d+)\s+DAY)"
+        r"(?:\s+DELETE)?\s*(?=SETTINGS\b|$)", engine, re.I,
+    )
+    return int(match[1] or match[2]) if match else None

@@ -10,10 +10,10 @@ from dns_security_api import forwarding_probe as probe
 
 
 def test_reverse_check_validates_target_and_queries_both_record_types(monkeypatch):
-    rule = {"zone": "1.30.172.in-addr.arpa", "recursive": False,
+    rule = {"zone": "2.0.192.in-addr.arpa", "recursive": False,
             "servers": [{"address": "192.0.2.53", "port": 8053}]}
     with pytest.raises(ValidationError):
-        probe.ForwardingCheck(rule=rule, ptr_address="172.30.2.250")
+        probe.ForwardingCheck(rule=rule, ptr_address="198.51.100.250")
     monkeypatch.setattr(probe, "users", SimpleNamespace(principal_from_cookie=lambda _: object()))
     monkeypatch.setattr(probe.access_control, "require_permission", lambda *_: None)
 
@@ -28,6 +28,6 @@ def test_reverse_check_validates_target_and_queries_both_record_types(monkeypatc
         return response, False
 
     monkeypatch.setattr(probe.dns.query, "udp_with_fallback", answer)
-    result = probe.check_forwarding(probe.ForwardingCheck(rule=rule, ptr_address="172.30.1.250"))["results"][0]
+    result = probe.check_forwarding(probe.ForwardingCheck(rule=rule, ptr_address="192.0.2.250"))["results"][0]
     assert result["soa"]["authoritative"] is True
     assert result["ptr"]["records"] == ["dc.example.test."]

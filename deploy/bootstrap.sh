@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 version=${1:-}
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
-  printf 'Укажите версию релиза, например v0.1.0-alpha.8.\n' >&2
+  printf 'Укажите версию релиза, например v0.1.0-alpha.16.\n' >&2
   exit 2
 fi
 if ! ( : </dev/tty ) 2>/dev/null; then
@@ -84,7 +84,8 @@ ask 'Закрытый каталог настроек и паролей' '/etc/k
 ask 'Имя проекта Compose' 'kontur-dns'; project=$answer
 [[ "$destination" =~ ^/[A-Za-z0-9._/-]+$ && "$private" =~ ^/[A-Za-z0-9._/-]+$ ]] ||
   fail 'Укажите абсолютные пути без пробелов и специальных символов.'
-options=(--address "$address" --network "$network" --web-port "$port" --directory "$private" --project-name "$project")
+ask 'Аналитика (local — локальная БД, external — внешняя, replica — реплика, disabled — без БД)' 'local'; analytics=$answer
+options=(--analytics "$analytics" --address "$address" --network "$network" --web-port "$port" --directory "$private" --project-name "$project")
 python3 "$bundle/deploy/install.py" "${options[@]}"
 ask 'Скачать образы и выполнить установку? [д/Н]' 'н'
 [[ "$answer" =~ ^([дД]|[yY])$ ]] || exit 0

@@ -148,6 +148,20 @@ class ForwarderAttributionTests(unittest.TestCase):
                 time.sleep(0.01)
         self.assertEqual(self.response()["upstream_servers"], ["1.1.1.1"])
 
+    def test_idle_stream_survives_but_partial_frame_expires(self):
+        with patch("query_journal.FRAME_TIMEOUT", 0.15), socket.create_connection(
+                self.journal.server_address, timeout=2) as connection:
+            for index in range(2):
+                time.sleep(0.3)
+                payload = outgoing(wire_id=100 + index, request_id=bytes([index]) * 16)
+                header = len(payload).to_bytes(2, "big")
+                connection.sendall(header[:1])
+                time.sleep(0.01)
+                connection.sendall(header[1:] + payload)
+            connection.sendall(b"\x00")
+            self.assertEqual(connection.recv(1), b"")
+            self.assertEqual(len(self.journal.forwarder_queries), 2)
+
     def test_multiple_worker_and_housekeeping_streams_are_not_silently_dropped(self):
         connections = []
         try:

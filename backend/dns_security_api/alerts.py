@@ -226,7 +226,11 @@ def cycle() -> int:
 
 
 async def run():
+    from . import cluster
     while True:
+        if cluster.replica():
+            await asyncio.sleep(10)
+            continue
         interval = 10
         try:
             interval = await run_in_threadpool(cycle)
