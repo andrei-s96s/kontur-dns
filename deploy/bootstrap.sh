@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 version=${1:-}
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
-  printf 'Укажите версию релиза, например v0.1.0-alpha.16.\n' >&2
+  printf 'Укажите версию релиза, например v0.1.0-alpha.17.\n' >&2
   exit 2
 fi
 if ! ( : </dev/tty ) 2>/dev/null; then
@@ -44,6 +44,9 @@ download "$archive"
 verify "$archive"
 bundle="$work/${archive%.tar.gz}"
 tar --no-same-owner --no-same-permissions -xzf "$work/$archive" -C "$work"
+# This public config is bind-mounted into ClickHouse and read after it drops root.
+# Keep umask 077 for the work directory and any private installation data.
+chmod 0644 -- "$bundle/deploy/clickhouse-local.xml"
 
 missing=()
 command -v python3 >/dev/null || missing+=(python3)

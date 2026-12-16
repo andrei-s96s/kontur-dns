@@ -1,11 +1,13 @@
 # Сборка и установка «Контур DNS»
 
+
+В alpha.17 исправлена чистая установка с локальным ClickHouse: контейнер может прочитать публичный XML конфигурации, а права закрытых файлов установки не изменились.
 ## Установка одной командой
 
 На новом сервере Ubuntu или Debian для amd64 запустите в терминале:
 
 ```bash
-curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-alpha.16/install.sh | bash -s -- v0.1.0-alpha.16
+curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-alpha.17/install.sh | bash -s -- v0.1.0-alpha.17
 ```
 
 Установщик проверяет SHA-256 и спрашивает адрес сервера, подсеть клиентов,
@@ -25,20 +27,20 @@ curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-al
 
 ```sh
 sha256sum -c SHA256SUMS
-tar -xzf kontur-dns-v0.1.0-alpha.16-linux-amd64.tar.gz
-cd kontur-dns-v0.1.0-alpha.16-linux-amd64
+tar -xzf kontur-dns-v0.1.0-alpha.17-linux-amd64.tar.gz
+cd kontur-dns-v0.1.0-alpha.17-linux-amd64
 python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private
 sudo python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private --apply \
-  --images-archive ../kontur-dns-v0.1.0-alpha.16-images-linux-amd64.tar.gz
+  --images-archive ../kontur-dns-v0.1.0-alpha.17-images-linux-amd64.tar.gz
 ```
 
 ## Выпуск из исходников
 
 ### Обновление продуктивной ноды
 
-На узле с установленным Kontur DNS запустите `sudo /opt/kontur-dns/update-production.sh v0.1.0-alpha.16`.
+На узле с установленным Kontur DNS запустите `sudo /opt/kontur-dns/update-production.sh v0.1.0-alpha.17`.
 Укажите конкретный тег с опубликованным GitHub Release. Скрипт проверяет SHA-256
 архивов, загружает готовые образы и обновляет API, панель и оба DNS-контейнера.
 Настройки, данные ClickHouse и TLS хранятся в существующих томах и каталоге
