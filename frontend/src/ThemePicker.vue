@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { computed, nextTick, onMounted, onUnmounted, ref, useId } from 'vue'
 import { applyTheme, savedTheme, themes, type ConsoleTheme } from './theme'
 
@@ -94,18 +95,18 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="theme-picker" @focusout="onFocusOut">
     <button ref="trigger" type="button" class="theme-trigger" aria-haspopup="menu"
-        :aria-expanded="open" :aria-controls="menuId" :aria-label="'Тема оформления: ' + selected.label"
+        :aria-expanded="open" :aria-controls="menuId" :aria-label="t('Тема оформления: ') + t(selected.label)"
         @click="open ? closeMenu() : openMenu()"
         @keydown.down.prevent="openMenu(0)" @keydown.up.prevent="openMenu(themes.length - 1)"
         @keydown.esc.prevent="closeMenu(true)">
       <span class="theme-swatch" :style="{ '--theme-background': selected.background, '--theme-accent': selected.accent }" aria-hidden="true"></span>
-      <span>{{ selected.label }}</span>
+      <span>{{ t(selected.label) }}</span>
     </button>
-    <div v-if="open" :id="menuId" ref="menu" class="theme-menu" :style="menuPosition" role="menu" aria-label="Тема оформления" @keydown="onKeydown">
+    <div v-if="open" :id="menuId" ref="menu" class="theme-menu" :style="menuPosition" role="menu" :aria-label="t('Тема оформления')" @keydown="onKeydown">
       <button v-for="theme in themes" :key="theme.id" type="button" role="menuitemradio" tabindex="-1"
           :aria-checked="modelValue === theme.id" @click="selectTheme(theme.id)">
         <span class="theme-swatch" :style="{ '--theme-background': theme.background, '--theme-accent': theme.accent }" aria-hidden="true"></span>
-        <span>{{ theme.label }}</span>
+        <span>{{ t(theme.label) }}</span>
         <svg v-if="modelValue === theme.id" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m3.5 8 3 3 6-6" /></svg>
       </button>
     </div>

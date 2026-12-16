@@ -1021,3 +1021,6 @@ button, select { min-height: 38px; }
   .console :is(.controls,.form-footer,.topbar-tools) > button:not(.query-link,.user-switch), .console .menu-toggle, .console .theme-trigger { min-height: 44px; }
   .console .sidebar-toggle { min-width: 44px; min-height: 44px; }
 }
+
+.resolver-load-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 6px; margin-bottom: 10px; }
+.resolver-load-heading h3 { margin: 0; }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 import NodeMonitor from './NodeMonitor.vue'
@@ -38,7 +39,7 @@ const invitation = ref('')
 const pasted = ref('')
 const preview = ref<{ address: string; fingerprint: string; expires: number }>()
 const mode = ref('master')
-const date = (stamp?: number) => stamp ? new Date(stamp * 1000).toLocaleString('ru-RU') : 'Нет данных'
+const date = (stamp?: number) => stamp ? new Date(stamp * 1000).toLocaleString(locale()) : t('Нет данных')
 const monitor = ref<InstanceType<typeof NodeMonitor>>()
 const name = ref('')
 const destination = ref('master')
@@ -77,10 +78,10 @@ async function refresh() {
 async function command(action: string, node = '') {
   if (busy.value) return
   if (action === 'route' && !confirm('Изменить доставку на «'+modes[destination.value]+'»? Новое направление применяется и к ожидающим пакетам. Ранее записанные данные останутся в прежней базе.')) return
-  if (action === 'reset' && !confirm('Отключить роль мастера? Приглашения и доверие к текущему центру сертификации будут сброшены.')) return
-  if (action === 'revoke'  && !confirm('Отозвать доступ реплики? Она продолжит отвечать с последними правилами, но больше не получит обновления.')) return
-  if (action === 'promote' && !confirm('Убедитесь, что прежний мастер выведен из работы. Создать новый центр сертификации и вернуть локальные учётные записи? Остальные реплики потребуется подключить заново. История и настройки ClickHouse останутся на старом мастере.')) return
-  if (action === 'detach'  && !confirm('Отключиться от мастера и вернуться к локальным учётным записям? Сеансы завершатся. Действующие правила DNS сохранятся.')) return
+  if (action === 'reset' && !confirm(t('Отключить роль мастера? Приглашения и доверие к текущему центру сертификации будут сброшены.'))) return
+  if (action === 'revoke'  && !confirm(t('Отозвать доступ реплики? Она продолжит отвечать с последними правилами, но больше не получит обновления.'))) return
+  if (action === 'promote' && !confirm(t('Убедитесь, что прежний мастер выведен из работы. Создать новый центр сертификации и вернуть локальные учётные записи? Остальные реплики потребуется подключить заново. История и настройки ClickHouse останутся на старом мастере.'))) return
+  if (action === 'detach'  && !confirm(t('Отключиться от мастера и вернуться к локальным учётным записям? Сеансы завершатся. Действующие правила DNS сохранятся.'))) return
   busy.value = true
   message.value = ''
   try {
@@ -135,45 +136,45 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
 <template>
   <NodeMonitor v-if="state?.info" ref="monitor" :current="state.id || 'local'" :can-manage="state.can_manage && state.role==='master'" @revoke="command('revoke',$event)" />
   <section class="panel settings cluster">
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">{{ t(error) }}</p>
     <template v-if="state">
-      <h2>Настройки этого узла · {{ { standalone: 'Самостоятельный узел', master: 'Мастер', replica: 'Реплика' }[state.role] }}</h2>
+      <h2>{{ t('Настройки этого узла · ') }}{{ { standalone: t('Самостоятельный узел'), master: t('Мастер'), replica: t('Реплика') }[state.role] }}</h2>
       <p v-if="!state.can_manage" class="field-hint">Режим просмотра. Для управления подключениями и сертификатами нужна локальная учётная запись администратора.</p>
       <template v-if="state.info">
         <p>{{ state.info.ip }} · {{ state.info.version }} · {{ installations[state.info.installation] || state.info.installation }}</p>
         <fieldset v-if="state.can_manage" :disabled="busy">
-          <label>Имя узла<input v-model="name" maxlength="60" :placeholder="state.info.ip"></label>
-          <button type="button" :disabled="name.trim() === state.info.name" @click="command('rename')">Сохранить имя</button>
+          <label>{{ t('Имя узла') }}<input v-model="name" maxlength="60" :placeholder="state.info.ip"></label>
+          <button type="button" :disabled="name.trim() === state.info.name" @click="command('rename')">{{ t('Сохранить имя') }}</button>
         </fieldset>
         <article v-if="state.role==='replica'">
-          <h3>Куда отправлять события</h3>
-          <p>Сейчас · {{ modes[state.info.destination] }} {{ state.info.destination==='master' ? state.address+':9443' : state.info.destination==='direct' ? state.configured_database : '' }}</p>
+          <h3>{{ t('Куда отправлять события') }}</h3>
+          <p>Сейчас · {{ t(modes[state.info.destination]) }} {{ state.info.destination==='master' ? state.address+':9443' : state.info.destination==='direct' ? state.configured_database : '' }}</p>
           <template v-if="state.can_route">
-            <label>Направление записи<select v-model="destination" :disabled="busy"><option v-for="(label,key) in modes" :key="key" :value="key">{{ label }}</option></select></label>
-            <p v-if="destination==='direct'">База реплики · {{ state.configured_database || 'не подключена' }}. <a href="/storage">Настроить ClickHouse</a>. При отдельной базе история и отчёты разделятся, мастер не получит эти пакеты для SIEM.</p>
+            <label>{{ t('Направление записи') }}<select v-model="destination" :disabled="busy"><option v-for="(label,key) in modes" :key="key" :value="key">{{ t(label) }}</option></select></label>
+            <p v-if="destination==='direct'">База реплики · {{ state.configured_database || 'не подключена' }}. <a href="/storage">{{ t('Настроить ClickHouse') }}</a>. При отдельной базе история и отчёты разделятся, мастер не получит эти пакеты для SIEM.</p>
             <p v-else-if="destination==='paused'">До 64 пакетов останутся на диске. При заполнении буфера старые события теряются. Синхронизация правил продолжится.</p>
             <p v-else>Мастер записывает события в общую базу. Реплике не нужны пароль и сетевой доступ к ClickHouse.</p>
-            <button type="button" class="primary" :disabled="busy || destination===state.info.destination || (destination==='direct' && !state.configured_database)" @click="command('route')">Сохранить направление</button>
+            <button type="button" class="primary" :disabled="busy || destination===state.info.destination || (destination==='direct' && !state.configured_database)" @click="command('route')">{{ t('Сохранить направление') }}</button>
           </template>
           <p v-else>Направление меняет локальный администратор реплики с правом управления ClickHouse.</p>
         </article>
         <article v-else>
-          <h3>Хранение событий</h3>
-          <p>ClickHouse · {{ state.configured_database || 'не настроен' }}. <a v-if="state.can_route" href="/storage">Настроить подключение</a></p>
+          <h3>{{ t('Хранение событий') }}</h3>
+          <p>ClickHouse · {{ state.configured_database || 'не настроен' }}. <a v-if="state.can_route" href="/storage">{{ t('Настроить подключение') }}</a></p>
           <p v-if="state.role==='master'">Направление записи каждой реплики выбирается в её панели в разделе «Узлы DNS».</p>
         </article>
       </template>
       <fieldset :disabled="busy || !state.can_manage">
         <label v-if="state.role === 'standalone'">Роль узла
           <select v-model="mode">
-            <option value="master">Мастер</option>
-            <option value="replica">Реплика</option>
+            <option value="master">{{ t('Мастер') }}</option>
+            <option value="replica">{{ t('Реплика') }}</option>
           </select>
         </label>
         <template v-if="state.role === 'replica'">
           <p class="field-hint">Правила и учётные записи меняются на мастере. При потере связи DNS продолжит работу. Для проверки второго фактора нужен мастер.</p>
-          <button type="button" @click="command('detach')">Отключиться от мастера</button>
-          <button type="button" @click="command('promote')">Повысить до мастера</button>
+          <button type="button" @click="command('detach')">{{ t('Отключиться от мастера') }}</button>
+          <button type="button" @click="command('promote')">{{ t('Повысить до мастера') }}</button>
         </template>
         <template v-else-if="state.role === 'master' || mode === 'master'">
           <template v-if="state.can_manage">
@@ -183,11 +184,11 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
             <textarea readonly rows="3" :value="invitation" spellcheck="false" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
           </label>
           <div class="form-footer">
-            <button v-if="state.pending" type="button" @click="command('cancel')">Отменить приглашение</button>
-            <button v-if="invitation" type="button" class="primary" @click="copy">Скопировать</button>
-            <button v-else type="button" class="primary" @click="command('invite')">{{ state.role === 'master' ? 'Добавить реплику' : 'Создать мастер и приглашение' }}</button>
+            <button v-if="state.pending" type="button" @click="command('cancel')">{{ t('Отменить приглашение') }}</button>
+            <button v-if="invitation" type="button" class="primary" @click="copy">{{ t('Скопировать') }}</button>
+            <button v-else type="button" class="primary" @click="command('invite')">{{ state.role === 'master' ? t('Добавить реплику') : t('Создать мастер и приглашение') }}</button>
           </div>
-          <button v-if="state.role === 'master' && !state.peers.length" type="button" @click="command('reset')">Вернуть самостоятельный режим</button>
+          <button v-if="state.role === 'master' && !state.peers.length" type="button" @click="command('reset')">{{ t('Вернуть самостоятельный режим') }}</button>
           </template>
 
         </template>
@@ -197,16 +198,16 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
           </label>
           <template v-if="preview">
             <h3>Мастер {{ preview.address }} · порт 9443</h3>
-            <p>Отпечаток центра сертификации SHA-256</p>
+            <p>{{ t('Отпечаток центра сертификации SHA-256') }}</p>
             <code>{{ preview.fingerprint }}</code>
             <p>После подключения правила и учётные записи будут управляться мастером. Пакеты DNS-событий из очереди отправятся на мастер. Локальные сеансы завершатся.</p>
-            <button type="button" class="primary" @click="command('join')">Подключить реплику</button>
+            <button type="button" class="primary" @click="command('join')">{{ t('Подключить реплику') }}</button>
           </template>
-          <button v-else type="button" class="primary" :disabled="!pasted.trim()" @click="command('preview')">Проверить приглашение</button>
+          <button v-else type="button" class="primary" :disabled="!pasted.trim()" @click="command('preview')">{{ t('Проверить приглашение') }}</button>
         </template>
       </fieldset>
       <details>
-        <summary>Установка и обновление</summary>
+        <summary>{{ t('Установка и обновление') }}</summary>
         <p>При установке выберите локальную базу, внешний ClickHouse, реплику без базы или работу без аналитики. Для подключения реплики создайте приглашение на мастере.</p>
         <p>Обновляйте по одному серверу. Сначала реплику, затем мастер. Перед каждым шагом проверьте второй DNS с клиентской машины и сохраните резервную копию.</p>
         <p>После обновления проверьте версию, связь, применение настроек и доставку событий. При сбое верните предыдущую совместимую сборку. ClickHouse обновляется отдельно.</p>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { ref } from 'vue'
+import LanguagePicker from './LanguagePicker.vue'
 import ThemePicker from './ThemePicker.vue'
 import { applyTheme, savedTheme } from './theme'
 
@@ -81,10 +83,10 @@ async function signIn() {
   <main class="login-screen">
     <header class="login-header">
       <div class="login-brand">
-        <img class="kontur-symbol" src="/favicon.svg" alt="" aria-hidden="true" width="34" height="34">
+        <img class="kontur-symbol" src="/assets/kontur-mark.svg" alt="" aria-hidden="true" width="34" height="34">
         Контур DNS
       </div>
-      <ThemePicker v-model="theme" />
+      <div class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></div>
     </header>
 
     <div class="login-art" aria-hidden="true">
@@ -120,27 +122,27 @@ async function signIn() {
         </g>
       </svg>
       <div class="route">
-        <span>Клиенты</span><i></i><span>Резолвер</span><i></i><span>Апстримы</span>
+        <span>{{ t('Клиенты') }}</span><i></i><span>{{ t('Резолвер') }}</span><i></i><span>{{ t('Апстримы') }}</span>
       </div>
     </div>
 
     <section class="login-card" aria-labelledby="login-heading">
       <div class="login-inner">
-        <h1 id="login-heading">{{ challenge ? 'Подтверждение входа' : 'Вход в панель' }}</h1>
-        <p class="login-caption">{{ challenge ? (recoveryMode ? 'Введите один из сохранённых резервных кодов. Каждый код работает один раз.' : 'Введите шестизначный код из приложения аутентификации.') : 'Управление DNS-сервером' }}</p>
+        <h1 id="login-heading">{{ challenge ? t('Подтверждение входа') : t('Вход в панель') }}</h1>
+        <p class="login-caption">{{ challenge ? (recoveryMode ? t('Введите один из сохранённых резервных кодов. Каждый код работает один раз.') : t('Введите шестизначный код из приложения аутентификации.')) : t('Управление DNS-сервером') }}</p>
         <form class="login-form" :aria-busy="submitting" @submit.prevent="signIn">
           <template v-if="!challenge">
-          <label for="login-username">Имя пользователя</label>
+          <label for="login-username">{{ t('Имя пользователя') }}</label>
           <input id="login-username" v-model="username" name="username" autocomplete="username"
                  placeholder="admin" autocapitalize="none" spellcheck="false" required :disabled="submitting">
 
-          <label for="login-password">Пароль</label>
+          <label for="login-password">{{ t('Пароль') }}</label>
           <div class="login-password">
             <input id="login-password" ref="passwordInput" v-model="password" :type="revealed ? 'text' : 'password'"
                    name="password" autocomplete="current-password" required :disabled="submitting"
                    :aria-describedby="error ? 'login-error' : undefined">
             <button type="button" class="login-password-toggle" :disabled="submitting"
-                    :aria-pressed="revealed" aria-label="Показывать пароль" @click="revealed = !revealed">
+                    :aria-pressed="revealed" :aria-label="t('Показывать пароль')" @click="revealed = !revealed">
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
                 <circle cx="12" cy="12" r="3" />
@@ -150,7 +152,7 @@ async function signIn() {
           </div>
           </template>
           <template v-else>
-            <label for="login-code">{{ recoveryMode ? 'Резервный код' : 'Код подтверждения' }}</label>
+            <label for="login-code">{{ recoveryMode ? t('Резервный код') : t('Код подтверждения') }}</label>
             <input id="login-code" ref="codeInput" v-model="code" name="one-time-code"
                    :inputmode="recoveryMode ? 'text' : 'numeric'" autocomplete="one-time-code"
                    :maxlength="recoveryMode ? 32 : 6" :pattern="recoveryMode ? undefined : '[0-9]{6}'"
@@ -158,12 +160,12 @@ async function signIn() {
                    required :disabled="submitting" :aria-describedby="error ? 'login-error' : undefined">
             <button type="button" class="login-alternative" :disabled="submitting"
                     @click="recoveryMode = !recoveryMode; code = ''; error = ''; codeInput?.focus()">
-              {{ recoveryMode ? 'Использовать приложение' : 'Использовать резервный код' }}
+              {{ recoveryMode ? t('Использовать приложение') : t('Использовать резервный код') }}
             </button>
           </template>
-          <p v-if="error" id="login-error" class="login-error" role="alert">{{ error }}</p>
+          <p v-if="error" id="login-error" class="login-error" role="alert">{{ t(error) }}</p>
           <button type="submit" class="primary login-submit" :disabled="submitting">
-            {{ submitting ? 'Проверяем…' : (challenge ? 'Подтвердить вход' : 'Войти') }}
+            {{ submitting ? t('Проверяем…') : (challenge ? t('Подтвердить вход') : t('Войти')) }}
             <svg v-if="!submitting" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 12h16m-7-7 7 7-7 7" />
             </svg>
@@ -361,4 +363,8 @@ async function signIn() {
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
 @keyframes orbit { from { transform: rotate(-300deg); } }
 @keyframes unfurl { from { transform: scale(.91) rotate(-22deg); opacity: .25; } }
+</style>
+
+<style scoped>
+.login-tools { display: flex; gap: 6px; align-items: center; }
 </style>

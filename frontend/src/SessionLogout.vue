@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { ref } from 'vue'
 import { confirmNavigation } from './navigation'
 
@@ -26,7 +27,7 @@ async function signOut() {
 
 <template>
   <button type="button" class="theme-switch" :disabled="submitting" @click="signOut">
-    {{ submitting ? 'Выходим…' : 'Выйти' }}
+    {{ submitting ? t('Выходим…') : t('Выйти') }}
   </button>
   <span v-if="error" class="error" role="alert">{{ error }}</span>
 </template>

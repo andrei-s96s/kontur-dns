@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { language, locale, t } from './locale'
+
+const props = defineProps<{ hours: string; rows?: { name: string; count: number }[] }>()
+const copy = computed(() => language.value === 'en' ? {
+  title: 'Response quality', close: 'Close', codes: ['Server failure', 'Request declined', 'Name does not exist'],
+  note: 'REFUSED and NXDOMAIN can be expected responses. A dash means the code was not reported.',
+} : {
+  title: 'Качество ответов', close: 'Закрыть', codes: ['Сбой сервера', 'Отказ в обработке', 'Имя не существует'],
+  note: 'REFUSED и NXDOMAIN могут быть штатными ответами. Прочерк означает, что код не попал в сводку.',
+})
+const codes = ['SERVFAIL', 'REFUSED', 'NXDOMAIN']
+const period = computed(() => t(props.hours === '6' ? '6 часов' : props.hours === '168' ? '7 дней' : '24 часа'))
+const counts = computed(() => new Map(props.rows?.map(row => [row.name, row.count])))
+function amount(code: string) {
+  const value = counts.value.get(code)
+  return value == null ? '—' : value.toLocaleString(locale())
+}
+</script>
+
+<template>
+  <button type="button" class="quality-trigger" popovertarget="response-quality-popover">{{ copy.title }}</button>
+  <section id="response-quality-popover" popover class="panel response-quality" aria-labelledby="response-quality-heading">
+    <div class="panel-heading"><h2 id="response-quality-heading">{{ copy.title }}</h2><span>{{ period }}</span></div>
+    <dl>
+      <div v-for="(code, i) in codes" :key="code">
+        <dt><code>{{ code }}</code><span>{{ copy.codes[i] }}</span></dt>
+        <dd>{{ amount(code) }}</dd>
+      </div>
+    </dl>
+    <p>{{ copy.note }}</p>
+    <button type="button" popovertarget="response-quality-popover" popovertargetaction="hide">{{ copy.close }}</button>
+  </section>
+</template>
+
+<style scoped>
+.response-quality { margin: auto; color: var(--text); width: min(350px, calc(100vw - 24px)); box-sizing: border-box; max-height: calc(100dvh - 24px); overflow: auto; }
+.response-quality::backdrop { background: #0005; }
+.response-quality > button { margin-top: 10px; }
+.console button.quality-trigger { padding: 0; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: .78rem; line-height: 1.4; text-decoration: underline; }
+dl { margin: 6px 0; }
+dl > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
+dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+dt span, p { color: var(--muted); font-size: .78rem; }
+dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+p { margin: 8px 0 0; }
+</style>

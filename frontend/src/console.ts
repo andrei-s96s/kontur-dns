@@ -1,3 +1,7 @@
+import ResponseQuality from './ResponseQuality.vue'
+import DashboardNodes from './DashboardNodes.vue'
+import { language, locale, t } from './locale'
+import LanguagePicker from './LanguagePicker.vue'
 import Cluster from './Cluster.vue'
 import Guide from './Guide.vue'
 import Retention from './Retention.vue'
@@ -217,10 +221,10 @@ const sectionPath = (id: string) => id === 'overview' ? '/' : '/' + id
 const newServer = () => ({ address: '', port: 53 })
 
 const api = import.meta.env.VITE_API_URL ?? ''
-const formatNumber = new Intl.NumberFormat('ru-RU')
-const formatTime = new Intl.DateTimeFormat('ru-RU', {
+const formatNumber = { format: (value: number) => new Intl.NumberFormat(locale()).format(value) }
+const formatTime = { format: (value: Date) => new Intl.DateTimeFormat(locale(), {
   day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-})
+}).format(value) }
 type ChartPoint = { x: number; y: number }
 
 // A missing observation is a gap, not a measured zero or an interpolated value.
@@ -278,7 +282,7 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { Guide, Cluster, Retention, Journal, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
+  components: { ResponseQuality, DashboardNodes, Guide, Cluster, Retention, Journal, LanguagePicker, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
   data: () => ({
     api,
     sections,
@@ -370,6 +374,8 @@ export default defineComponent({
     report: null as TrafficReport | null,
     dashboardStats: null as DashboardStats | null,
     dashboardError: false,
+    dashboardRequest: 0,
+    dashboardHours: "",
     selectedBucket: null as string | null,
     storage: { host: '', port: 8443, username: '', password: '', secure: true, database: 'dns_security',
       reader_username: '', reader_password: '', writer_username: '', writer_password: '' },
@@ -377,8 +383,9 @@ export default defineComponent({
     saving: false,
   }),
   computed: {
+    language() { return language.value },
     currentTitle() {
-      return sections.find(item => item.id === this.section)?.title ?? 'Обзор'
+      return t(sections.find(item => item.id === this.section)?.title ?? 'Обзор')
     },
     profilePasswordRequired() {
       return this.profileDraft.username !== this.currentUsername || !!this.profileDraft.new_password
@@ -393,9 +400,9 @@ export default defineComponent({
       ]
       const query = this.menuQuery.trim().toLowerCase()
       return groups.map(group => ({
-        ...group, items: group.ids.map(id => sections.find(item => item.id === id)!)
+        ...group, title: t(group.title), items: group.ids.map(id => sections.find(item => item.id === id)!)
           .filter(item => this.canViewSection(item.id)
-            && [item.title, item.id, group.title].some(label => label.toLowerCase().includes(query))),
+            && [item.title, t(item.title), item.id, group.title, t(group.title)].some(label => label.toLowerCase().includes(query))).map(item => ({ ...item, title: t(item.title) })),
       })).filter(group => group.items.length)
     },
     canReadDns() {
@@ -468,7 +475,7 @@ export default defineComponent({
     },
     runtimeRateLabel() {
       if (this.runtime?.state !== 'running' || this.runtimeQps === null) return ''
-      return `${this.runtimeQps.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} запр./с`
+      return `${this.runtimeQps.toLocaleString(locale(), { maximumFractionDigits: 1 })} ${t('запр./с')}`
     },
     peakQps() {
       return Math.max(0, ...this.qpsHistory.map(sample => sample.rate))
@@ -585,6 +592,7 @@ export default defineComponent({
     window.clearInterval(this.poll)
   },
   methods: {
+    t,
     newServer,
     newUpstream(): UpstreamServer {
       return { ...newServer(), transport: 'auto', priority: 'primary' }
@@ -1552,12 +1560,18 @@ export default defineComponent({
       return 'rcode-other'
     },
     async loadDashboard() {
+      const request = ++this.dashboardRequest
+      const hours = this.hours
       this.dashboardError = false
       try {
-        const response = await fetch(`${api}/api/v1/analytics/dashboard?hours=${this.hours}`)
+        const response = await fetch(`${api}/api/v1/analytics/dashboard?hours=${hours}`)
         if (!response.ok) throw new Error()
-        this.dashboardStats = await response.json()
+        const stats = await response.json()
+        if (request !== this.dashboardRequest) return
+        this.dashboardHours = hours
+        this.dashboardStats = stats
       } catch {
+        if (request !== this.dashboardRequest) return
         this.dashboardStats = null
         this.dashboardError = true
       }

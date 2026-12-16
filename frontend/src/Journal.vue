@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { downloadCsv } from './download'
 
@@ -75,13 +76,13 @@ const loading = ref(false)
 let historyWindow: { start: string; end: string } | undefined
 let currentRequest: AbortController | undefined
 let filterTimer: number | undefined
-const formatNumber = new Intl.NumberFormat('ru-RU')
+const formatNumber = { format: (value: number) => new Intl.NumberFormat(locale()).format(value) }
 const rangeParams = computed(() => new URLSearchParams(props.range))
 const historyInterval = computed(() => {
   const start = new Date(rangeParams.value.get('start') ?? '')
   const end = new Date(rangeParams.value.get('end') ?? '')
   if (Number.isNaN(+start) || Number.isNaN(+end) || end < start) return 'Некорректный интервал'
-  const format = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' })
+  const format = new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'medium' })
   return format.formatRange(start, end)
 })
 const historyFilters = computed(() => {
@@ -196,13 +197,13 @@ function responseSource(row: Entry) {
   return 'Нет данных'
 }
 const timestamp = (value: string | number) => new Date(typeof value === 'number' && value < 20_000_000_000 ? value * 1000 : value)
-const detailTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'medium' })
-const auditTime = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'medium' })
+const detailTime = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'medium' }).format(value) }
+const auditTime = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'medium' }).format(value) }
 function auditTimestamp(value: Entry['time']) {
   const date = timestamp(value)
   return Number.isNaN(+date) ? '—' : auditTime.format(date)
 }
-const latency = (row: Entry) => row.latency_ms == null ? '—' : row.latency_ms.toFixed(2) + ' мс'
+const latency = (row: Entry) => row.latency_ms == null ? '—' : new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(row.latency_ms) + ' ' + t('мс')
 const upstreamDetails = (row: Entry) => (row.upstream_servers ?? []).map((server, index) => {
   const ms = row.upstream_latency_ms?.[index]
   return server + (ms != null && ms > 0 ? ` · ${ms.toFixed(2)} мс` : '')
@@ -441,25 +442,25 @@ onUnmounted(() => {
     <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
     <template v-else>
       <div class="journal-toolbar">
-        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? 'запросов' : 'действий' }}{{ isHistory ? ' на странице' : '' }}</span></p>
+        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : 'действий' }}{{ isHistory ? ' на странице' : '' }}</span></p>
         <div class="controls">
           <template v-if="kind === 'queries' && !range">
-            <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">Последние</button>
-            <button type="button" :aria-pressed="isHistory" @click="setMode('history')">История</button>
+            <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">{{ t('Последние') }}</button>
+            <button type="button" :aria-pressed="isHistory" @click="setMode('history')">{{ t('История') }}</button>
           </template>
           <label v-if="isHistory && !range" class="journal-select">Период
             <select v-model.number="historyDays">
-              <option :value="1">24 часа</option><option :value="7">7 дней</option>
-              <option :value="30">30 дней</option><option :value="90">Весь доступный период</option>
+              <option :value="1">{{ t('24 часа') }}</option><option :value="7">{{ t('7 дней') }}</option>
+              <option :value="30">{{ t('30 дней') }}</option><option :value="90">{{ t('Весь доступный период') }}</option>
             </select>
           </label>
           <label v-if="isHistory" class="journal-select">На странице
             <select v-model.number="pageSize"><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select>
           </label>
           <details class="journal-filter-menu">
-            <summary>Фильтры<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
+            <summary>{{ t('Фильтры') }}<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
             <div class="journal-filter-popover">
-              <label>Поиск по журналу<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? 'Домен, IP, правило, тип ответа…' : 'Любое поле события'"></label>
+              <label>{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
               <div v-for="(condition, index) in conditions" :key="condition.id" class="journal-condition">
                 <label>Поле
                   <select v-model="condition.field" @change="condition.operator = 'contains'">
@@ -468,46 +469,46 @@ onUnmounted(() => {
                 </label>
                 <label>Условие
                   <select v-model="condition.operator">
-                    <option value="contains">Содержит</option>
-                    <option value="not-contains">Не содержит</option>
-                    <option value="is">Равно</option>
-                    <option value="is-not">Не равно</option>
-                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="gt">Больше</option>
-                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="lt">Меньше</option>
+                    <option value="contains">{{ t('Содержит') }}</option>
+                    <option value="not-contains">{{ t('Не содержит') }}</option>
+                    <option value="is">{{ t('Равно') }}</option>
+                    <option value="is-not">{{ t('Не равно') }}</option>
+                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="gt">{{ t('Больше') }}</option>
+                    <option v-if="condition.field === 'latency' || condition.field === 'status'" value="lt">{{ t('Меньше') }}</option>
                   </select>
                 </label>
-                <label>Значение<input v-model="condition.value" type="text" maxlength="253" :aria-invalid="invalidNumericCondition(condition)">
+                <label>{{ t('Значение') }}<input v-model="condition.value" type="text" maxlength="253" :aria-invalid="invalidNumericCondition(condition)">
                   <small v-if="invalidNumericCondition(condition)" class="field-hint">Введите число для применения условия.</small>
                 </label>
                 <button type="button" class="quiet" :aria-label="'Удалить условие ' + (index + 1)" @click="conditions.splice(index, 1)">Удалить</button>
               </div>
               <div class="journal-condition-actions">
-                <button type="button" :disabled="conditions.length >= 8" @click="addCondition">Добавить условие</button>
-                <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">Сбросить</button>
+                <button type="button" :disabled="conditions.length >= 8" @click="addCondition">{{ t('Добавить условие') }}</button>
+                <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">{{ t('Сбросить') }}</button>
               </div>
               <p v-if="isHistory" class="field-hint">Условия применяются к сохранённой истории. Данные ответа и транспорт доступны в оперативном журнале.</p>
               <p v-else-if="kind === 'queries'" class="field-hint">Поиск в последних запросах охватывает текущую выборку. Для поиска за период откройте историю.</p>
               <p v-else-if="conditions.length" class="field-hint">Условия применяются к загруженным событиям.</p>
             </div>
           </details>
-          <button v-if="kind === 'queries'" type="button" :disabled="failed || loading || !enabled || !lines.length" @click="exportQueries">{{ isHistory ? 'CSV этой страницы' : 'Скачать CSV' }}</button>
-          <button v-if="!isHistory" type="button" :aria-pressed="paused" @click="toggleUpdates">{{ paused ? 'Продолжить' : 'Пауза' }}</button>
-          <button type="button" :disabled="loading" @click="refresh">Обновить</button>
+          <button v-if="kind === 'queries'" type="button" :disabled="failed || loading || !enabled || !lines.length" @click="exportQueries">{{ isHistory ? t('CSV этой страницы') : t('Скачать CSV') }}</button>
+          <button v-if="!isHistory" type="button" :aria-pressed="paused" @click="toggleUpdates">{{ paused ? t('Продолжить') : t('Пауза') }}</button>
+          <button type="button" :disabled="loading" @click="refresh">{{ t('Обновить') }}</button>
         </div>
       </div>
       <div class="journal-meta" :class="{ 'journal-meta-stable': kind === 'queries' }">
-      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)"> · Автообновление приостановлено</template></p>
+      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)">{{ t(' · Автообновление приостановлено') }}</template></p>
       <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
       </div>
       <template v-if="kind !== 'queries'">
-      <p v-if="failed" class="empty-state" role="status">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
-      <p v-else-if="enabled === null" class="empty-state" role="status">Загружаем журнал…</p>
-      <p v-else-if="enabled === false" class="empty-state">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
-      <p v-else-if="!visible.length" class="empty-state">Нет записей для отображения.</p>
+      <p v-if="failed" class="empty-state" role="status">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.') : t('Не удалось загрузить журнал.') }}</p>
+      <p v-else-if="enabled === null" class="empty-state" role="status">{{ t('Загружаем журнал…') }}</p>
+      <p v-else-if="enabled === false" class="empty-state">{{ t('Сбор запросов выключен.') }} <a href="/logs">{{ t('Открыть настройки журналирования') }}</a></p>
+      <p v-else-if="!visible.length" class="empty-state">{{ t('Нет записей для отображения.') }}</p>
       </template>
       <div v-if="kind === 'queries' || (!failed && enabled && visible.length)" class="journal-scroll"
           :class="{ 'journal-scroll-stable': kind === 'queries' }" tabindex="0"
-          role="region" :aria-label="kind === 'queries' ? 'Таблица DNS-запросов' : 'Таблица действий пользователей'">
+          role="region" :aria-label="kind === 'queries' ? t('Таблица DNS-запросов') : t('Таблица действий пользователей')">
         <table class="journal-table">
           <colgroup v-if="kind === 'queries'">
             <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
@@ -515,34 +516,34 @@ onUnmounted(() => {
           </colgroup>
           <colgroup v-else><col class="col-audit-time"><col class="col-audit-actor"><col class="col-audit-action"><col class="col-audit-status"></colgroup>
           <thead><tr v-if="kind === 'queries'">
-            <th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">DNS-запрос</th><th scope="col">Категория · правило</th>
-            <th scope="col">Ответ DNS</th><th scope="col">Источник ответа</th><th scope="col">Задержка</th>
+            <th scope="col">{{ t('Время') }}</th><th scope="col">{{ t('Клиент') }}</th><th scope="col">{{ t('DNS-запрос') }}</th><th scope="col">{{ t('Категория · правило') }}</th>
+            <th scope="col">{{ t('Ответ DNS') }}</th><th scope="col">{{ t('Источник ответа') }}</th><th scope="col">{{ t('Задержка') }}</th>
           </tr><tr v-else>
-            <th scope="col">Дата и время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
+            <th scope="col">{{ t('Дата и время') }}</th><th scope="col">{{ t('Кто') }}</th><th scope="col">{{ t('Действие') }}</th><th scope="col">{{ t('Результат') }}</th>
           </tr></thead>
           <tbody>
           <tr v-if="kind === 'queries' && (failed || enabled !== true || !visible.length)" class="journal-status-row">
             <td colspan="7"><div class="journal-table-state" role="status">
-              <p v-if="failed">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
-              <p v-else-if="enabled === null">Загружаем журнал…</p>
-              <p v-else-if="!enabled">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
-              <p v-else>Нет записей для отображения.</p>
+              <p v-if="failed">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.') : t('Не удалось загрузить журнал.') }}</p>
+              <p v-else-if="enabled === null">{{ t('Загружаем журнал…') }}</p>
+              <p v-else-if="!enabled">{{ t('Сбор запросов выключен.') }} <a href="/logs">{{ t('Открыть настройки журналирования') }}</a></p>
+              <p v-else>{{ t('Нет записей для отображения.') }}</p>
             </div></td>
           </tr>
           <template v-else>
           <tr v-for="(row, index) in visible" :key="row.event_id ?? index" :class="{ 'query-row': kind === 'queries' }"
               @click="kind === 'queries' && openDetails(row)">
             <template v-if="kind === 'queries'">
-              <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
+              <td><time>{{ timestamp(row.time).toLocaleTimeString(locale()) }}</time></td>
               <td><button v-if="row.client" type="button" class="query-link client-link" aria-haspopup="dialog" @click.stop="openClient(row)"><code>{{ row.client }}</code></button><span v-else>—</span><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
               <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code :title="row.name">{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
               <td class="policy-cell">
-                <div v-if="categories(row).length" class="category-labels"><span>Категория</span>{{ categories(row).join(' · ') }}</div>
-                <div v-if="verdict(row)" class="policy-label"><span>Политика</span>{{ verdict(row) }}</div>
-                <span v-if="!categories(row).length && !verdict(row)" class="muted">Без совпадений</span>
+                <div v-if="categories(row).length" class="category-labels"><span>{{ t('Категория') }}</span>{{ categories(row).join(' · ') }}</div>
+                <div v-if="verdict(row)" class="policy-label"><span>{{ t('Политика') }}</span>{{ verdict(row) }}</div>
+                <span v-if="!categories(row).length && !verdict(row)" class="muted">{{ t('Без совпадений') }}</span>
               </td>
               <td><strong>{{ row.rcode }}</strong><small v-if="row.answers?.length" class="journal-subline"><code>{{ row.answers[0].data }}</code><span v-if="row.answers.length > 1"> +{{ row.answers.length - 1 }}</span></small></td>
-              <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ responseSource(row) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
+              <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ t(responseSource(row)) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
               <td>{{ latency(row) }}</td>
             </template><template v-else>
               <td><time :datetime="typeof row.time === 'string' ? row.time : undefined">{{ auditTimestamp(row.time) }}</time></td>
@@ -552,9 +553,9 @@ onUnmounted(() => {
         </table>
       </div>
       <div v-if="!failed && (isHistory ? page > 1 || nextCursor : pages > 1)" class="controls">
-        <button type="button" :disabled="page === 1 || loading" @click="turnPage(-1)">Назад</button>
-        <span>{{ isHistory ? 'Страница ' + page : page + ' / ' + pages }}</span>
-        <button type="button" :disabled="loading || (isHistory ? !nextCursor : page === pages)" @click="turnPage(1)">Далее</button>
+        <button type="button" :disabled="page === 1 || loading" @click="turnPage(-1)">{{ t('Назад') }}</button>
+        <span>{{ isHistory ? t('Страница ') + page : page + ' / ' + pages }}</span>
+        <button type="button" :disabled="loading || (isHistory ? !nextCursor : page === pages)" @click="turnPage(1)">{{ t('Далее') }}</button>
       </div>
     </template>
     <dialog v-if="kind === 'queries'" ref="clientDialog" class="query-detail" aria-labelledby="client-detail-title" @close="closeClient">
@@ -562,46 +563,46 @@ onUnmounted(() => {
         <header class="query-detail-heading">
           <div class="query-detail-title-block">
             <h2 id="client-detail-title">Клиент {{ clientRow.client }}</h2>
-            <p v-if="clientGroup(clientRow)" class="detail-client">Группа в выбранном запросе: {{ clientGroup(clientRow) }}</p>
+            <p v-if="clientGroup(clientRow)" class="detail-client">{{ t('Группа в выбранном запросе: ') }}{{ clientGroup(clientRow) }}</p>
           </div>
-          <button class="detail-close" type="button" aria-label="Закрыть карточку клиента" autofocus @click="clientDialog?.close()">×</button>
+          <button class="detail-close" type="button" :aria-label="t('Закрыть карточку клиента')" autofocus @click="clientDialog?.close()">×</button>
         </header>
         <section class="client-detail-body">
           <div v-if="clientError" role="alert">
-            <p>Не удалось загрузить сведения о клиенте.</p>
-            <button type="button" @click="openClient(clientRow)">Повторить</button>
+            <p>{{ t('Не удалось загрузить сведения о клиенте.') }}</p>
+            <button type="button" @click="openClient(clientRow)">{{ t('Повторить') }}</button>
           </div>
-          <p v-else-if="!clientDetails" role="status">Загружаем сведения о клиенте…</p>
+          <p v-else-if="!clientDetails" role="status">{{ t('Загружаем сведения о клиенте…') }}</p>
           <template v-else>
             <dl class="query-facts client-facts">
-              <div><dt>Действующая группа</dt><dd>{{ clientDetails.group ?? 'Без группы' }}</dd></div>
-              <div><dt>Профиль фильтрации</dt><dd>{{ clientDetails.profile ?? 'Не назначен' }}</dd></div>
+              <div><dt>{{ t('Действующая группа') }}</dt><dd>{{ clientDetails.group ?? t('Без группы') }}</dd></div>
+              <div><dt>{{ t('Профиль фильтрации') }}</dt><dd>{{ clientDetails.profile ?? t('Не назначен') }}</dd></div>
             </dl>
             <div class="client-ptr">
-              <button type="button" :disabled="ptrBusy" @click="lookupClientName">{{ ptrBusy ? 'Ищем…' : 'Найти имя по PTR' }}</button>
-              <span v-if="ptrResult" role="status">{{ ptrResult }}</span>
+              <button type="button" :disabled="ptrBusy" @click="lookupClientName">{{ ptrBusy ? t('Ищем…') : t('Найти имя по PTR') }}</button>
+              <span v-if="ptrResult" role="status">{{ t(ptrResult) }}</span>
             </div>
-            <h3>Последние 24 часа</h3>
-            <p v-if="!clientDetails.summary" class="field-hint" role="status">История из ClickHouse сейчас недоступна.</p>
+            <h3>{{ t('Последние 24 часа') }}</h3>
+            <p v-if="!clientDetails.summary" class="field-hint" role="status">{{ t('История из ClickHouse сейчас недоступна.') }}</p>
             <template v-else>
               <dl class="query-facts client-facts client-metrics">
-                <div><dt>Запросы</dt><dd>{{ formatNumber.format(clientDetails.summary.total) }}</dd></div>
-                <div><dt>Блокировки</dt><dd>{{ formatNumber.format(clientDetails.summary.blocked) }}</dd></div>
+                <div><dt>{{ t('Запросы') }}</dt><dd>{{ formatNumber.format(clientDetails.summary.total) }}</dd></div>
+                <div><dt>{{ t('Блокировки') }}</dt><dd>{{ formatNumber.format(clientDetails.summary.blocked) }}</dd></div>
                 <div><dt>SERVFAIL</dt><dd>{{ formatNumber.format(clientDetails.summary.servfail) }}</dd></div>
                 <div><dt>REFUSED</dt><dd>{{ formatNumber.format(clientDetails.summary.refused) }}</dd></div>
-                <div><dt>Задержка p95</dt><dd>{{ clientDetails.summary.p95_ms == null ? '—' : formatNumber.format(clientDetails.summary.p95_ms) + ' мс' }}</dd></div>
+                <div><dt>{{ t('Задержка p95') }}</dt><dd>{{ clientDetails.summary.p95_ms == null ? '—' : formatNumber.format(clientDetails.summary.p95_ms) + ' ' + t('мс') }}</dd></div>
               </dl>
-              <p v-if="!clientDetails.events.length" class="field-hint">За этот период нет записей.</p>
+              <p v-if="!clientDetails.events.length" class="field-hint">{{ t('За этот период нет записей.') }}</p>
               <template v-else>
-                <h3>Недавние запросы</h3>
+                <h3>{{ t('Недавние запросы') }}</h3>
                 <ul class="client-recent">
                   <li v-for="(event, index) in clientDetails.events" :key="event.event_id ?? index">
                     <div><code>{{ event.name }}</code><small>{{ event.qtype }}<template v-if="event.rule_name"> · {{ event.rule_name }}</template></small></div>
-                    <strong>{{ event.action === 'block' ? 'Блокировка' : event.rcode }}</strong>
-                    <time>{{ timestamp(event.time).toLocaleTimeString('ru-RU') }}</time>
+                    <strong>{{ event.action === 'block' ? t('Блокировка') : event.rcode }}</strong>
+                    <time>{{ timestamp(event.time).toLocaleTimeString(locale()) }}</time>
                   </li>
                 </ul>
-                <a :href="clientHistoryLink">Открыть журнал клиента</a>
+                <a :href="clientHistoryLink">{{ t('Открыть журнал клиента') }}</a>
               </template>
             </template>
           </template>
@@ -618,59 +619,59 @@ onUnmounted(() => {
               <time>{{ detailTime.format(timestamp(selected.time)) }}</time>
             </div>
             <h2 id="query-detail-title">{{ selected.name }}</h2>
-            <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || 'DNS-запрос' }}</p>
-            <p v-if="selected.sensor" class="detail-client">Узел DNS · {{ selected.sensor }}</p>
-            <p v-if="clientGroup(selected)" class="detail-client">Группа «{{ clientGroup(selected) }}»</p>
+            <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || t('DNS-запрос') }}</p>
+            <p v-if="selected.sensor" class="detail-client">{{ t('Узел DNS · ') }}{{ selected.sensor }}</p>
+            <p v-if="clientGroup(selected)" class="detail-client">{{ t('Группа «') }}{{ clientGroup(selected) }}»</p>
           </div>
-          <button class="detail-close" type="button" aria-label="Закрыть карточку" autofocus @click="detailDialog?.close()">×</button>
+          <button class="detail-close" type="button" :aria-label="t('Закрыть карточку')" autofocus @click="detailDialog?.close()">×</button>
         </header>
 
-        <section class="answer-summary" :class="responseTone(selected.rcode)" aria-label="Результат DNS-запроса">
+        <section class="answer-summary" :class="responseTone(selected.rcode)" :aria-label="t('Результат DNS-запроса')">
           <div class="answer-summary-head">
-            <div><span>Ответ резолвера</span><strong>{{ selected.rcode || 'Без кода' }}</strong></div>
-            <div class="answer-latency"><span>Задержка</span><strong>{{ latency(selected) }}</strong></div>
+            <div><span>{{ t('Ответ резолвера') }}</span><strong>{{ selected.rcode || t('Без кода') }}</strong></div>
+            <div class="answer-latency"><span>{{ t('Задержка') }}</span><strong>{{ latency(selected) }}</strong></div>
           </div>
           <ul v-if="selected.answers?.length" class="query-answers">
             <li v-for="(answer, index) in selected.answers" :key="index">
               <div><span class="answer-type">{{ answer.type }}</span><code>{{ answer.name }}</code></div>
               <code class="answer-data">{{ answer.data }}</code>
-              <span v-if="answer.ttl != null" class="answer-ttl">TTL {{ answer.ttl }} с</span>
+              <span v-if="answer.ttl != null" class="answer-ttl">TTL {{ answer.ttl }}{{ t(' с') }}</span>
             </li>
           </ul>
-          <p v-else-if="selected.answers == null">Историческая запись содержит код ответа, но не сами DNS-записи.</p>
-          <p v-else-if="selected.rcode === 'NXDOMAIN' && policyOutcome(selected) === 'Заблокировано политикой'">Домен отклонён политикой: адресные записи не возвращались.</p>
-          <p v-else-if="selected.rcode === 'NXDOMAIN'">Домен не существует, поэтому DNS-записей нет.</p>
-          <p v-else-if="selected.rcode === 'NOERROR'">Записей запрошенного типа нет.</p>
-          <p v-else>В ответе нет DNS-записей.</p>
+          <p v-else-if="selected.answers == null">{{ t('Историческая запись содержит код ответа, но не сами DNS-записи.') }}</p>
+          <p v-else-if="selected.rcode === 'NXDOMAIN' && policyOutcome(selected) === 'Заблокировано политикой'">{{ t('Домен отклонён политикой: адресные записи не возвращались.') }}</p>
+          <p v-else-if="selected.rcode === 'NXDOMAIN'">{{ t('Домен не существует, поэтому DNS-записей нет.') }}</p>
+          <p v-else-if="selected.rcode === 'NOERROR'">{{ t('Записей запрошенного типа нет.') }}</p>
+          <p v-else>{{ t('В ответе нет DNS-записей.') }}</p>
         </section>
 
         <div class="query-detail-grid">
           <section class="query-detail-card">
-            <span class="detail-section-label">Источник ответа</span>
-            <strong>{{ responseSource(selected) }}</strong>
-            <small v-if="selected.upstream_servers?.length">DNS-серверы: {{ upstreamDetails(selected) }}</small>
-            <small v-else-if="selected.cache_hit === true || selected.cache_hit === 1">Ответ взят из пакетного кэша.</small>
-            <small v-else-if="selected.outgoing_queries === 0">Внешний запрос для этого ответа не понадобился.</small>
+            <span class="detail-section-label">{{ t('Источник ответа') }}</span>
+            <strong>{{ t(responseSource(selected)) }}</strong>
+            <small v-if="selected.upstream_servers?.length">{{ t('DNS-серверы: ') }}{{ upstreamDetails(selected) }}</small>
+            <small v-else-if="selected.cache_hit === true || selected.cache_hit === 1">{{ t('Ответ взят из пакетного кэша.') }}</small>
+            <small v-else-if="selected.outgoing_queries === 0">{{ t('Внешний запрос для этого ответа не понадобился.') }}</small>
           </section>
           <section class="query-detail-card" :class="{ 'policy-blocked': policyOutcome(selected) === 'Заблокировано политикой' }">
-            <span class="detail-section-label">Решение политики</span>
-            <strong>{{ policyOutcome(selected) === '—' ? 'Без совпадений' : policyOutcome(selected) }}</strong>
-            <small>{{ verdict(selected) || 'Правило DNS не применялось.' }}</small>
-            <small v-if="categories(selected).length">Категории: {{ categories(selected).join(' · ') }}</small>
+            <span class="detail-section-label">{{ t('Решение политики') }}</span>
+            <strong>{{ policyOutcome(selected) === '—' ? t('Без совпадений') : t(policyOutcome(selected)) }}</strong>
+            <small>{{ verdict(selected) || t('Правило DNS не применялось.') }}</small>
+            <small v-if="categories(selected).length">{{ t('Категории: ') }}{{ categories(selected).join(' · ') }}</small>
           </section>
         </div>
-        <nav v-if="canWrite && selected.name" class="query-rule-actions" aria-label="Создать правило для домена">
-          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=allow'">Разрешить домен</a>
-          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=block'">Блокировать домен</a>
-          <p class="field-hint">Правило вступит в силу после сохранения черновика.</p>
+        <nav v-if="canWrite && selected.name" class="query-rule-actions" :aria-label="t('Создать правило для домена')">
+          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=allow'">{{ t('Разрешить домен') }}</a>
+          <a :href="'/rules?new_domain=' + encodeURIComponent(selected.name) + '&action=block'">{{ t('Блокировать домен') }}</a>
+          <p class="field-hint">{{ t('Правило вступит в силу после сохранения черновика.') }}</p>
         </nav>
 
         <details class="query-technical-details">
-          <summary>Сетевые сведения</summary>
+          <summary>{{ t('Сетевые сведения') }}</summary>
           <dl class="query-facts">
-            <div><dt>Пакетный кэш</dt><dd>{{ selected.cache_hit == null ? 'Нет данных' : selected.cache_hit ? 'Попадание' : 'Промах' }}</dd></div>
-            <div v-if="selected.outgoing_queries != null"><dt>Запросы к внешним DNS</dt><dd>{{ selected.outgoing_queries }}</dd></div>
-            <div v-if="selected.resolver"><dt>Резолвер</dt><dd><code>{{ selected.resolver }}</code></dd></div>
+            <div><dt>{{ t('Пакетный кэш') }}</dt><dd>{{ selected.cache_hit == null ? t('Нет данных') : selected.cache_hit ? t('Попадание') : t('Промах') }}</dd></div>
+            <div v-if="selected.outgoing_queries != null"><dt>{{ t('Запросы к внешним DNS') }}</dt><dd>{{ selected.outgoing_queries }}</dd></div>
+            <div v-if="selected.resolver"><dt>{{ t('Резолвер') }}</dt><dd><code>{{ selected.resolver }}</code></dd></div>
           </dl>
         </details>
       </template>
