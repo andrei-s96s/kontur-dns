@@ -241,11 +241,15 @@ def query_history(period: dict[str, int], blocked: bool, domain: str, client: st
     except Exception as error:
         raise HTTPException(status_code=503, detail="dns_history_unavailable") from error
     events = []
+    # One entry per distinct address on this page only (at most HISTORY_LIMIT).
+    client_labels: dict[str, str] = {}
     for when, client, domain, qtype, rcode, action, categories, rule, cache, upstreams, upstream_latency, outgoing, latency, *cursor in rows[:size]:
-        address = IPv6Address(client)
+        if client not in client_labels:
+            address = IPv6Address(client)
+            client_labels[client] = str(address.ipv4_mapped or address)
         events.append({
             "time": when.replace(tzinfo=UTC),
-            "client": str(address.ipv4_mapped or address),
+            "client": client_labels[client],
             "name": domain,
             "qtype": qtype,
             "rcode": rcode,

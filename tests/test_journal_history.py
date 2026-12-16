@@ -85,3 +85,21 @@ def test_client_details_uses_most_specific_applied_group_and_exact_ip(monkeypatc
 def test_history_rejects_invalid_numeric_filters(field, value):
     with pytest.raises(ValidationError):
         journals.HistoryCondition(field=field, operator="gt", value=value)
+
+
+def test_client_labels_are_reused_only_within_visible_page(monkeypatch):
+    now = datetime.now(UTC)
+    clients = ["::ffff:192.0.2.1", "2001:db8::1"] * 10 + ["2001:db8::2"]
+    rows = [
+        (now, client, "example.test", "A", "NOERROR", "allow", [], "", 0,
+         [], [], 1, 1.5, 123, str(UUID(int=i)), "Group")
+        for i, client in enumerate(clients)
+    ]
+    query = Mock(return_value=SimpleNamespace(result_rows=rows))
+    monkeypatch.setattr(journals.storage, "client", lambda: SimpleNamespace(query=query))
+    parse = Mock(wraps=journals.IPv6Address)
+    monkeypatch.setattr(journals, "IPv6Address", parse)
+    for request in (1, 2):
+        result = journals.query_history({}, False, "", page=journals.JournalHistory())
+        assert [row["client"] for row in result["events"]] == ["192.0.2.1", "2001:db8::1"] * 10
+        assert parse.call_count == 2 * request

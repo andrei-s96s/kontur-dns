@@ -1,16 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="tile" x1="8" y1="4" x2="57" y2="62" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#173b2a"/>
-      <stop offset="1" stop-color="#101713"/>
-    </linearGradient>
-    <linearGradient id="signal" x1="17" y1="20" x2="47" y2="46" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#a3e7ad"/>
-      <stop offset="1" stop-color="#45bd72"/>
+    <linearGradient id="iris" x1="5" y1="3" x2="60" y2="68" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ded5ff"/>
+      <stop offset=".58" stop-color="#a89bff"/>
+      <stop offset="1" stop-color="#83e3f5"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#tile)"/>
-  <path d="M32 11 49 17v13c0 11-7.4 18.5-17 23-9.6-4.5-17-12-17-23V17l17-6Z" fill="#14251b" stroke="#397f51" stroke-width="1.5"/>
-  <path d="M23 24h18M23 32h12M23 40h18" fill="none" stroke="url(#signal)" stroke-linecap="round" stroke-width="4"/>
-  <circle cx="41" cy="32" r="2" fill="#d9f8df"/>
+  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#iris)" stroke="#8271c4" stroke-width="2"/>
+  <g fill="none" stroke="#151230" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M42 15H27L15 27v16l7 7h21"/>
+    <path d="M36 24h-5l-7 7v8l3 3h10l8-8"/>
+  </g>
+  <circle cx="46" cy="32" r="4.5" fill="#151230"/>
 </svg>

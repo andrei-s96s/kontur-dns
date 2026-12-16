@@ -495,31 +495,47 @@ onUnmounted(() => {
           <button type="button" :disabled="loading" @click="refresh">Обновить</button>
         </div>
       </div>
+      <div class="journal-meta" :class="{ 'journal-meta-stable': kind === 'queries' }">
       <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)"> · Автообновление приостановлено</template></p>
       <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
+      </div>
+      <template v-if="kind !== 'queries'">
       <p v-if="failed" class="empty-state" role="status">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
       <p v-else-if="enabled === null" class="empty-state" role="status">Загружаем журнал…</p>
       <p v-else-if="enabled === false" class="empty-state">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
       <p v-else-if="!visible.length" class="empty-state">Нет записей для отображения.</p>
-      <div v-else class="journal-scroll" tabindex="0">
+      </template>
+      <div v-if="kind === 'queries' || (!failed && enabled && visible.length)" class="journal-scroll"
+          :class="{ 'journal-scroll-stable': kind === 'queries' }" tabindex="0"
+          role="region" :aria-label="kind === 'queries' ? 'Таблица DNS-запросов' : 'Таблица действий пользователей'">
         <table class="journal-table">
           <colgroup v-if="kind === 'queries'">
             <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
             <col class="col-answer"><col class="col-source"><col class="col-latency">
           </colgroup>
-          <colgroup v-else><col><col><col><col></colgroup>
+          <colgroup v-else><col class="col-audit-time"><col class="col-audit-actor"><col class="col-audit-action"><col class="col-audit-status"></colgroup>
           <thead><tr v-if="kind === 'queries'">
             <th scope="col">Время</th><th scope="col">Клиент</th><th scope="col">DNS-запрос</th><th scope="col">Категория · правило</th>
             <th scope="col">Ответ DNS</th><th scope="col">Источник ответа</th><th scope="col">Задержка</th>
           </tr><tr v-else>
             <th scope="col">Дата и время</th><th scope="col">Кто</th><th scope="col">Действие</th><th scope="col">Результат</th>
           </tr></thead>
-          <tbody><tr v-for="(row, index) in visible" :key="row.event_id ?? index" :class="{ 'query-row': kind === 'queries' }"
+          <tbody>
+          <tr v-if="kind === 'queries' && (failed || enabled !== true || !visible.length)" class="journal-status-row">
+            <td colspan="7"><div class="journal-table-state" role="status">
+              <p v-if="failed">{{ isHistory ? 'Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.' : 'Не удалось загрузить журнал.' }}</p>
+              <p v-else-if="enabled === null">Загружаем журнал…</p>
+              <p v-else-if="!enabled">Сбор запросов выключен. <a href="/logs">Открыть настройки журналирования</a></p>
+              <p v-else>Нет записей для отображения.</p>
+            </div></td>
+          </tr>
+          <template v-else>
+          <tr v-for="(row, index) in visible" :key="row.event_id ?? index" :class="{ 'query-row': kind === 'queries' }"
               @click="kind === 'queries' && openDetails(row)">
             <template v-if="kind === 'queries'">
               <td><time>{{ timestamp(row.time).toLocaleTimeString('ru-RU') }}</time></td>
               <td><button v-if="row.client" type="button" class="query-link client-link" aria-haspopup="dialog" @click.stop="openClient(row)"><code>{{ row.client }}</code></button><span v-else>—</span><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
-              <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code>{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
+              <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code :title="row.name">{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
               <td class="policy-cell">
                 <div v-if="categories(row).length" class="category-labels"><span>Категория</span>{{ categories(row).join(' · ') }}</div>
                 <div v-if="verdict(row)" class="policy-label"><span>Политика</span>{{ verdict(row) }}</div>
@@ -532,7 +548,7 @@ onUnmounted(() => {
               <td><time :datetime="typeof row.time === 'string' ? row.time : undefined">{{ auditTimestamp(row.time) }}</time></td>
               <td>{{ row.actor }}</td><td>{{ row.action }}</td><td>{{ row.status }}</td>
             </template>
-          </tr></tbody>
+          </tr></template></tbody>
         </table>
       </div>
       <div v-if="!failed && (isHistory ? page > 1 || nextCursor : pages > 1)" class="controls">
@@ -682,14 +698,36 @@ onUnmounted(() => {
 .journal-condition-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .active-filter-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .active-filter-list span { padding: 4px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 11px; }
+.journal-meta-stable { min-height: 3.3rem; }
+.journal-scroll-stable {
+  block-size: clamp(19rem, 57dvh, 39rem); scrollbar-gutter: stable;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  max-width: 100%; overscroll-behavior-inline: contain;
+}
+.journal-scroll-stable th { position: sticky; top: 0; z-index: 1; }
+.journal-scroll-stable .journal-table { min-width: 1060px; border-collapse: separate; border-spacing: 0; }
+.journal-status-row td { padding: 0; }
+.journal-table-state { position: sticky; left: 0; width: fit-content; max-width: min(420px, calc(100vw - 76px)); white-space: normal; padding: 18px 12px; }
+.journal-scroll-stable .query-row td { height: 74px; padding-block: 9px; }
+.journal-scroll-stable :is(.journal-subline,.category-labels,.policy-label,.query-link code,.source-label) {
+  display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.journal-scroll-stable .query-link { display: flex; max-width: 100%; min-height: 25px; }
+.journal-scroll-stable .qtype-label { margin-left: 3px; }
+.journal-scroll-stable :is(.category-labels,.policy-label) span { margin-right: 6px; }
+.journal-scroll-stable .query-row { font-variant-numeric: tabular-nums; }
+.journal-scroll-stable .query-row:nth-child(even):not(:hover,:focus-within) { background: color-mix(in srgb,var(--input) 44%,transparent); }
 .journal-table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }
+.col-audit-time,.col-audit-actor { width: 24%; }
+.col-audit-action { width: 34%; }
+.col-audit-status { width: 18%; }
 .col-time { width: 9%; }
 .col-client { width: 12%; }
 .col-query { width: 21%; }
-.col-policy { width: 23%; }
+.col-policy { width: 21%; }
 .col-answer { width: 14%; }
 .col-source { width: 15%; }
-.col-latency { width: 6%; }
+.col-latency { width: 8%; }
 .journal-table th, .journal-table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .journal-table th { background: var(--sidebar); color: var(--muted); }
 .category-labels, .policy-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 4px; }

@@ -2,27 +2,44 @@
   <h1>Доступ к сайту заблокирован</h1>
   <p>Если ресурс нужен для работы, обратитесь к администратору вашей сети.</p>
 </main>
-<div v-else class="console" @click="navigateInternal">
+<div v-else class="console" :class="{ 'sidebar-collapsed': sidebarCollapsed }" @click="navigateInternal">
   <a class="skip-link" href="#main-content" @click.prevent="$refs.mainContent.focus()">К содержимому</a>
   <aside class="sidebar">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>Контур DNS</a>
+    <div class="sidebar-brand">
+      <a class="brand" href="/" aria-label="Контур DNS" title="Контур DNS"><img class="kontur-symbol" src="/favicon.svg" alt="" aria-hidden="true" width="34" height="34"><span>Контур DNS</span></a>
+      <button type="button" class="sidebar-toggle" aria-controls="console-menu" :aria-expanded="!sidebarCollapsed"
+        :aria-label="sidebarCollapsed ? 'Развернуть боковое меню' : 'Свернуть боковое меню'"
+        :title="sidebarCollapsed ? 'Развернуть боковое меню' : 'Свернуть боковое меню'" @click="toggleSidebar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path :d="sidebarCollapsed ? 'm13 9 3 3-3 3' : 'm16 9-3 3 3 3'"/></svg>
+      </button>
+    </div>
     <button ref="menuToggle" type="button" class="menu-toggle" aria-controls="console-menu" :aria-expanded="menuOpen" @click="menuOpen = !menuOpen">Разделы</button>
     <div id="console-menu" class="sidebar-menu" :class="{ 'is-open': menuOpen }" @keydown.esc="closeMenuFromKeyboard">
-    <nav aria-label="Разделы панели">
-      <a v-for="item in monitoringSections" :key="item.id" :href="sectionPath(item.id)" :aria-current="section === item.id ? 'page' : null">
-        <NavIcon :name="item.id" />{{ item.title }}
-      </a>
-      <p v-if="visibleSettingsSections.length" class="nav-label">Настройки</p>
-      <a v-for="item in visibleSettingsSections" :key="item.id" :href="sectionPath(item.id)" :aria-current="section === item.id ? 'page' : null">
-        <NavIcon :name="item.id" />{{ item.title }}
-      </a>
+    <label class="nav-search">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+      <input v-model="menuQuery" type="search" aria-label="Поиск по разделам" placeholder="Найти раздел" autocomplete="off"
+        @keydown.enter.prevent="openMenuSearchResult">
+    </label>
+    <nav ref="navigation" aria-label="Разделы панели">
+      <div v-for="group in menuGroups" :key="group.id" class="nav-group">
+        <button class="nav-heading" type="button" :aria-controls="'nav-' + group.id"
+          :aria-expanded="!!menuQuery.trim() || !foldedGroups.includes(group.id)" :disabled="!!menuQuery.trim()" @click="toggleGroup(group.id)">
+          {{ group.title }} <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+        </button>
+        <div :id="'nav-' + group.id" v-show="menuQuery.trim() || !foldedGroups.includes(group.id)">
+          <a v-for="item in group.items" :key="item.id" :href="sectionPath(item.id)" :aria-label="item.title" :title="item.title" :aria-current="section === item.id ? 'page' : null">
+            <NavIcon :name="item.id" /><span>{{ item.title }}</span>
+          </a>
+        </div>
+      </div>
+      <p v-if="menuQuery.trim() && !menuGroups.length" class="nav-empty" role="status">Раздел не найден</p>
     </nav>
-    <a class="docs" :href="api + '/docs'">Документация API <span aria-hidden="true">↗</span></a>
+    <a class="docs" :href="api + '/docs'" title="Документация API" aria-label="Документация API"><span>Документация API</span> <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
     </div>
   </aside>
   <div class="workspace">
     <header class="topbar">
-      <span class="workspace-title">{{ currentTitle }}</span>
+      <span class="workspace-title"><NavIcon :name="section" />{{ currentTitle }}</span>
       <div class="topbar-tools">
         <div v-if="canReadDns" class="service-indicator">
           <span class="status" role="status" :class="{ online: runtime?.state === 'running', failed: runtime?.state === 'error' || runtime?.state === 'offline' }"><i aria-hidden="true"></i>{{ runtimeLabel }}</span>
@@ -34,7 +51,7 @@
       </div>
     </header>
     <main id="main-content" ref="mainContent" class="content" tabindex="-1">
-      <section class="page-heading">
+      <section :key="section" class="page-heading">
         <div>
           <h1>{{ section === 'overview' ? 'Мониторинг DNS' : currentTitle }}</h1>
           <p v-if="section === 'overview'">Трафик, задержки и блокировки PowerDNS</p>
@@ -62,13 +79,13 @@
           <p v-else-if="section === 'guide'">Подключение клиентов, проверка узлов и обслуживание</p>
           <p v-else>Хранилище DNS-событий и аналитики</p>
         </div>
-        <div v-if="section === 'overview' && canReadAnalytics" class="controls">
+        <div v-if="section === 'overview' && canReadAnalytics" class="controls report-actions">
           <label for="period" class="sr-only">Период</label>
           <select id="period" v-model="hours" :disabled="loading" @change="load">
             <option value="6">6 часов</option><option value="24">24 часа</option><option value="168">7 дней</option>
           </select>
-          <button type="button" :disabled="loading" @click="load">Обновить</button>
-          <button type="button" class="primary" :disabled="loading || !report || !!message" @click="download">Скачать CSV</button>
+          <button type="button" :disabled="loading" :aria-busy="loading" @click="load"><svg viewBox="0 0 24 24" aria-hidden="true" :class="{ spinning: loading }"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>Обновить</button>
+          <button type="button" class="primary" :disabled="loading || !report || !!message" @click="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Скачать CSV</button>
         </div>
       </section>
 
@@ -86,12 +103,12 @@
 
       <template v-if="section === 'overview'">
         <dl v-if="report && !message" class="metrics overview-metrics">
-          <div><dt>Запросы</dt><dd>{{ number(totals.queries) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.queries"/></svg></div>
-          <div class="metric-latency"><dt>Задержка p95</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">мс</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }} мс</span><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.latency"/></svg></div>
-          <div class="metric-blocked"><dt>Блокировки</dt><dd>{{ number(totals.blocked) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.blocked"/></svg></div>
-          <div class="metric-cache"><dt>Попадания в кэш</dt><dd>{{ totals.cacheKnown ? number(totals.cacheHits) : '—' }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.cache"/></svg></div>
+          <div><dt><NavIcon name="queries" />Запросы</dt><dd>{{ number(totals.queries) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.queries"/></svg></div>
+          <div class="metric-latency"><dt><NavIcon name="dns-client" />Задержка p95</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">мс</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }} мс</span><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.latency"/></svg></div>
+          <div class="metric-blocked"><dt><NavIcon name="dga" />Блокировки</dt><dd>{{ number(totals.blocked) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.blocked"/></svg></div>
+          <div class="metric-cache"><dt><NavIcon name="cache" />Попадания в кэш</dt><dd>{{ totals.cacheKnown ? number(totals.cacheHits) : '—' }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.cache"/></svg></div>
         </dl>
-        <div class="overview-grid">
+        <div class="overview-grid" :class="{ single: !canReadAnalytics || !canReadDns }">
           <div v-if="canReadAnalytics" class="overview-traffic">
             <p v-if="loading && !report" class="panel notice" role="status">Загружаем данные…</p>
             <p v-else-if="message" class="panel notice" role="status">{{ message }} <a href="/storage">Открыть настройки</a></p>
@@ -100,36 +117,39 @@
                 <h2>Динамика запросов</h2>
                 <div class="chart-heading-tools">
                   <span v-if="loading" class="chart-updating" role="status">Обновляем</span>
-                  <div v-if="totals.queries" class="legend"><span>Все запросы</span><span>Блокировки</span></div>
+                  <div v-if="totals.queries" class="legend traffic-switch" role="group" aria-label="Масштаб трафика">
+                    <button type="button" :aria-pressed="trafficMode === 'all'" @click="trafficMode = 'all'">Все запросы</button>
+                    <button type="button" :aria-pressed="trafficMode === 'blocked'" @click="trafficMode = 'blocked'">Блокировки</button>
+                  </div>
                 </div>
               </div>
               <p v-if="!totals.queries">За выбранный период событий нет.</p>
               <template v-else>
                 <div v-if="highlightedBucket" class="chart-summary">
                   <time :datetime="highlightedBucket.start">{{ time(highlightedBucket.start) }}</time>
-                  <a :href="intervalLink(highlightedBucket)"><strong>{{ number(highlightedBucket.queries) }}</strong> запросов <span aria-hidden="true">↗</span></a>
-                  <a v-if="highlightedBucket.blocked" :href="intervalLink(highlightedBucket, true)"><strong>{{ number(highlightedBucket.blocked) }}</strong> блокировок <span aria-hidden="true">↗</span></a>
+                  <a :href="intervalLink(highlightedBucket)"><strong>{{ number(highlightedBucket.queries) }}</strong> запросов <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
+                  <a v-if="highlightedBucket.blocked" :href="intervalLink(highlightedBucket, true)"><strong>{{ number(highlightedBucket.blocked) }}</strong> блокировок <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
                   <span v-else><strong>0</strong> блокировок</span>
                   <span v-if="highlightedBucket.latency_p95_ms != null"><strong>{{ number(Number(highlightedBucket.latency_p95_ms.toFixed(2))) }} мс</strong> p95</span>
                   <span v-if="highlightedBucket.cache_known"><strong>{{ number(highlightedBucket.cache_hits) }}</strong> из кэша</span>
                 </div>
                 <div class="chart-grid">
                   <div class="chart-scale" aria-hidden="true"><span v-for="tick in chartTicks" :key="tick">{{ number(tick) }}</span></div>
-                  <div class="plot" role="group" aria-label="Запросы по интервалам">
+                  <div class="plot" role="group" :class="{ isolated: trafficMode === 'blocked' }" :aria-label="trafficMode === 'blocked' ? 'Блокировки по интервалам' : 'Запросы по интервалам'">
                     <svg class="traffic-lines" viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true">
                       <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".24"/><stop offset="100%" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>
                       <path class="traffic-fill" :d="trafficPaths.area"/>
-                      <path class="traffic-total" :d="trafficPaths.total"/>
+                      <path v-if="trafficMode === 'all'" class="traffic-total"  :d="trafficPaths.total"/>
                       <path class="traffic-blocked" :d="trafficPaths.blocked"/>
                     </svg>
-                    <a v-for="row in report.buckets" :key="row.start" class="interval-target" :href="intervalLink(row)"
-                        :class="{ 'is-highlighted': selectedBucket === row.start }"
-                        :aria-label="'Открыть запросы за интервал ' + time(row.start) + ' — ' + row.queries + ' запросов, ' + row.blocked + ' блокировок'"
+                    <a v-for="row in report.buckets" :key="row.start" class="interval-target" :href="intervalLink(row, trafficMode === 'blocked')"
+                        :class="{ 'is-highlighted': highlightedBucket?.start === row.start }"
+                        :aria-label="(trafficMode === 'blocked' ? 'Открыть блокировки за интервал ' : 'Открыть запросы за интервал ') + time(row.start) + ' — ' + row.queries + ' запросов, ' + row.blocked + ' блокировок'"
                         @pointerenter="selectedBucket = row.start" @focus="selectedBucket = row.start">
-                      <i :style="{ bottom: (row.queries / chartTicks[0] * 100) + '%' }" aria-hidden="true"></i>
+                      <i :style="{ bottom: ((trafficMode === 'blocked' ? row.blocked : row.queries) / chartTicks[0] * 100) + '%' }" aria-hidden="true"></i>
                     </a>
                   </div>
-                  <div class="axis"><time :datetime="report.start">{{ time(report.start) }}</time><time :datetime="report.end">{{ time(report.end) }}</time></div>
+                  <div class="axis"><time :datetime="report.start">{{ time(report.start) }}</time><time v-for="tick in midTicks" :key="tick" class="mid-tick" :datetime="tick">{{ time(tick) }}</time><time :datetime="report.end">{{ time(report.end) }}</time></div>
                 </div>
                 <div v-if="report.latency_p95_ms != null" class="latency-track">
                   <div class="latency-heading"><h3>Задержка p95</h3><span>{{ Math.ceil(latencyPeak) }} мс</span></div>
@@ -143,7 +163,7 @@
                       <path class="latency-line" :d="latencyPath.line"/>
                     </svg>
                     <div v-for="row in report.buckets" :key="row.start" class="latency-slot"
-                        :class="{ 'is-highlighted': selectedBucket === row.start }">
+                        :class="{ 'is-highlighted': highlightedBucket?.start === row.start }">
                       <a v-if="row.latency_p95_ms != null" :href="intervalLink(row)"
                           :aria-label="'Открыть запросы за интервал ' + time(row.start) + ' — p95 ' + number(Number(row.latency_p95_ms.toFixed(2))) + ' мс'"
                           @pointerenter="selectedBucket = row.start" @focus="selectedBucket = row.start">
@@ -160,7 +180,7 @@
           <section v-if="canReadDns" class="panel resolver-overview" aria-labelledby="resolver-heading">
             <div class="resolver-topline">
               <h2 id="resolver-heading">DNS-сервер</h2>
-              <a href="/upstreams">Настроить режим <span aria-hidden="true">↗</span></a>
+              <a href="/upstreams">Настроить режим <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
             </div>
             <dl class="resolver-facts">
               <div>
@@ -197,7 +217,7 @@
         <section v-else-if="dashboardStats" class="overview-breakdowns" aria-label="Разрезы DNS-трафика">
           <section class="panel breakdown-card">
             <div class="panel-heading"><h2>Типы DNS-запросов</h2><span>по выбранному периоду</span></div>
-            <div class="donut-layout">
+            <div v-if="dashboardStats.query_types.length" class="donut-layout">
               <div class="donut" :style="donutStyle('query_types')" role="img" :aria-label="'Распределение по типам: ' + number(donutTotal('query_types')) + ' запросов'"><span>{{ number(donutTotal('query_types')) }}</span></div>
               <ul class="donut-legend">
                 <li v-for="(row, index) in dashboardStats.query_types" :key="row.name">
@@ -205,6 +225,7 @@
                 </li>
               </ul>
             </div>
+            <p v-else class="empty-state">Нет данных о типах запросов.</p>
           </section>
 
           <section class="panel breakdown-card">

@@ -222,10 +222,15 @@ async def protect_control_plane_restore(request: Request, call_next):
     if not full_backup.begin_mutation():
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": "full_restore_in_progress"}, status_code=503,
-                            headers={"Retry-After": "3"})
+                            headers={"Retry-After": "3", "Cache-Control": "no-store",
+                                     "X-Content-Type-Options": "nosniff"})
     try:
         request.state.control_plane_registered = True
-        return await call_next(request)
+        response = await call_next(request)
+        # Console responses can contain account details, DNS history or policy data.
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     finally:
         if getattr(request.state, "control_plane_registered", False):
             request.state.control_plane_registered = False

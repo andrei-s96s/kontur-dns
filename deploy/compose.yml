@@ -55,6 +55,9 @@ services:
     build:
       context: ..
       dockerfile: backend/Containerfile
+    # The API starts directly as Uvicorn and does not need exec-time privilege gains.
+    security_opt:
+      - no-new-privileges:true
     networks:
       - default
       - analytics

@@ -223,6 +223,26 @@ const formatTime = new Intl.DateTimeFormat('ru-RU', {
 })
 type ChartPoint = { x: number; y: number }
 
+// A missing observation is a gap, not a measured zero or an interpolated value.
+function trace(values: (number | null)[], peak: number, width: number, height: number, inset = 0) {
+  const lines: string[] = []
+  const fills: string[] = []
+  let run: ChartPoint[] = []
+  function flush() {
+    if (!run.length) return
+    const line = smoothPath(run)
+    lines.push(run.length === 1 ? line + ' h0.01' : line)
+    fills.push(line + ' L ' + run.at(-1)!.x + ',' + height + ' L ' + run[0].x + ',' + height + ' Z')
+    run = []
+  }
+  values.forEach((value, index) => {
+    if (value == null) flush()
+    else run.push({ x: (index + .5) / values.length * width, y: height - value / peak * (height - inset) })
+  })
+  flush()
+  return { line: lines.join(' '), area: fills.join(' ') }
+}
+
 function smoothPath(points: ChartPoint[]) {
   if (!points.length) return ''
   const slopes = points.slice(0, -1).map((point, index) =>
@@ -273,6 +293,13 @@ export default defineComponent({
     blacklistText: '',
     allowlistText: '',
     menuOpen: false,
+    sidebarCollapsed: (() => {
+      try { return window.localStorage.getItem('kontur-sidebar') === 'rail' }
+      catch { return false }
+    })(),
+    menuQuery: '',
+    foldedGroups: [] as string[],
+    trafficMode: 'all' as 'all' | 'blocked',
     packetExclusionsText: '',
     feedStatus: {} as Record<string, FeedStatus>,
     refreshingFeeds: {} as Record<string, boolean>,
@@ -356,13 +383,20 @@ export default defineComponent({
     profilePasswordRequired() {
       return this.profileDraft.username !== this.currentUsername || !!this.profileDraft.new_password
     },
-    visibleSettingsSections() {
-      return sections.filter(item => !['overview', 'queries', 'audit', 'logs', 'alerts', 'guide'].includes(item.id))
-        .filter(item => this.canViewSection(item.id))
-    },
-    monitoringSections() {
-      return sections.filter(item => ['overview', 'queries', 'audit', 'logs', 'alerts', 'guide'].includes(item.id))
-        .filter(item => this.canViewSection(item.id))
+    menuGroups() {
+      const groups = [
+        { id: 'watch', title: 'Наблюдение', ids: ['overview', 'queries', 'alerts', 'logs'] },
+        { id: 'dns', title: 'DNS', ids: ['upstreams', 'forwarding', 'zones', 'records', 'cache', 'dns-client'] },
+        { id: 'policy', title: 'Защита', ids: ['rules', 'blacklist', 'allowlist', 'categories', 'feeds', 'geo', 'dga'] },
+        { id: 'system', title: 'Система', ids: ['cluster', 'access', 'audit', 'backups', 'integrations', 'storage'] },
+        { id: 'help', title: 'Справка', ids: ['guide'] },
+      ]
+      const query = this.menuQuery.trim().toLowerCase()
+      return groups.map(group => ({
+        ...group, items: group.ids.map(id => sections.find(item => item.id === id)!)
+          .filter(item => this.canViewSection(item.id)
+            && [item.title, item.id, group.title].some(label => label.toLowerCase().includes(query))),
+      })).filter(group => group.items.length)
     },
     canReadDns() {
       return this.accessCapabilities?.capabilities.dns_read === true
@@ -458,30 +492,32 @@ export default defineComponent({
         cacheKnown: buckets.reduce((sum, row) => sum + row.cache_known, 0),
       }
     },
+    midTicks() {
+      if (!this.report) return []
+      const start = Date.parse(this.report.start)
+      const range = Date.parse(this.report.end) - start
+      return [1, 2, 3].map(i => new Date(start + range * i / 4).toISOString())
+    },
     chartTicks() {
-      const peak = Math.max(1, ...this.report?.buckets.map(row => row.queries) ?? [])
+      const peak = Math.max(1, ...this.report?.buckets.map(row => this.trafficMode === 'blocked' ? row.blocked : row.queries) ?? [])
       const step = Math.ceil(peak / 4)
       return [step * 4, step * 3, step * 2, step, 0]
     },
     latencyPeak() {
-      return Math.max(1, ...this.report?.buckets.map(row => row.latency_p95_ms ?? 0) ?? [])
+      return Math.ceil(Math.max(1, ...this.report?.buckets.map(row => row.latency_p95_ms ?? 0) ?? []))
     },
     sparkPaths() {
       const buckets = this.report?.buckets ?? []
       const pathFor = (values: (number | null)[]) => {
         const numbers = values.filter((value): value is number => value != null)
         const peak = Math.max(1, ...numbers)
-        const points = values.flatMap((value, index) => value == null ? [] : [{
-          x: (index + .5) / values.length * 100,
-          y: 28 - value / peak * 24,
-        }])
-        return smoothPath(points)
+        return trace(values, peak, 100, 28, 4).line
       }
       return {
         queries: pathFor(buckets.map(row => row.queries)),
         latency: pathFor(buckets.map(row => row.latency_p95_ms)),
         blocked: pathFor(buckets.map(row => row.blocked)),
-        cache: pathFor(buckets.map(row => row.cache_hits)),
+        cache: pathFor(buckets.map(row => row.cache_known ? row.cache_hits : null)),
       }
     },
     maxClientRank(): number {
@@ -508,7 +544,7 @@ export default defineComponent({
         x: (index + .5) / buckets.length * 240,
         y: 100 - (blocked ? row.blocked : row.queries) / this.chartTicks[0] * 100,
       }))
-      const total = points(false)
+      const total = points(this.trafficMode === 'blocked')
       const blocked = points(true)
       const totalPath = smoothPath(total)
       return {
@@ -519,13 +555,7 @@ export default defineComponent({
     },
     latencyPath() {
       const buckets = this.report?.buckets ?? []
-      const points = buckets.flatMap((row, index) => row.latency_p95_ms == null ? [] : [{
-        x: (index + .5) / buckets.length * 240,
-        y: 100 - row.latency_p95_ms / this.latencyPeak * 100,
-      }])
-      if (!points.length) return { line: '', area: '' }
-      const line = smoothPath(points)
-      return { line, area: `${line} L ${points.at(-1)!.x},100 L ${points[0].x},100 Z` }
+      return trace(buckets.map(row => row.latency_p95_ms), this.latencyPeak, 240, 100)
     },
     highlightedBucket() {
       const buckets = this.report?.buckets ?? []
@@ -534,7 +564,9 @@ export default defineComponent({
         ?? null
     },
   },
-  watch: {},
+  watch: {
+    section() { this.revealSection() },
+  },
   mounted() {
     applyTheme(this.theme, false)
     if (!this.blockedPage) {
@@ -598,7 +630,32 @@ export default defineComponent({
       }
       return labels[ingress[transport]] ?? 'Состояние неизвестно'
     },
+    toggleSidebar() {
+      this.sidebarCollapsed = !this.sidebarCollapsed
+      this.menuQuery = ''
+      try { window.localStorage.setItem('kontur-sidebar', this.sidebarCollapsed ? 'rail' : 'expanded') }
+      catch { /* Current view still works without storage. */ }
+    },
+    openMenuSearchResult() {
+      if (!this.menuQuery.trim()) return
+      const links = (this.$refs.navigation as HTMLElement | undefined)?.querySelectorAll<HTMLAnchorElement>('a')
+      Array.from(links ?? []).find(link => link.getClientRects().length)?.click()
+    },
+    toggleGroup(id: string) {
+      this.foldedGroups = this.foldedGroups.includes(id)
+        ? this.foldedGroups.filter(group => group !== id)
+        : [...this.foldedGroups, id]
+    },
+    revealSection() {
+      this.menuQuery = ''
+      const group = this.menuGroups.find(group => group.ids.includes(this.section))
+      if (group) this.foldedGroups = this.foldedGroups.filter(id => id !== group.id)
+    },
     closeMenuFromKeyboard(event: KeyboardEvent) {
+      if (this.menuQuery) {
+        event.preventDefault()
+        this.menuQuery = ''
+      }
       if (!this.menuOpen) return
       event.preventDefault()
       this.menuOpen = false
@@ -625,6 +682,7 @@ export default defineComponent({
       }
       this.activeLocation = window.location.pathname + window.location.search + window.location.hash
       this.section = sectionFromLocation()
+      this.revealSection()
       this.queryRange = queryRangeFromLocation()
       if (this.section === 'rules') this.consumeRuleQuickAction()
       this.menuOpen = false
@@ -657,7 +715,7 @@ export default defineComponent({
       if (next !== window.location.pathname + window.location.search + window.location.hash) {
         window.history.pushState(null, '', next)
         this.onNavigate()
-      } else if (this.menuOpen) {
+      } else if (this.menuOpen || this.menuQuery) {
         this.onNavigate()
       }
     },
@@ -1508,6 +1566,7 @@ export default defineComponent({
       if (!this.canReadAnalytics) return
       this.loading = true
       this.message = ''
+      this.selectedBucket = null
       const dashboard = this.loadDashboard()
       try {
         const response = await fetch(`${api}/api/v1/analytics/traffic?hours=${this.hours}&source=powerdns`)
