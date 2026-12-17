@@ -61,22 +61,74 @@ def ensure_setup_token() -> None:
 
 
 def write_private(path: Path, value: str) -> None:
+    from . import state_db
+    if state_db.managed(path):
+        state_db.write(path, value)
+        return
+    write_file(path, value)
+
+
+def write_file(path: Path, value: str) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=STATE, delete=False) as file:
         staged = Path(file.name)
         try:
             file.write(value)
+            file.flush()
+            os.fsync(file.fileno())
             file.close()
             staged.replace(path)
+            fd = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         finally:
             staged.unlink(missing_ok=True)
 
 
+PASSWORDS = ("password", "reader_password", "writer_password")
+
+
+def plain_connection(settings: ClickHouseSettings) -> dict:
+    data = settings.model_dump(exclude=set(PASSWORDS))
+    for name in PASSWORDS:
+        secret = getattr(settings, name)
+        data[name] = secret.get_secret_value() if secret is not None else None
+    return data
+
+
+def sealed_connection(data: dict) -> dict:
+    from .security_vault import encrypt_secret
+    result = dict(data)
+    for name in PASSWORDS:
+        value = result.pop(name, None)
+        if value is not None:
+            result["sealed_" + name] = encrypt_secret(value, "clickhouse:" + name)
+    return result
+
+
+def connection_data(raw: str | None = None) -> dict:
+    from .security_vault import decrypt_secret
+    data = json.loads(CONFIG.read_text(encoding="utf-8") if raw is None else raw)
+    for name in PASSWORDS:
+        if "sealed_" + name in data:
+            if name in data:
+                raise ValueError("ambiguous ClickHouse credentials")
+            data[name] = decrypt_secret(data.pop("sealed_" + name), "clickhouse:" + name)
+    return data
+
+
+def migrate_credentials() -> None:
+    if CONFIG.exists():
+        raw = CONFIG.read_text(encoding="utf-8")
+        settings = ClickHouseSettings.model_validate(connection_data(raw))
+        if any(name in json.loads(raw) for name in PASSWORDS):
+            save_settings(settings)
+
+
 def save_settings(settings: ClickHouseSettings) -> None:
-    data = settings.model_dump(exclude={"password", "reader_password", "writer_password"})
-    data["password"] = settings.password.get_secret_value()
-    data["reader_password"] = settings.reader_password.get_secret_value() if settings.reader_password is not None else None
-    data["writer_password"] = settings.writer_password.get_secret_value() if settings.writer_password is not None else None
-    write_private(CONFIG, json.dumps(data))
+    write_private(CONFIG, json.dumps(sealed_connection(plain_connection(settings))))
+    _client_for.cache_clear()
 
 
 def connect(settings: ClickHouseSettings, *, database: str = "default",
@@ -141,7 +193,7 @@ def validate_role_clients(settings: ClickHouseSettings) -> None:
 
 @lru_cache(maxsize=3)
 def _client_for(saved_settings: str, purpose: Literal["admin", "read", "write"]):
-    settings = ClickHouseSettings.model_validate_json(saved_settings)
+    settings = ClickHouseSettings.model_validate(connection_data(saved_settings))
     return connect(settings, database=settings.database, purpose=purpose)
 
 

@@ -18,6 +18,7 @@ import h11
 from fastapi import APIRouter, Cookie, Header, HTTPException, Response
 from pydantic import BaseModel, Field, SecretStr
 
+from . import state_db
 from . import (
     access_control,
     cluster_access,
@@ -67,7 +68,10 @@ def save(data):
     if stored["role"] == "master":
         ca = stored["ca"] = dict(stored["ca"])
         ca["sealed_key"] = security_vault.encrypt_secret(ca.pop("key"), "cluster:ca")
+    state_db.stage_directory(stored)
     full_backup._write(path(), json.dumps(stored).encode())
+    if state_db.active() and ("directory" in data or stored["role"] == "standalone"):
+        state_db.clean_directory(stored)
 
 
 def replica():

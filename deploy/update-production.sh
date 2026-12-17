@@ -145,8 +145,24 @@ verify() {
     done
     return 1
 }
+control_schema() {
+    if [[ ! -f "$1/release-manifest.json" ]]; then echo 0; return; fi
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("control_schema", 0))' "$1/release-manifest.json"
+}
 deploy() {
-    local bundle=$1 from=$2
+    local bundle=$1 from=$2 old_schema new_schema
+    old_schema=$(control_schema "$from") || return 1
+    new_schema=$(control_schema "$bundle") || return 1
+    if [[ "$old_schema" == 1 && "$new_schema" == 0 ]]; then
+        # Freeze writes before exporting the latest committed records for the legacy API.
+        compose "$from" stop -t 30 api || return 1
+        if ! compose "$from" run --rm --no-deps -T --entrypoint python api -c \
+            'from dns_security_api.state_db import export_legacy; export_legacy()'; then
+            echo "Не удалось подготовить данные старой версии. Возвращаем API." >&2
+            compose "$from" start api || return 1
+            return 1
+        fi
+    fi
     if standard_https "$bundle" && ! standard_https "$from"; then
         compose "$from" stop -t 3 dns-ingress || return 1
     elif ! standard_https "$bundle" && standard_https "$from"; then
@@ -262,6 +278,7 @@ else
     fi
 fi
 
+export DNS_SECURITY_CONTROL_SCHEMA=1
 compose "$next" config --quiet
 check_pair "$current" "$next" 0
 if [[ "$target" != --rollback ]] && ! verify "$current"; then
@@ -269,10 +286,13 @@ if [[ "$target" != --rollback ]] && ! verify "$current"; then
     exit 1
 fi
 if deploy "$next" "$current"; then
+    if [[ $(control_schema "$next") == 1 ]] && ! grep -q '^DNS_SECURITY_CONTROL_SCHEMA=' "$private/host.env"; then
+        printf '\nDNS_SECURITY_CONTROL_SCHEMA=1\n' >> "$private/host.env"
+    fi
     write_pointer previous "$current"
     write_pointer current "$next"
     if [[ -f "$private/install-state.json" && -f "$next/deploy/update-production.sh" ]] &&
-       grep -q -- '--available' "$next/deploy/update-production.sh"; then
+       grep -q -- 'control_schema()' "$next/deploy/update-production.sh"; then
         install -m 700 "$next/deploy/update-production.sh" "$private/.update.sh.new"
         mv -f "$private/.update.sh.new" "$private/update.sh"
         if [[ ! -e "$private/Update.sh" && ! -L "$private/Update.sh" ]]; then

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Cookie, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from . import state_db
 from . import access_control, dns_settings, feeds, storage
 
 router = APIRouter(prefix="/api/v1/alerts", tags=["Alerts"])
@@ -39,14 +40,14 @@ class AlertSettings(BaseModel):
 
 def read_settings() -> AlertSettings:
     try:
-        return AlertSettings.model_validate_json((storage.STATE / "alert-settings.json").read_bytes())
+        return AlertSettings.model_validate_json(state_db.read(storage.STATE / "alert-settings.json"))
     except FileNotFoundError:
         return AlertSettings()
 
 
 def _state() -> dict:
     try:
-        return json.loads((storage.STATE / "alerts.json").read_bytes())
+        return json.loads(state_db.read(storage.STATE / "alerts.json"))
     except FileNotFoundError:
         return {"updated_at": None, "events": [], "metrics": None, "evaluation_error": None}
 

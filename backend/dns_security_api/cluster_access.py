@@ -10,11 +10,20 @@ from . import access_control, account_security, dns_backups, full_backup, integr
 
 
 def overlay():
-    from . import cluster
+    from . import cluster, state_db
     if not cluster.path().exists():
         return None
     data = json.loads(cluster.path().read_bytes())
-    return data.get("directory") if data["role"] == "replica" else None
+    if data["role"] != "replica":
+        return None
+    try:
+        return state_db.directory(data)
+    except RuntimeError:
+        # The old revision may have been pruned while reading cluster.json.
+        latest = json.loads(cluster.path().read_bytes())
+        if latest.get("directory_ref") == data.get("directory_ref"):
+            raise
+        return state_db.directory(latest) if latest["role"] == "replica" else None
 
 
 def snapshot(master):

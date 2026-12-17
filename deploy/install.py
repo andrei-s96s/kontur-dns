@@ -115,6 +115,7 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     host.prepare(address, network, web_port, directory, write=True)
     prepare_data(directory, analytics)
     with (directory / 'host.env').open('a', encoding='utf-8') as env:
+        env.write('DNS_SECURITY_CONTROL_SCHEMA=1\n')
         env.write(f'DNS_SECURITY_ANALYTICS={analytics}\n')
     state = {'data_directory': str(data_root), 'bundle': str(PROJECT.resolve()), 'project': project_name, 'stage': 'prepared', 'status': 'running', 'analytics': analytics}
     def save(stage, status='running'):

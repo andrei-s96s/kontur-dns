@@ -10,6 +10,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Cookie, HTTPException, Response
 from pydantic import BaseModel, Field, field_validator
 
+from . import state_db
 from . import storage
 
 router = APIRouter(prefix="/api/v1/access", tags=["Access control"])
@@ -103,7 +104,7 @@ class SecurityPolicy(BaseModel):
 
 def _local_state() -> dict[str, Any]:
     try:
-        data = json.loads(FILE.read_text(encoding="utf-8"))
+        data = json.loads(state_db.read(FILE))
     except FileNotFoundError:
         return {"roles": {}, "security_policy": DEFAULT_POLICY.copy(), "login_failures": {}}
     if not isinstance(data, dict) or not isinstance(data.get("roles", {}), dict):

@@ -1,6 +1,7 @@
 """Authenticated DNS and administrator journals."""
 import json
 import logging
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from ipaddress import IPv4Address, IPv6Address, ip_address
 from math import isfinite
@@ -11,6 +12,7 @@ from uuid import UUID
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import state_db
 from . import dns_settings, storage
 
 router = APIRouter(prefix="/api/v1", tags=["Journals"])
@@ -146,7 +148,7 @@ AUDIT_ACTIONS = {
 
 def read_audit():
     try:
-        return json.loads(AUDIT.read_text(encoding="utf-8"))
+        return json.loads(state_db.read(AUDIT))
     except FileNotFoundError:
         return []
 
@@ -154,11 +156,12 @@ def read_audit():
 def record(action: str, actor: str, status: int) -> None:
     try:
         with lock:
-            events = read_audit()
-            events.insert(0, {"time": datetime.now(UTC).isoformat(), "action": action,
-                              "actor": actor, "status": status})
-            storage.write_private(AUDIT, json.dumps(events[:500], ensure_ascii=False))
-    except (OSError, ValueError):
+            event = {"time": datetime.now(UTC).isoformat(), "action": action, "actor": actor, "status": status}
+            if state_db.managed(AUDIT):
+                state_db.append_audit(event)
+            else:
+                storage.write_private(AUDIT, json.dumps([event, *read_audit()][:500], ensure_ascii=False))
+    except (OSError, ValueError, sqlite3.Error):
         logging.getLogger(__name__).exception("Could not save administrator audit event")
 
 

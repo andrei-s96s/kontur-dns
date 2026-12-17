@@ -8,6 +8,7 @@ from threading import RLock
 from time import time
 from uuid import uuid4
 
+from . import state_db
 from . import storage
 
 _lock = RLock()
@@ -22,7 +23,7 @@ def _hash(token: str) -> str:
 
 def _load():
     try:
-        data = json.loads((storage.STATE / "sessions.json").read_bytes())
+        data = json.loads(state_db.read(storage.STATE / "sessions.json"))
     except FileNotFoundError:
         data = {"version": 1, "legacy_until": int(time()) + LEGACY_GRACE,
                 "legacy_revoked_users": [], "legacy_revoked_tokens": [], "sessions": {}}
@@ -81,6 +82,9 @@ def issue(account_id: str, version: int, generation: int, ttl: int, *, mfa_verif
 def resolve(token: str):
     if not token.startswith("s2.") or not 40 <= len(token) <= 100:
         return None
+    if state_db.active():
+        with _lock:
+            return state_db.session(_hash(token), int(time()), touch=True)
     with _lock:
         data = _load()
         row = data["sessions"].get(_hash(token))
@@ -114,6 +118,8 @@ def register_legacy(token: str, account_id: str, version: int, generation: int, 
 
 def resolve_any(token: str):
     with _lock:
+        if state_db.active():
+            return state_db.session(_hash(token), int(time()), touch=False)
         return _load()["sessions"].get(_hash(token))
 
 

@@ -54,7 +54,10 @@ class StorageRoleTests(unittest.TestCase):
             clients[1].close.assert_called_once()
             clients[2].close.assert_called_once()
         storage.save_settings(settings)
-        self.assertEqual(json.loads(self.config.read_text())["writer_password"], "write-secret")
+        for secret in ("admin-secret", "read-secret", "write-secret"):
+            self.assertNotIn(secret, self.config.read_text())
+        self.assertEqual(storage.connection_data()["writer_password"], "write-secret")
+        self.assertEqual(storage.connection_data()["reader_password"], "read-secret")
 
     def test_partial_or_overprivileged_accounts_and_missing_grant_rejected(self):
         with self.assertRaises(ValidationError):

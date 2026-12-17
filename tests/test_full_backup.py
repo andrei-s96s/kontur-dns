@@ -3,6 +3,8 @@ import asyncio
 import copy
 from contextlib import ExitStack
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -49,6 +51,8 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         self.initial = dns_settings.Snapshot(revision="a" * 32, settings=initial)
         dns_settings.publish(dns_settings.SNAPSHOT, self.initial)
         self.applied(self.initial.revision)
+        from dns_security_api import state_db
+        state_db.initialize()
         session_store.initialize()
         self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app), base_url="https://test")
         self.addAsyncCleanup(self.client.aclose)
@@ -71,7 +75,14 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         return full_backup.export_document()
 
     def state_bytes(self):
-        return {str(path.relative_to(self.temporary.name)): path.read_bytes()
+        # SQLite increments the file change counter on commit, including a
+        # compensating transaction. Compare all schema and records, not page layout.
+        def content(path):
+            if path.name == "control.sqlite3":
+                with closing(sqlite3.connect(path)) as db:
+                    return sorted(db.iterdump())
+            return path.read_bytes()
+        return {str(path.relative_to(self.temporary.name)): content(path)
                 for directory in (self.api, self.dns) for path in directory.rglob("*") if path.is_file()}
 
     async def archive(self):
@@ -155,22 +166,28 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(full_backup.restore_in_progress())
 
     async def test_authenticated_roundtrip_and_preview_do_not_expose_secrets(self):
-        storage.save_settings(storage.ClickHouseSettings(host="clickhouse", port=8443, username="service", password="DatabaseSecret12!"))
+        storage.save_settings(storage.ClickHouseSettings(
+            host="clickhouse", port=8443, username="service", password="DatabaseSecret12!",
+            reader_username="reader", reader_password="ReadSecret12!",
+            writer_username="writer", writer_password="WriteSecret12!",
+        ))
         ldap = integrations.LdapSettings(bind_password="BindSecret12!")
         integrations._write("integrations.json", {"revision": "test", "ldap": integrations._prepared_ldap(ldap),
             "siem": integrations.SiemSettings().model_dump(), "enabled_since": None})
         archive = await self.archive()
         serialized = json.dumps(archive)
-        for secret in (self.password, self.passphrase, "DatabaseSecret12!", "BindSecret12!"):
+        for secret in (self.password, self.passphrase, "DatabaseSecret12!", "ReadSecret12!", "WriteSecret12!", "BindSecret12!"):
             self.assertNotIn(secret, serialized)
         self.assertEqual(archive["kdf"]["n"], 2 ** 17)
         decoded = full_backup.decrypt_document(archive, self.passphrase)
         self.assertEqual(decoded["clickhouse"]["password"], "DatabaseSecret12!")
+        self.assertEqual(decoded["clickhouse"]["reader_password"], "ReadSecret12!")
+        self.assertEqual(decoded["clickhouse"]["writer_password"], "WriteSecret12!")
         self.assertEqual(decoded["integrations"]["integrations"]["ldap"]["bind_password"], "BindSecret12!")
         before = self.state_bytes()
         response = await self.call("validate", {"archive": archive, "passphrase": self.passphrase})
         self.assertEqual(response.status_code, 200, response.text)
-        for secret in (self.password, "DatabaseSecret12!", "BindSecret12!"):
+        for secret in (self.password, "DatabaseSecret12!", "ReadSecret12!", "WriteSecret12!", "BindSecret12!"):
             self.assertNotIn(secret, response.text)
         self.assertEqual(before, self.state_bytes())
 
@@ -251,7 +268,7 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
     async def test_dns_rejection_rolls_back_accounts_connections_sessions_and_serial(self):
         payload = self.payload()
         payload["dns"]["authoritative_zones"][0]["records"][0]["content"] = "192.0.2.99"
-        before_sessions = (self.api / "sessions.json").read_bytes()
+        before_sessions = session_store._load()
         principal = users.current_identity("bootstrap-admin")
         with patch.object(full_backup, "_await_applied", side_effect=HTTPException(503, "rejected")):
             with self.assertRaises(HTTPException) as failure:
@@ -261,7 +278,7 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failure.exception.status_code, 503)
         self.assertEqual(users._read_users(), [])
         self.assertFalse(users.bootstrap_disabled())
-        self.assertEqual((self.api / "sessions.json").read_bytes(), before_sessions)
+        self.assertEqual(session_store._load(), before_sessions)
         zone = dns_settings.settings().settings.authoritative_zones[0]
         self.assertEqual(zone.records[0].content, "192.0.2.10")
         self.assertEqual(zone.serial, 12)
@@ -409,7 +426,7 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
                     "directory_revision": "c" * 32, "auth_source": "ldap", "username": "directory.user",
                     "role": "read-only", "active": True, "token_version": 2,
                     "full_name": "Тест каталога", "email": "user@example.test"}
-        (self.api / "directory-users.json").write_text(json.dumps([identity]))
+        storage.write_private(self.api / "directory-users.json", json.dumps([identity]))
         secret = account_security.pyotp.random_base32()
         account_security._save({"version": 1, "accounts": {identity["id"]: {
             "enabled": True, "secret": security_vault.encrypt_secret(secret, "mfa:" + identity["id"]),

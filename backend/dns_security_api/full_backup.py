@@ -8,7 +8,7 @@ portable plaintext payload. Call recover_pending_restore before starting workers
 from __future__ import annotations
 
 import base64
-from contextlib import ExitStack, contextmanager
+from contextlib import nullcontext, ExitStack, contextmanager
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -29,6 +29,7 @@ from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from . import state_db
 from . import access_control, account_security, dns_backups, dns_settings, integrations
 from . import session_store, storage, users
 
@@ -216,7 +217,7 @@ def export_document(*, cookie: str | None = None, current_password: str = "", co
         mfa = account_security.export_backup_state()
         mfa["accounts"] = {remap.get(key, key): value for key, value in mfa["accounts"].items()
                            if remap.get(key, key) in valid_ids}
-        connection = _json(storage.CONFIG.read_bytes()) if storage.CONFIG.exists() else None
+        connection = storage.connection_data() if storage.CONFIG.exists() else None
         snapshot = dns_settings.settings()
         payload = {"format": "kontur-full-configuration", "version": 1,
                    "created_at": datetime.now(UTC).isoformat(), "source_revision": snapshot.revision,
@@ -296,8 +297,7 @@ def checked_document(raw: Any) -> dict:
         clickhouse = raw["clickhouse"]
         if clickhouse is not None:
             connection = storage.ClickHouseSettings.model_validate(clickhouse)
-            normalized = connection.model_dump(exclude={"password"})
-            normalized["password"] = connection.password.get_secret_value()
+            normalized = storage.plain_connection(connection)
             if dns_backups.unknown_keys(clickhouse, normalized) or len(normalized["password"]) > 4096:
                 raise ValueError("invalid ClickHouse settings")
             clickhouse = normalized
@@ -389,7 +389,7 @@ def state_revision() -> str:
     for name in ("users.json", "directory-users.json", "clickhouse.json", "integrations.json", "alert-settings.json", "bootstrap-disabled"):
         path = _state_paths()[name]
         digest.update(name.encode() + b"\0")
-        digest.update(path.read_bytes() if path.exists() else b"<absent>")
+        digest.update(state_db.read(path) if state_db.exists(path) else b"<absent>")
     digest.update(canonical(_access_export()))
     stable_mfa = {key: {field: row.get(field) for field in ("enabled", "secret", "generation")}
                   for key, row in account_security._load()["accounts"].items()}
@@ -422,7 +422,7 @@ def preview_document(payload: dict) -> dict:
                 "recovery_codes_need_regeneration": bool(payload["mfa"]["accounts"]),
                 "roles": payload["access"]["roles"],
                 "dns": after,
-                "clickhouse": {key: value for key, value in connection.items() if key != "password"} if connection else None,
+                "clickhouse": storage.ClickHouseConnection.model_validate(connection).model_dump() if connection else None,
                 "integrations": {"ldap": {key: value for key, value in payload["integrations"]["integrations"]["ldap"].items()
                                            if key not in {"bind_password", "clear_bind_password"}},
                                  "siem": payload["integrations"]["integrations"]["siem"],
@@ -478,7 +478,7 @@ def _prepare_transaction(files: dict[str, bytes | None], previous: dns_settings.
             target = paths[name]
             if target.is_symlink():
                 raise OSError("configuration symlinks cannot be restored")
-            exists = target.exists()
+            exists = state_db.exists(target)
             directory = target.is_dir() or name == "siem-spool"
             entries.append({"name": name, "exists": exists, "directory": directory, "delete": value is None})
             if exists and directory:
@@ -494,7 +494,7 @@ def _prepare_transaction(files: dict[str, bytes | None], previous: dns_settings.
                         _fsync_directory(path)
                 _fsync_directory(transaction / "original" / name)
             elif exists:
-                _write(transaction / "original" / name, target.read_bytes())
+                _write(transaction / "original" / name, state_db.read(target))
             if value is not None:
                 _write(transaction / "staged" / name, value, mode=0o644 if name == "dns-settings" else 0o600)
         data = {"version": 1, "phase": "prepared", "entries": entries,
@@ -521,6 +521,11 @@ def _remove(path: Path) -> None:
 
 def _install(transaction: Path, entry: dict, *, original=False) -> None:
     target = _state_paths()[entry["name"]]
+    if state_db.managed(target):
+        present = entry["exists"] if original else not entry["delete"]
+        source = transaction / ("original" if original else "staged") / entry["name"]
+        state_db.write(target, source.read_bytes() if present else None)
+        return
     if original and entry["exists"]:
         source = transaction / "original" / entry["name"]
         if entry["directory"]:
@@ -558,9 +563,10 @@ def _rollback(transaction: Path, data: dict) -> str | None:
         data["rollback_dns"] = dns_settings.Snapshot(revision=uuid4().hex, settings=reverted).model_dump(mode="json")
     data["phase"] = "rolling-back" if published else "rolling-back-files"
     _manifest(transaction, data)
-    for entry in data["entries"]:
-        if entry["name"] != "dns-settings":
-            _install(transaction, entry, original=True)
+    with state_db.transaction() if state_db.active() else nullcontext():
+        for entry in data["entries"]:
+            if entry["name"] != "dns-settings":
+                _install(transaction, entry, original=True)
     if published:
         snapshot = dns_settings.Snapshot.model_validate(data["rollback_dns"])
         _write(dns_settings.SNAPSHOT, snapshot.model_dump_json().encode(), mode=0o644)
@@ -659,7 +665,7 @@ def restore_document(payload: dict, *, expected_revision: str, expected_state: s
             files = {"users.json": canonical(rows),
                      "access-control.json": canonical({**payload["access"], "login_failures": {}}),
                      "account-security.json": canonical(prepared_mfa),
-                     "clickhouse.json": canonical(payload["clickhouse"]) if payload["clickhouse"] else None,
+                     "clickhouse.json": canonical(storage.sealed_connection(payload["clickhouse"])) if payload["clickhouse"] else None,
                      **{name: canonical(value) for name, value in prepared_integrations.items()},
                      "bootstrap-disabled": b"full-restore\n", "directory-users.json": canonical(directory_rows),
                      "auth-challenges.json": None,
@@ -679,9 +685,10 @@ def restore_document(payload: dict, *, expected_revision: str, expected_state: s
                 dns_backups.archive(new, actor=principal["username"], source="restore", restored_from=payload["source_revision"])
                 data["phase"] = "committing"
                 _manifest(transaction, data)
-                for entry in data["entries"]:
-                    if entry["name"] != "dns-settings":
-                        _install(transaction, entry)
+                with state_db.transaction() if state_db.active() else nullcontext():
+                    for entry in data["entries"]:
+                        if entry["name"] != "dns-settings":
+                            _install(transaction, entry)
                 data["phase"] = "dns-publishing"
                 _manifest(transaction, data)
                 _install(transaction, next(e for e in data["entries"] if e["name"] == "dns-settings"))

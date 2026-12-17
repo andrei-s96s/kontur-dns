@@ -73,3 +73,27 @@ class UpdateTests(unittest.TestCase):
         calls = (self.root / "calls").read_text()
         self.assertIn("-p custom-dns", calls)
         self.assertNotIn(" up ", calls)
+
+    def test_downgrade_exports_before_starting_old_api(self):
+        script = Path(__file__).with_name("update-production.sh").read_text()
+        functions = script[script.index("control_schema()"):script.index("current=$(read_pointer current)")]
+        (self.private / "release-manifest.json").write_text('{"control_schema":1}')
+        harness = """
+standard_https() { return 1; }
+verify() { return 0; }
+compose() {
+    echo "$*"
+    if [[ "$2" == run ]]; then return "$result"; fi
+    return 0
+}
+deploy . private
+"""
+        for result in (0, 1):
+            run = subprocess.run(["bash", "-c", functions + harness], cwd=self.root,
+                                 env={**os.environ, "result": str(result)}, capture_output=True, text=True)
+            self.assertEqual(run.returncode, result, run.stderr)
+            steps = run.stdout.splitlines()
+            self.assertIn("stop -t 30 api", steps[0])
+            self.assertIn("export_legacy()", steps[1])
+            self.assertIn("private start api" if result else ". up -d", steps[2])
+            self.assertEqual(len(steps), 3)

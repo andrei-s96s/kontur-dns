@@ -17,6 +17,7 @@ import pyotp
 import qrcode
 from qrcode.image.svg import SvgPathImage
 
+from . import state_db
 from . import security_vault, session_store, storage
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Account security"])
@@ -42,7 +43,7 @@ class ChallengeFactor(Factor):
 
 def _load():
     try:
-        data = json.loads((storage.STATE / "account-security.json").read_bytes())
+        data = json.loads(state_db.read(storage.STATE / "account-security.json"))
     except FileNotFoundError:
         return {"version": 1, "accounts": {}}
     if not isinstance(data, dict) or not isinstance(data.get("accounts"), dict):
@@ -319,7 +320,7 @@ def revoke_others(dns_console_session: str = Cookie(default="")):
 
 def _challenges():
     try:
-        data = json.loads((storage.STATE / "auth-challenges.json").read_bytes())
+        data = json.loads(state_db.read(storage.STATE / "auth-challenges.json"))
     except FileNotFoundError:
         data = {}
     if not isinstance(data, dict):

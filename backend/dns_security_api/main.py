@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from dns_security_policy import Action, PolicyEngine, Rule
 
+from . import state_db
 from . import (access_control, account_security, alerts, auth, dns_backups, dns_settings,
                feeds, full_backup, ingest, integrations, journals, session_store, storage, users)
 from . import cluster, node_monitor, ad_zones, certificates, dns_client, forwarding_probe, monitoring, node_sync, policy_preview
@@ -27,6 +28,8 @@ from . import cluster, node_monitor, ad_zones, certificates, dns_client, forward
 async def lifespan(app: FastAPI):
     storage.ensure_setup_token()
     await run_in_threadpool(full_backup.recover_pending_restore)
+    await run_in_threadpool(storage.migrate_credentials)
+    await run_in_threadpool(state_db.initialize)
     await run_in_threadpool(session_store.initialize)
     if storage.CONFIG.exists():
         try:

@@ -24,6 +24,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from . import state_db
 from . import access_control, account_security, auth, session_store, storage
 
 router = APIRouter(prefix="/api/v1/users", tags=["Users and roles"])
@@ -220,7 +221,7 @@ def _read_users() -> list[dict[str, Any]]:
     if directory is not None:
         return directory["users"]
     try:
-        data = json.loads(_users_file().read_text(encoding="utf-8"))
+        data = json.loads(state_db.read(_users_file()))
     except FileNotFoundError:
         return []
     if not isinstance(data, list):
@@ -281,7 +282,7 @@ def _public(row: dict[str, Any]) -> dict[str, Any]:
 
 def _directory_rows():
     try:
-        rows = json.loads((storage.STATE / "directory-users.json").read_text())
+        rows = json.loads(state_db.read(storage.STATE / "directory-users.json"))
     except FileNotFoundError:
         return []
     if not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get("id"), str)
