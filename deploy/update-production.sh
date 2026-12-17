@@ -2,22 +2,44 @@
 set -Eeuo pipefail
 umask 077
 
-if [[ $# != 1 ]]; then
-    echo "Usage: sudo $0 <vX.Y.Z[-prerelease] | --check | --status | --rollback>" >&2
-    exit 2
+usage() {
+    echo "Update.sh [--config DIR] [--available | --latest | --check | --status | --rollback | vX.Y.Z[-alpha.N]]"
+}
+fail() { echo "$*" >&2; exit 1; }
+here=$(cd -- "$(dirname -- "$0")" && pwd)
+if [[ ${1:-} == --config ]]; then
+    [[ $# -ge 2 && -d "$2" ]] || fail "Укажите каталог установки с host.env"
+    here=$(cd -- "$2" && pwd)
+    shift 2
+elif [[ ! -f "$here/install-state.json" && -f /etc/kontur-dns/private/install-state.json ]]; then
+    here=/etc/kontur-dns/private
+elif [[ ! -f "$here/install-state.json" ]]; then
+    here=/etc/kontur-dns
 fi
-target=$1
+[[ $# -le 1 ]] || { usage; exit 2; }
+target=${1:---interactive}
+case "$target" in --help|-h) usage; exit 0;; esac
+private=$here
+[[ -f "$private/host.env" ]] || fail "Не найден $private/host.env. Укажите --config DIR"
 root=/opt/kontur-dns
-private=/etc/kontur-dns
 state=$root/updates
 project=kontur-dns
-here=$(cd -- "$(dirname -- "$0")" && pwd)
 if [[ -f "$here/install-state.json" ]]; then
-    private=$here
     state=$private/updates
-    root=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["bundle"])' "$private/install-state.json")
-    project=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project"])' "$private/install-state.json")
-    [[ "$root" == /* && -f "$root/deploy/compose.yml" && -n "$project" ]] || exit 2
+    metadata=$(python3 - "$private/install-state.json" <<'PYTHON'
+import json, re, sys
+data = json.load(open(sys.argv[1]))
+if data.get("status") != "ready" or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", data.get("project", "")):
+    sys.exit("Установка не завершена или проект не указан")
+if not data.get("bundle", "").startswith("/") or "\n" in data["bundle"]:
+    sys.exit("Не указан исходный каталог сборки")
+print(data["project"], data["bundle"], sep="\n")
+PYTHON
+)
+    project=${metadata%%$'\n'*}
+    root=${metadata#*$'\n'}
+elif [[ "$private" != /etc/kontur-dns || ! -f "$root/deploy/compose.prod.yml" ]]; then
+    fail "Установка не распознана. Требуется install-state.json"
 fi
 repo=https://github.com/andrei-s96s/kontur-dns
 services=(api web dns-recursor dns-ingress)
@@ -36,10 +58,10 @@ write_pointer() {
 standard_https() {
     [[ -f "$private/standard-https" && -f "$1/deploy/compose.https.yml" ]]
 }
-compose() {
+compose_files() {
     local bundle=$1
     shift
-    local files=(-f "$bundle/deploy/compose.yml" -f "$bundle/deploy/compose.lan.yml")
+    files=(-f "$bundle/deploy/compose.yml" -f "$bundle/deploy/compose.lan.yml")
     if [[ "$bundle" == "$root" && -f "$root/deploy/compose.prod.yml" && ! -f "$private/install-state.json" ]]; then
         files+=(-f "$root/deploy/compose.prod.yml")
     elif [[ -f "$private/compose.site.yml" ]]; then
@@ -48,6 +70,11 @@ compose() {
     if standard_https "$bundle"; then
         files+=(-f "$bundle/deploy/compose.https.yml")
     fi
+}
+compose() {
+    local -a files
+    compose_files "$1"
+    shift
     docker compose -p "$project" --env-file "$private/host.env" "${files[@]}" "$@"
 }
 check_pair() {
@@ -115,6 +142,51 @@ deploy() {
 
 current=$(read_pointer current)
 current=${current:-$root}
+[[ -f "$current/deploy/compose.yml" ]] || fail "Нет текущей сборки $current"
+version=unknown
+if [[ -f "$current/release-manifest.json" ]]; then
+    version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$current/release-manifest.json")
+fi
+printf 'Проект %s · версия %s · настройки %s\n' "$project" "$version" "$private"
+if [[ "$target" == --interactive || "$target" == --available || "$target" == --latest ]]; then
+    releases=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 45 'https://api.github.com/repos/andrei-s96s/kontur-dns/releases?per_page=100')
+    latest=$(python3 - "$version" 3<<<"$releases" <<'PYTHON'
+import json, os, re, sys
+
+def key(tag):
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.(\d+))?", tag)
+    if match:
+        major, minor, patch, channel, number = match.groups()
+        return int(major), int(minor), int(patch), ("alpha", "beta", "rc", None).index(channel), int(number or 0)
+
+current = key(sys.argv[1])
+if not current:
+    sys.exit("Не удалось определить версию. Укажите точный тег выпуска")
+best = sys.argv[1]
+for release in json.load(os.fdopen(3)):
+    tag = release["tag_name"]
+    candidate = key(tag)
+    if release["draft"] or not candidate or candidate <= key(best):
+        continue
+    if current[3] == 3 and (candidate[3] != 3 or release["prerelease"]):
+        continue
+    base = f"kontur-dns-{tag}"
+    required = {"SHA256SUMS", base+"-linux-amd64.tar.gz", base+"-images-linux-amd64.tar.gz"}
+    if required <= {a["name"] for a in release["assets"] if a["state"] == "uploaded"}:
+        best = tag
+print(best)
+PYTHON
+)
+    if [[ "$latest" == "$version" ]]; then echo "Новых выпусков для этого канала нет"; exit 0; fi
+    echo "Доступно обновление $version → $latest"
+    if [[ "$target" == --available ]]; then exit 0; fi
+    if [[ "$target" == --interactive ]]; then
+        [[ -t 0 ]] || fail "Для запуска без терминала укажите тег или --latest"
+        read -r -p "Обновить этот сервер? [д/Н] " answer
+        [[ "$answer" =~ ^[дДyY]$ ]] || exit 0
+    fi
+    target=$latest
+fi
 if [[ "$target" == --check ]]; then
     verify "$current"
     exit
@@ -126,6 +198,16 @@ if [[ "$target" == --status ]]; then
     exit
 fi
 
+# Refuse to lose custom Compose overlays or accidentally switch projects.
+container=$(compose "$current" ps -q api)
+[[ -n "$container" ]] || fail "API проекта не запущен"
+actual=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$container")
+compose_files "$current"
+expected=""
+for file in "${files[@]}"; do
+    if [[ "$file" != -f ]]; then expected+="${expected:+,}$file"; fi
+done
+[[ "$actual" == "$expected" ]] || fail "Состав Compose отличается от конфигурации установки. Обновление остановлено"
 if [[ "$target" == --rollback ]]; then
     next=$(read_pointer previous)
     [[ -n "$next" ]] || { echo "No previous deployment." >&2; exit 1; }
@@ -138,7 +220,7 @@ else
     name=kontur-dns-$target-linux-amd64
     images=kontur-dns-$target-images-linux-amd64.tar.gz
     next=$state/releases/$name
-    if [[ "$next" == "$current" ]]; then
+    if [[ "$target" == "$version" || "$next" == "$current" ]]; then
         verify "$current"
         exit
     fi
@@ -173,6 +255,14 @@ fi
 if deploy "$next" "$current"; then
     write_pointer previous "$current"
     write_pointer current "$next"
+    if [[ -f "$private/install-state.json" && -f "$next/deploy/update-production.sh" ]] &&
+       grep -q -- '--available' "$next/deploy/update-production.sh"; then
+        install -m 700 "$next/deploy/update-production.sh" "$private/.update.sh.new"
+        mv -f "$private/.update.sh.new" "$private/update.sh"
+        if [[ ! -e "$private/Update.sh" && ! -L "$private/Update.sh" ]]; then
+            ln -s update.sh "$private/Update.sh"
+        fi
+    fi
     echo "Updated: $next"
 else
     echo "Update failed. Restoring: $current" >&2

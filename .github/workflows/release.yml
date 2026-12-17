@@ -75,6 +75,9 @@ jobs:
             --image-archive "$image_archive" --output release
           bash -n deploy/bootstrap.sh
           cp deploy/bootstrap.sh release/install.sh
+          bash -n deploy/update-production.sh
+          cp deploy/update-production.sh release/Update.sh
+          (cd release && sha256sum Update.sh >> SHA256SUMS)
           (cd release && sha256sum -c SHA256SUMS)
           tar -xzf "release/kontur-dns-$VERSION-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/kontur-dns-$VERSION-linux-amd64"
@@ -87,5 +90,5 @@ jobs:
           notes="$RUNNER_TEMP/installation.md"
           printf '## Установка на Ubuntu или Debian (amd64)\n\n```bash\ncurl -fsSL %s/%s/releases/download/%s/install.sh | bash -s -- %s\n```\n\nЗапустите команду в интерактивном терминале нового сервера. Установщик скачает образы из этого выпуска, проверит SHA-256 и спросит параметры установки.\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > "$notes"
-          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS release/install.sh \
+          gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS release/install.sh release/Update.sh \
             --verify-tag --notes-file "$notes" "${args[@]}"
