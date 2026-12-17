@@ -94,7 +94,10 @@
       <p v-else-if="!sectionAllowed" class="panel notice" role="status">{{ t('У вашей роли нет доступа к этому разделу. Выберите доступный раздел в меню.') }}</p>
       <template v-if="accessReady && sectionAllowed">
 
-      <p v-if="accessCapabilities?.replica && section !== 'cluster'" class="panel notice">{{ t('Реплика DNS. Правила, учётные записи и интеграции настраиваются на мастере.') }}</p>
+      <aside v-if="accessCapabilities?.replica && section !== 'cluster'" class="replica-notice" role="note">
+        <strong>{{ t('Реплика') }}</strong>
+        <span>{{ t('Правила, учётные записи и интеграции настраиваются на мастере.') }}</span>
+      </aside>
       <p v-else-if="showsDnsForm && !canWrite" class="panel notice">
         Настройки DNS доступны для просмотра. Для изменений нужно право «Изменение DNS».
       </p>

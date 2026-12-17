@@ -1119,3 +1119,20 @@ button, select { min-height: 38px; }
   .monitor-wide .resolver-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .monitor-home .overview-breakdowns { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+
+.console .replica-notice {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 20px;
+  padding: 11px 16px;
+  border-radius: var(--radius);
+  background: var(--accent-wash);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.replica-notice strong { color: var(--accent); }
+@media (max-width: 740px) {
+  .console .replica-notice { flex-direction: column; padding: 12px 14px; margin-bottom: 16px; }
+}
