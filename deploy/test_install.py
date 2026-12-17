@@ -62,6 +62,7 @@ class InstallerTests(unittest.TestCase):
         state = json.loads((directory / 'install-state.json').read_text())
         if released and state['status'] == 'ready':
             self.assertEqual(state['bundle'], str(project.resolve()))
+            self.assertTrue((directory / 'Update.sh').samefile(directory / 'update.sh'))
             self.assertEqual((directory / 'update.sh').stat().st_mode & 0o777, 0o700)
         self.assertEqual((directory / 'install-state.json').stat().st_mode & 0o777, 0o600)
         return calls, state

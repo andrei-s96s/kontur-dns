@@ -118,6 +118,7 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
             updater = directory / 'update.sh'
             updater.write_bytes((HERE / 'update-production.sh').read_bytes())
             updater.chmod(0o700)
+            (directory / 'Update.sh').symlink_to('update.sh')
         save('ready-for-setup', 'ready')
     except Exception:
         save(state['stage'], 'failed')
