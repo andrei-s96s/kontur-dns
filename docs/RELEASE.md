@@ -1,14 +1,11 @@
 # Сборка и установка «Контур DNS»
 
-
-В alpha.17 исправлена чистая установка с локальным ClickHouse: контейнер может прочитать публичный XML конфигурации, а права закрытых файлов установки не изменились.
 ## Установка одной командой
 
-На новом сервере Ubuntu или Debian для amd64 запустите в терминале:
-
-```bash
-curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-alpha.17/install.sh | bash -s -- v0.1.0-alpha.17
-```
+Откройте [GitHub Releases](https://github.com/andrei-s96s/kontur-dns/releases),
+выберите опубликованную версию и скопируйте команду из описания выпуска.
+Запустите её в интерактивном терминале нового сервера Ubuntu или Debian (amd64).
+Тег в адресе установщика и тег после `bash -s --` должны совпадать.
 
 Установщик проверяет SHA-256 и спрашивает адрес сервера, подсеть клиентов,
 порт панели, каталоги приложения и секретов, имя проекта Compose. Если
@@ -23,24 +20,41 @@ curl -fsSL https://github.com/andrei-s96s/kontur-dns/releases/download/v0.1.0-al
 
 ## Ручная установка из того же пакета
 
-Скачайте архив установщика, архив образов и `SHA256SUMS` из одного выпуска.
+Скачайте архив установщика, архив образов и `SHA256SUMS` из одного выпуска
+в отдельный пустой каталог. Выполните команды из него, указав точный тег
+с префиксом `v`. Замените адрес и подсеть на свои значения.
 
 ```sh
+(
+set -eu
+printf 'Тег выпуска: '
+read -r tag
 sha256sum -c SHA256SUMS
-tar -xzf kontur-dns-v0.1.0-alpha.17-linux-amd64.tar.gz
-cd kontur-dns-v0.1.0-alpha.17-linux-amd64
+tar -xzf "kontur-dns-${tag}-linux-amd64.tar.gz"
+cd "kontur-dns-${tag}-linux-amd64"
 python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private
 sudo python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
   --directory /etc/kontur-dns/private --apply \
-  --images-archive ../kontur-dns-v0.1.0-alpha.17-images-linux-amd64.tar.gz
+  --images-archive "../kontur-dns-${tag}-images-linux-amd64.tar.gz"
+)
 ```
 
 ## Выпуск из исходников
 
 ### Обновление продуктивной ноды
 
-На узле с установленным Kontur DNS запустите `sudo /opt/kontur-dns/update-production.sh v0.1.0-alpha.17`.
+На узле со штатной установкой Kontur DNS и установленным скриптом обновления:
+
+```sh
+printf 'Тег выпуска: '
+read -r tag && sudo /opt/kontur-dns/update-production.sh "${tag:?}"
+```
+
+В паре сначала обновите реплику. Проверьте разрешение внутренних и внешних
+имён по UDP и TCP и синхронизацию настроек. Только затем обновляйте мастер.
+При нестандартных Compose-файлах заранее сверьте конфигурацию и план отката.
+
 Укажите конкретный тег с опубликованным GitHub Release. Скрипт проверяет SHA-256
 архивов, загружает готовые образы и обновляет API, панель и оба DNS-контейнера.
 Настройки, данные ClickHouse и TLS хранятся в существующих томах и каталоге

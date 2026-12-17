@@ -539,6 +539,9 @@ export default defineComponent({
     maxBlockedDomainRank(): number {
       return Math.max(1, ...this.dashboardStats?.blocked_domains.map(row => row.blocked) ?? [])
     },
+    qualityRows(): RankedCount[] {
+      return this.dashboardHours === this.hours ? this.dashboardStats?.response_codes ?? [] : []
+    },
     maxResponseCodeRank(): number {
       return Math.max(1, ...this.dashboardStats?.response_codes.map(row => row.count) ?? [])
     },
@@ -727,11 +730,13 @@ export default defineComponent({
         this.onNavigate()
       }
     },
-    intervalLink(bucket: Bucket, blocked = false) {
+    intervalLink(bucket: Bucket, blocked = false, latencyGt?: number) {
+      if (!this.canReadDns) return undefined
       const start = new Date(bucket.start)
       const end = new Date(start.getTime() + (this.report?.bucket_seconds ?? 0) * 1000)
       const params = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() })
       if (blocked) params.set('blocked', 'true')
+      if (latencyGt != null) params.set('latency_gt', String(latencyGt))
       return '/queries?' + params.toString()
     },
     setSnapshot(snapshot: { settings: Settings; revision: string }) {
@@ -1526,7 +1531,7 @@ export default defineComponent({
     },
     dashboardLink(filters: Record<string, string>) {
       const stats = this.dashboardStats
-      if (!stats) return '/queries'
+      if (!this.canReadDns || !stats || this.dashboardHours !== this.hours) return undefined
       return '/queries?' + new URLSearchParams({ start: stats.start, end: stats.end, ...filters }).toString()
     },
     domainLink(domain: string, blocked = false) {
@@ -1549,6 +1554,13 @@ export default defineComponent({
         'DNS-кэш или локальная запись': 'dns-cache',
       }
       return this.dashboardLink({ source: ids[source] ?? 'other' })
+    },
+    qualityLink(rcode: string) {
+      return this.qualityRows.some(row => row.name === rcode) ? this.responseCodeLink(rcode) : undefined
+    },
+    codeCount(rcode: string) {
+      const row = this.qualityRows.find(item => item.name === rcode)
+      return row ? this.number(row.count) : '—'
     },
     responseCodeLink(rcode: string) {
       return this.dashboardLink({ rcode })

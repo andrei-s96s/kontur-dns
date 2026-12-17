@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { language, locale, t } from './locale'
 
-const props = defineProps<{ hours: string; rows?: { name: string; count: number }[] }>()
+const props = defineProps<{ hours: string; link: (code: string) => string | undefined; rows?: { name: string; count: number }[] }>()
 const copy = computed(() => language.value === 'en' ? {
   title: 'Response quality', close: 'Close', codes: ['Server failure', 'Request declined', 'Name does not exist'],
   note: 'REFUSED and NXDOMAIN can be expected responses. A dash means the code was not reported.',
@@ -26,7 +26,7 @@ function amount(code: string) {
     <dl>
       <div v-for="(code, i) in codes" :key="code">
         <dt><code>{{ code }}</code><span>{{ copy.codes[i] }}</span></dt>
-        <dd>{{ amount(code) }}</dd>
+        <dd><a v-if="link(code)" :href="link(code)" :aria-label="t('Открыть запросы: ') + code">{{ amount(code) }} ↗</a><template v-else>{{ amount(code) }}</template></dd>
       </div>
     </dl>
     <p>{{ copy.note }}</p>
@@ -36,6 +36,7 @@ function amount(code: string) {
 
 <style scoped>
 .response-quality { margin: auto; color: var(--text); width: min(350px, calc(100vw - 24px)); box-sizing: border-box; max-height: calc(100dvh - 24px); overflow: auto; }
+.response-quality dd a { color: var(--accent); }
 .response-quality::backdrop { background: #0005; }
 .response-quality > button { margin-top: 10px; }
 .console button.quality-trigger { padding: 0; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: .78rem; line-height: 1.4; text-decoration: underline; }

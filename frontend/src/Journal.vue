@@ -85,13 +85,19 @@ const historyInterval = computed(() => {
   const format = new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'medium' })
   return format.formatRange(start, end)
 })
+const latencyGt = computed(() => {
+  const value = rangeParams.value.get('latency_gt')
+  if (!value || value.length > 32 || !/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value))) return null
+  return value
+})
 const historyFilters = computed(() => {
   const params = rangeParams.value
   const filters: string[] = []
   if (params.get('client')) filters.push('Клиент: ' + params.get('client'))
   if (params.get('domain')) filters.push('Домен: ' + params.get('domain'))
   if (params.get('qtype')) filters.push('Тип: ' + params.get('qtype'))
-  if (params.get('rcode')) filters.push('Код ответа: ' + params.get('rcode'))
+  if (params.get('rcode')) filters.push(t('Код ответа: ') + params.get('rcode'))
+  if (latencyGt.value != null) filters.push(t('Задержка') + ' > ' + latencyGt.value + t(' мс'))
   if (params.get('upstream')) filters.push('Upstream: ' + params.get('upstream'))
   const sourceNames: Record<string, string> = {
     'packet-cache': 'Пакетный кэш', 'dns-cache': 'DNS-кэш или локальный ответ',
@@ -319,7 +325,10 @@ function historyBody() {
   const params = rangeParams.value
   return { ...historyWindow, snapshot_ms: snapshot.value, before: cursors.value[page.value - 1],
     page_size: pageSize.value, search: search.value.trim(),
-    filters: activeConditions.value.map(({ field, operator, value }) => ({ field, operator, value: value.trim() })),
+    filters: [
+      ...(latencyGt.value == null ? [] : [{ field: 'latency', operator: 'gt', value: latencyGt.value }]),
+      ...activeConditions.value.map(({ field, operator, value }) => ({ field, operator, value: value.trim() })),
+    ],
     blocked: params.get('blocked') === 'true',
     ...Object.fromEntries(['domain', 'client', 'qtype', 'upstream', 'source', 'rcode']
       .map(key => [key, params.get(key) ?? ''])),
@@ -428,15 +437,15 @@ onUnmounted(() => {
   <section class="panel" aria-label="Журнал">
     <div v-if="range" class="panel-heading journal-period">
       <div>
-        <h2>{{ rangeParams.get('blocked') === 'true' ? 'Блокировки за интервал' : 'Запросы за интервал' }}</h2>
+        <h2>{{ t(rangeParams.get('blocked') === 'true' ? 'Блокировки за интервал' : 'Запросы за интервал') }}</h2>
         <p>{{ historyInterval }}</p>
-        <div v-if="historyFilters.length" class="active-filter-list" aria-label="Активные фильтры">
+        <div v-if="historyFilters.length" class="active-filter-list" :aria-label="t('Активные фильтры')">
           <span v-for="filter in historyFilters" :key="filter">{{ filter }}</span>
         </div>
       </div>
       <div class="controls">
-        <a href="/">К графику</a>
-        <a href="/queries">Последние запросы</a>
+        <a href="/">{{ t('К графику') }}</a>
+        <a href="/queries">{{ t('Последние запросы') }}</a>
       </div>
     </div>
     <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
@@ -483,7 +492,7 @@ onUnmounted(() => {
                 <button type="button" class="quiet" :aria-label="'Удалить условие ' + (index + 1)" @click="conditions.splice(index, 1)">Удалить</button>
               </div>
               <div class="journal-condition-actions">
-                <button type="button" :disabled="conditions.length >= 8" @click="addCondition">{{ t('Добавить условие') }}</button>
+                <button type="button" :disabled="conditions.length >= (latencyGt == null ? 8 : 7)" @click="addCondition">{{ t('Добавить условие') }}</button>
                 <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">{{ t('Сбросить') }}</button>
               </div>
               <p v-if="isHistory" class="field-hint">Условия применяются к сохранённой истории. Данные ответа и транспорт доступны в оперативном журнале.</p>

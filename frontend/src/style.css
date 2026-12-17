@@ -1024,3 +1024,96 @@ button, select { min-height: 38px; }
 
 .resolver-load-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0 6px; margin-bottom: 10px; }
 .resolver-load-heading h3 { margin: 0; }
+
+/* Large displays: a shared time-series surface and a dedicated DNS status rail.
+   Below 1280px (or without both permissions), retain the original reading order. */
+.monitor-layout, .monitor-aside, .monitor-nodes { display: contents; }
+.monitor-heading, .quality-desk { display: none; }
+@media (min-width: 1280px) {
+  .console .content.monitor-home { max-width: 2096px; padding: 18px clamp(18px,1.65vw,38px) 44px; }
+  .console .monitor-home .page-heading { margin-bottom: 16px; }
+  .monitor-home .page-heading h1 { font-size: clamp(27px,1.9vw,35px); margin: 0; }
+  .monitor-home .page-heading p { margin: 0; }
+  .monitor-wide {
+    display: grid; grid-template-columns: minmax(0,2.25fr) minmax(342px,1fr);
+    grid-template-areas: "numbers health" "traffic health" "resolver resolver";
+    grid-template-rows: auto minmax(0,1fr) auto; gap: 0 16px;
+  }
+  .monitor-wide:not(.has-report) { grid-template-areas: "traffic health" "resolver resolver"; grid-template-rows: auto auto; }
+  .monitor-wide .overview-grid { display: contents; }
+  .monitor-wide .monitor-aside {
+    grid-area: health; display: flex; flex-direction: column; min-width: 0;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  }
+  .monitor-wide .monitor-nodes, .monitor-wide .quality-desk { display: block; padding: 18px clamp(16px,1.3vw,26px); min-width: 0; }
+  .monitor-wide .quality-desk { display: flex; flex-direction: column; flex: 1; }
+  .monitor-wide .node-strip { max-height: 263px; overflow-y: auto; }
+  .monitor-wide .monitor-heading { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .monitor-heading h2 { font-size: 18px; margin: 0; }
+  .monitor-heading a, .monitor-heading button { font: 500 13px/1.5 var(--sans); color: var(--accent); background: none; border: none; padding: 0; text-decoration: none; min-height: 24px; }
+  .monitor-heading a:hover, .monitor-heading button:hover { text-decoration: underline; }
+  .monitor-wide .quality-desk { border-top: 1px solid var(--line); }
+  .quality-distribution { display: flex; height: 9px; border-radius: 5px; overflow: hidden; background: var(--hover); }
+  .quality-distribution > i { flex-basis: 0; }
+  .quality-desk ul { display: grid; grid-template-rows: repeat(4,1fr); flex: 1; margin: 10px 0 0; padding: 0; list-style: none; }
+  .quality-desk li + li { border-top: 1px solid var(--line); }
+  .quality-desk li a { height: 100%; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; color: var(--text); text-decoration: none; font: 13px/1.4 var(--mono); }
+  .quality-desk li a:hover { color: var(--accent); }
+  .quality-desk li strong { font: 600 15px/1.45 var(--sans); font-variant-numeric: tabular-nums; }
+  .quality-desk p { margin: 7px 0 0; font-size: 12px; color: var(--muted); }
+  .console .monitor-wide .overview-metrics {
+    grid-area: numbers; gap: 0; padding: 16px 0 12px; border: 1px solid var(--line); border-radius: 16px 16px 0 0;
+    background: var(--panel); border-bottom: 0; min-width: 0; margin: 0;
+  }
+  .console .monitor-wide .overview-metrics > div {
+    padding: 0 clamp(12px,1.15vw,26px); border: 0; border-radius: 0; background: none; box-shadow: none;
+    transform: none; animation: none; min-width: 0; overflow: visible;
+  }
+  .console .monitor-wide .overview-metrics > div + div { border-left: 1px solid var(--line); }
+  .console .monitor-wide .overview-metrics dt { font-size: clamp(12px,.82vw,14px); gap: 6px; }
+  .console .monitor-wide .overview-metrics dd { font-size: clamp(25px,1.72vw,36px); margin: 5px 0 0; line-height: 1.08; }
+  .console .monitor-wide .metric-spark { padding: 0; height: 21px; width: 100%; margin-top: 8px; }
+  .console .monitor-wide .overview-metrics .metric-latency .metric-spark { display: none; }
+  .console .monitor-wide .metric-latency .field-hint { margin-top: auto; line-height: 1.25; }
+  .console .monitor-wide .overview-traffic { grid-area: traffic; display: grid; min-width: 0; }
+  .console .monitor-wide .chart { padding: 16px clamp(16px,1.25vw,28px); border-radius: 0 0 16px 16px; box-shadow: none; display: flex; flex-direction: column; }
+  .console .monitor-wide .chart .panel-heading { margin-bottom: 12px; }
+  .console .monitor-wide .chart h2 { font-size: clamp(17px,1.12vw,22px); }
+  .monitor-wide .chart-summary { background: none; border: none; border-radius: 0; padding: 0; min-height: 32px; margin-bottom: 12px; gap: 4px 14px; }
+  .monitor-wide .chart-grid, .monitor-wide .latency-chart-grid { grid-template-columns: 9ch minmax(0,1fr); column-gap: 10px; font: 11px/1 var(--mono); }
+  .monitor-wide .chart-grid { flex: 1; grid-template-rows: minmax(154px,1fr) auto; }
+  .console .monitor-wide .plot { height: auto; min-height: clamp(160px,19vh,265px); }
+  .monitor-wide .latency-track { margin-top: 12px; padding-top: 10px; }
+  .console .monitor-wide .latency-plot { height: clamp(62px,7.5vh,95px); }
+  .monitor-wide .latency-scale { text-align: right; }
+  .monitor-wide .latency-axis { display: none; }
+  .monitor-wide .latency-chart-grid { margin-top: 9px; }
+  .monitor-wide .latency-hint { margin-top: 0; }
+  .monitor-wide .resolver-overview {
+    grid-area: resolver; display: grid; grid-template-columns: minmax(150px,.65fr) minmax(0,3.2fr) minmax(230px,1.15fr);
+    grid-template-areas: "title facts load" "links links load"; gap: 10px 18px;
+    margin: 16px 0 0; padding: 16px 20px; align-items: start;
+  }
+  .monitor-wide .resolver-topline { grid-area: title; flex-direction: column; align-items: start; gap: 3px; }
+  .monitor-wide .resolver-topline h2 { margin: 0; }
+  .monitor-wide .resolver-topline a { text-decoration: none; }
+  .monitor-wide .resolver-facts { grid-area: facts; grid-template-columns: repeat(3,minmax(0,1fr)); margin: 0; gap: 8px 16px; }
+  .monitor-wide .resolver-facts > div { display: block; padding: 0; border: 0; }
+  .monitor-wide .resolver-facts dt { font-size: 12px; }
+  .monitor-wide .resolver-facts dd { text-align: left; font-size: 14px; }
+  .monitor-wide .resolver-links { grid-area: links; padding-top: 9px; }
+  .monitor-wide .resolver-load { grid-area: load; margin: 0; border: 0; padding: 0 0 0 18px; border-left: 1px solid var(--line); min-height: 115px; }
+  .monitor-wide .resolver-load-heading { margin-bottom: 5px; }
+  .monitor-wide .resolver-load-values { column-gap: 12px; }
+  .monitor-wide .resolver-load-values dd { font-size: 16px; }
+  .monitor-wide .resolver-load-line { height: 34px; }
+  .monitor-wide .resolver-load .quality-trigger { display: none; }
+  .monitor-home .overview-breakdowns { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media (min-width:1280px) and (max-width:1520px) {
+  .monitor-wide .chart-summary { min-height: 48px; margin-bottom: 6px; }
+  .monitor-wide .chart-summary a { min-height: 22px; }
+  .console .monitor-wide .overview-metrics dt .nav-icon { display: none; }
+  .monitor-wide .resolver-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .monitor-home .overview-breakdowns { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
