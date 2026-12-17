@@ -34,7 +34,7 @@
       </div>
       <p v-if="menuQuery.trim() && !menuGroups.length" class="nav-empty" role="status">{{ t('Раздел не найден') }}</p>
     </nav>
-    <a class="docs" :href="api + '/docs'" :title="t('Документация API')" :aria-label="t('Документация API')"><span>{{ t('Документация API') }}</span> <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
+    <a class="docs" :href="api + '/docs'" :title="t('Документация API')" :aria-label="t('Документация API')"><svg class="api-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span>{{ t('Документация API') }}</span></a>
     </div>
   </aside>
   <div class="workspace">
@@ -107,14 +107,14 @@
           <div class="monitor-nodes">
             <div class="monitor-heading">
               <h2>{{ t('Узлы DNS') }}</h2>
-              <a v-if="canManageFullBackup" :href="sectionPath('cluster')">{{ t('Открыть кластер') }} ↗</a>
+              <a v-if="canManageFullBackup" :href="sectionPath('cluster')">{{ t('Открыть кластер') }}</a>
             </div>
             <DashboardNodes :allowed="canManageFullBackup" :language="language" />
           </div>
           <section v-if="canReadAnalytics && canReadDns" class="quality-desk" aria-labelledby="quality-title">
             <div class="monitor-heading">
               <h2 id="quality-title">{{ t('Качество ответов') }}</h2>
-              <button type="button" popovertarget="response-quality-popover">{{ t('Подробнее') }} ↗</button>
+              <button type="button" popovertarget="response-quality-popover">{{ t('Подробнее') }}</button>
             </div>
             <div class="quality-distribution" aria-hidden="true" :title="t('Коды DNS-ответов')">
               <i v-for="row in qualityRows" :key="row.name" :class="responseCodeTone(row.name)" :style="{flexGrow: row.count}" />
@@ -155,8 +155,8 @@
               <template v-else>
                 <div v-if="highlightedBucket" class="chart-summary">
                   <time :datetime="highlightedBucket.start">{{ time(highlightedBucket.start) }}</time>
-                  <a :href="intervalLink(highlightedBucket)"><strong>{{ number(highlightedBucket.queries) }}</strong> {{ t('запросов') }} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
-                  <a v-if="highlightedBucket.blocked" :href="intervalLink(highlightedBucket, true)"><strong>{{ number(highlightedBucket.blocked) }}</strong> {{ t('блокировок') }} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
+                  <a :href="intervalLink(highlightedBucket)"><strong>{{ number(highlightedBucket.queries) }}</strong> {{ t('запросов') }}</a>
+                  <a v-if="highlightedBucket.blocked" :href="intervalLink(highlightedBucket, true)"><strong>{{ number(highlightedBucket.blocked) }}</strong> {{ t('блокировок') }}</a>
                   <span v-else><strong>0</strong> {{ t('блокировок') }}</span>
                   <span v-if="highlightedBucket.latency_p95_ms != null"><strong>{{ number(Number(highlightedBucket.latency_p95_ms.toFixed(2))) }}{{ t(' мс') }}</strong> p95</span>
                   <span v-if="highlightedBucket.cache_known"><strong>{{ number(highlightedBucket.cache_hits) }}</strong> {{ t('из кэша') }}</span>
@@ -208,7 +208,7 @@
           <section v-if="canReadDns" class="panel resolver-overview" aria-labelledby="resolver-heading">
             <div class="resolver-topline">
               <h2 id="resolver-heading">{{ t('DNS-сервер') }}</h2>
-              <a href="/upstreams">{{ t('Настроить режим') }} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2 10 10 2M3 2h7v7"/></svg></a>
+              <a href="/upstreams">{{ t('Настроить режим') }}</a>
             </div>
             <dl class="resolver-facts">
               <div>

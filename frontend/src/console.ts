@@ -178,7 +178,7 @@ const sections = [
   { id: 'logs', title: 'Журналы', icon: '≡' },
   { id: 'guide', title: 'Документация', icon: '' },
   { id: 'alerts', title: 'Оповещения', icon: '' },
-  { id: 'upstreams', title: 'Режим DNS', icon: '↗' },
+  { id: 'upstreams', title: 'Режим DNS', icon: '' },
   { id: 'rules', title: 'Правила DNS', icon: '≡' },
   { id: 'geo', title: 'Геоблокировка', icon: '◎' },
   { id: 'dga', title: 'Защита от DGA', icon: '⌁' },

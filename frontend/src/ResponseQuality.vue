@@ -26,7 +26,7 @@ function amount(code: string) {
     <dl>
       <div v-for="(code, i) in codes" :key="code">
         <dt><code>{{ code }}</code><span>{{ copy.codes[i] }}</span></dt>
-        <dd><a v-if="link(code)" :href="link(code)" :aria-label="t('Открыть запросы: ') + code">{{ amount(code) }} ↗</a><template v-else>{{ amount(code) }}</template></dd>
+        <dd><a v-if="link(code)" :href="link(code)" :aria-label="t('Открыть запросы: ') + code">{{ amount(code) }}</a><template v-else>{{ amount(code) }}</template></dd>
       </div>
     </dl>
     <p>{{ copy.note }}</p>
@@ -35,15 +35,21 @@ function amount(code: string) {
 </template>
 
 <style scoped>
-.response-quality { margin: auto; color: var(--text); width: min(350px, calc(100vw - 24px)); box-sizing: border-box; max-height: calc(100dvh - 24px); overflow: auto; }
-.response-quality dd a { color: var(--accent); }
+.response-quality { margin: auto; color: var(--text); width: min(410px, calc(100vw - 24px)); box-sizing: border-box; max-height: calc(100dvh - 24px); overflow: auto; }
+.response-quality dd a { color: var(--accent); text-decoration: none; }
+.response-quality dd a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.response-quality .panel-heading { margin-bottom: 8px; }
+.panel-heading span { font-size: 13px; color: var(--muted); }
+.panel-heading h2 { font: 600 18px/1.35 var(--sans); margin: 0; }
 .response-quality::backdrop { background: #0005; }
 .response-quality > button { margin-top: 10px; }
 .console button.quality-trigger { padding: 0; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: .78rem; line-height: 1.4; text-decoration: underline; }
 dl { margin: 6px 0; }
-dl > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); }
-dt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
-dt span, p { color: var(--muted); font-size: .78rem; }
-dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
-p { margin: 8px 0 0; }
+dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+dt { display: grid; gap: 2px; }
+dt code { font: 600 14px/1.4 var(--sans); color: var(--text); }
+dt span, p { color: var(--muted); font: 400 13px/1.45 var(--sans); }
+dd { margin: 0; font: 600 16px/1.4 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+p { margin: 12px 0 0; }
+@media (max-width: 380px) { dd { font-size: 14px; } }
 </style>

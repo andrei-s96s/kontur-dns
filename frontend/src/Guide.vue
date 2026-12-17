@@ -16,6 +16,7 @@ import { t } from './locale'
       </ul>
     </nav>
 
+    <div class="guide-body">
     <section class="panel guide-panel" aria-labelledby="guide-client">
       <h2 id="guide-client" tabindex="-1">{{ t('Подключить клиентов к DNS') }}</h2>
       <ol>
@@ -64,18 +65,34 @@ import { t } from './locale'
       </ol>
       <p>{{ t('Не понижайте версию кластера alpha.16 до alpha.15 поверх существующей установки: alpha.15 не поддерживает её кластерный протокол. Используйте совместимый выпуск или заранее проверенное восстановление из копии до обновления.') }}</p>
     </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.guide { display: grid; gap: 1rem; max-width: 76ch; }
-.guide-panel { padding: clamp(1rem, 3vw, 1.5rem); line-height: 1.65; }
-.guide-panel h2 { margin: 0 0 .65rem; scroll-margin-top: 5rem; }
-.guide-panel p, .guide-panel ul, .guide-panel ol, .guide-signals { margin: 0; }
-.guide-panel p + p, .guide-panel li + li, .guide-signals div + div { margin-top: .6rem; }
-.guide-panel ul, .guide-panel ol { padding-inline-start: 1.4em; }
-.guide-toc ul { margin-top: .6rem; }
-.guide-toc a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
-.guide-signals dt { font-weight: 700; }
-.guide-signals dd { margin-inline-start: 0; }
+.guide { width: 100%; display: grid; gap: 18px; align-items: start; container-type: inline-size; }
+.guide-body { display: grid; gap: 16px; min-width: 0; }
+.guide-panel { padding: clamp(16px, 2vw, 26px); font: 400 15px/1.6 var(--sans); overflow-wrap: anywhere; }
+.guide-panel :is(p, ul, ol, dl, dt, dd, code) { margin: 0; font: inherit; color: inherit; letter-spacing: normal; }
+.guide-panel h2 { font: 600 19px/1.35 var(--sans); margin: 0 0 12px; scroll-margin-top: 5rem; }
+.guide-panel h2:target { color: var(--accent); }
+.guide-panel :is(strong, code, dt) { font-weight: 600; }
+.guide-panel :is(p, ul, ol) + p, .guide-panel li + li { margin-top: 8px; }
+.guide-panel :is(ul, ol) { padding-inline-start: 1.35em; }
+.guide-panel li::marker { color: var(--muted); }
+.guide-toc ul { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 12px; list-style: none; padding: 0; }
+.guide-toc li + li { margin: 0; }
+.guide-toc a { display: block; color: var(--accent); text-decoration: none; font-size: 14px; }
+.guide-toc a:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 3px; }
+.guide-signals > div { display: grid; gap: 4px 20px; }
+.guide-signals > div + div { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+@container (min-width: 720px) {
+  .guide-signals > div { grid-template-columns: minmax(145px, 22%) minmax(0, 1fr); }
+}
+@media (min-width: 1220px) {
+  .guide { grid-template-columns: clamp(226px, 18vw, 282px) minmax(0, 1fr); }
+  .guide-toc { position: sticky; top: 84px; padding: 20px; }
+  .guide-toc ul { display: grid; gap: 0; }
+  .guide-toc a { padding: 7px 0; }
+}
 </style>
