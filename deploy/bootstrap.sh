@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 version=${1:-}
 if [[ ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]; then
-  printf 'Укажите версию релиза, например v0.1.0-alpha.17.\n' >&2
+  printf 'Укажите версию релиза, например v0.1.0.\n' >&2
   exit 2
 fi
 if ! ( : </dev/tty ) 2>/dev/null; then
