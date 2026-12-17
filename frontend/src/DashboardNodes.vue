@@ -136,6 +136,10 @@ function sampleTime(n: NodeRow) {
         <span :class="{ stale: snapshot?.degraded }">{{ snapshot?.degraded ? text.unavailable : text.unknown }}</span>
       </div>
       <div v-for="node in snapshot?.nodes" :key="node.id">
+        <svg class="node-glyph" :class="health(node)" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="3" y="5" width="26" height="9" rx="2.5"/><rect x="3" y="18" width="26" height="9" rx="2.5"/>
+          <path d="M8 9.5h1m-1 13h1M17 9.5h7m-7 13h7"/>
+        </svg>
         <strong>{{ text[node.role] }}</strong>
         <bdi v-if="node.name || node.ip">{{ node.name || node.ip }}</bdi>
         <span class="signal" :class="health(node)">{{ text[health(node)] }}</span>
@@ -166,4 +170,22 @@ function sampleTime(n: NodeRow) {
 .running { color: var(--ok); }
 .stopped { color: var(--error); }
 .stale, .mismatch { color: var(--warn); }
+.node-glyph { display: none; }
+@media (min-width: 1280px) {
+  :is(.monitor-wide) .node-strip { display: flex; flex-direction: column; gap: 0; margin: 0; }
+  :is(.monitor-wide) .node-strip > div, :is(.monitor-wide) .node-strip > p {
+    background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    padding: 12px 0; min-height: 72px;
+  }
+  :is(.monitor-wide) .node-strip > div { display: grid; grid-template-columns: 36px minmax(0,1fr) auto; align-items: center; gap: 4px 10px; }
+  :is(.monitor-wide) .node-glyph {
+    display: block; width: 31px; grid-column: 1; grid-row: 1 / span 2;
+    fill: color-mix(in srgb,currentColor 7%,transparent); stroke: currentColor; stroke-width: 1.5; stroke-linecap: round;
+  }
+  :is(.monitor-wide) .node-strip strong { grid-column: 2; grid-row: 1; font-size: 15px; }
+  :is(.monitor-wide) .node-strip bdi { grid-column: 2; grid-row: 2; font-size: 13px; }
+  :is(.monitor-wide) .node-strip span { grid-column: 3; grid-row: 1; text-align: right; font-size: 13px; }
+  :is(.monitor-wide) .node-strip small { grid-column: 2 / -1; font-size: 12px; }
+  :is(.monitor-wide) .node-strip small.synced { color: var(--ok); }
+}
 </style>

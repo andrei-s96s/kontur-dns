@@ -50,7 +50,7 @@
         <SessionLogout />
       </div>
     </header>
-    <main id="main-content" ref="mainContent" class="content" tabindex="-1">
+    <main :class="{ 'monitor-home': section === 'overview' }" id="main-content" ref="mainContent" class="content" tabindex="-1">
       <section :key="section" class="page-heading">
         <div>
           <h1>{{ section === 'overview' ? t('Мониторинг DNS') : currentTitle }}</h1>
@@ -102,7 +102,34 @@
       <Guide v-if="section === 'guide'" />
 
       <template v-if="section === 'overview'">
-        <DashboardNodes :allowed="canManageFullBackup" :language="language" />
+        <div class="monitor-layout" :class="{ 'monitor-wide': canReadAnalytics && canReadDns, 'has-report': report && !message }">
+        <section class="monitor-aside">
+          <div class="monitor-nodes">
+            <div class="monitor-heading">
+              <h2>{{ t('Узлы DNS') }}</h2>
+              <a v-if="canManageFullBackup" :href="sectionPath('cluster')">{{ t('Открыть кластер') }} ↗</a>
+            </div>
+            <DashboardNodes :allowed="canManageFullBackup" :language="language" />
+          </div>
+          <section v-if="canReadAnalytics && canReadDns" class="quality-desk" aria-labelledby="quality-title">
+            <div class="monitor-heading">
+              <h2 id="quality-title">{{ t('Качество ответов') }}</h2>
+              <button type="button" popovertarget="response-quality-popover">{{ t('Подробнее') }} ↗</button>
+            </div>
+            <div class="quality-distribution" aria-hidden="true" :title="t('Коды DNS-ответов')">
+              <i v-for="row in qualityRows" :key="row.name" :class="responseCodeTone(row.name)" :style="{flexGrow: row.count}" />
+            </div>
+            <ul>
+              <li v-for="code in ['NOERROR','NXDOMAIN','REFUSED','SERVFAIL']" :key="code">
+                <a :href="qualityLink(code)">
+                  <span><i class="rcode-indicator" :class="responseCodeTone(code)"></i>{{ code }}</span>
+                  <strong>{{ codeCount(code) }}</strong>
+                </a>
+              </li>
+            </ul>
+            <p>{{ t('Прочерк: код не указан в сводке.') }}</p>
+          </section>
+        </section>
         <dl v-if="report && !message" class="metrics overview-metrics">
           <div><dt><NavIcon name="queries" />{{ t('Запросы') }}</dt><dd>{{ number(totals.queries) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.queries"/></svg></div>
           <div class="metric-latency"><dt><NavIcon name="dns-client" />{{ t('Задержка p95') }}</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">{{ t('мс') }}</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }}{{ t(' мс') }}</span><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.latency"/></svg></div>
@@ -145,7 +172,7 @@
                     </svg>
                     <a v-for="row in report.buckets" :key="row.start" class="interval-target" :href="intervalLink(row, trafficMode === 'blocked')"
                         :class="{ 'is-highlighted': highlightedBucket?.start === row.start }"
-                        :aria-label="(trafficMode === 'blocked' ? t('Открыть блокировки за интервал ') : t('Открыть запросы за интервал ')) + time(row.start) + ' — ' + row.queries + ' запросов, ' + row.blocked + t(' блокировок')"
+                        :aria-label="(trafficMode === 'blocked' ? t('Открыть блокировки за интервал ') : t('Открыть запросы за интервал ')) + time(row.start) + ' — ' + row.queries + ' ' + t('запросов') + ', ' + row.blocked + t(' блокировок')"
                         @pointerenter="selectedBucket = row.start" @focus="selectedBucket = row.start">
                       <i :style="{ bottom: ((trafficMode === 'blocked' ? row.blocked : row.queries) / chartTicks[0] * 100) + '%' }" aria-hidden="true"></i>
                     </a>
@@ -154,7 +181,7 @@
                 </div>
                 <div v-if="report.latency_p95_ms != null" class="latency-track">
                   <div class="latency-heading"><h3>{{ t('Задержка p95') }}</h3><span>{{ Math.ceil(latencyPeak) }}{{ t(' мс') }}</span></div>
-                  <p class="latency-hint">{{ t('95% запросов в интервале завершились за это время или быстрее.') }}</p>
+                  <p class="latency-hint">{{ canReadDns ? t('Выберите точку, чтобы открыть запросы медленнее p95 за этот интервал.') : t('95% запросов в интервале завершились за это время или быстрее.') }}</p>
                   <div class="latency-chart-grid">
                     <div class="latency-scale" aria-hidden="true"><span>{{ Math.ceil(latencyPeak) }}</span><span>0</span></div>
                     <div class="latency-plot" role="group" :aria-label="t('Задержки по интервалам')">
@@ -165,8 +192,8 @@
                     </svg>
                     <div v-for="row in report.buckets" :key="row.start" class="latency-slot"
                         :class="{ 'is-highlighted': highlightedBucket?.start === row.start }">
-                      <a v-if="row.latency_p95_ms != null" :href="intervalLink(row)"
-                          :aria-label="t('Открыть запросы за интервал ') + time(row.start) + ' — p95 ' + number(Number(row.latency_p95_ms.toFixed(2))) + t(' мс')"
+                      <a v-if="row.latency_p95_ms != null" :href="intervalLink(row, false, row.latency_p95_ms)"
+                          :aria-label="t('Запросы медленнее p95 за интервал ') + time(row.start) + ' — p95 ' + number(Number(row.latency_p95_ms.toFixed(2))) + t(' мс')"
                           @pointerenter="selectedBucket = row.start" @focus="selectedBucket = row.start">
                         <i :style="{ bottom: (row.latency_p95_ms / latencyPeak * 100) + '%' }" aria-hidden="true"></i>
                       </a>
@@ -197,7 +224,7 @@
             <section class="resolver-load" aria-labelledby="resolver-load-heading">
               <div class="resolver-load-heading">
                 <h3 id="resolver-load-heading">{{ t('Нагрузка DNS') }}</h3>
-                <ResponseQuality v-if="canReadAnalytics" :hours="hours" :rows="dashboardHours === hours ? dashboardStats?.response_codes : undefined" />
+                <ResponseQuality v-if="canReadAnalytics" :hours="hours" :rows="qualityRows" :link="qualityLink" />
               </div>
               <p v-if="runtimeQps === null" class="field-hint">{{ runtime?.state === 'running' ? t('Ждём следующий замер.') : t('Нет данных о текущей нагрузке.') }}</p>
               <template v-else>
@@ -216,6 +243,7 @@
               <a href="/logs">{{ t('Журнал резолвера') }}</a>
             </div>
           </section>
+        </div>
         </div>
         <p v-if="dashboardError" class="panel notice" role="status">{{ t('Не удалось загрузить разрезы DNS-аналитики.') }}</p>
         <section v-else-if="dashboardStats" class="overview-breakdowns" :aria-label="t('Разрезы DNS-трафика')">
@@ -262,7 +290,7 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>Чаще блокируются</h2><span>{{ t('домены') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Чаще блокируются') }}</h2><span>{{ t('домены') }}</span></div>
             <ol v-if="dashboardStats.blocked_domains.length" class="rank-list">
               <li v-for="row in dashboardStats.blocked_domains" :key="row.name"><a :href="domainLink(row.name, true)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.blocked) }}</strong><span class="rank-track"><i class="rank-blocked" :style="{ width: (row.blocked / maxBlockedDomainRank * 100) + '%' }"></i></span></a></li>
             </ol>
@@ -270,7 +298,7 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>Клиенты с блокировками</h2><span>{{ t('топ за период') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Клиенты с блокировками') }}</h2><span>{{ t('топ за период') }}</span></div>
             <ol v-if="dashboardStats.blocked_clients.length" class="rank-list">
               <li v-for="row in dashboardStats.blocked_clients" :key="row.name"><a :href="clientLink(row.name, true)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.blocked) }}</strong><span class="rank-track"><i class="rank-blocked" :style="{ width: (row.blocked / maxBlockedClientRank * 100) + '%' }"></i></span></a></li>
             </ol>
