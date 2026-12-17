@@ -43,7 +43,7 @@ def host():
 
 def info(data):
     return {"ip": host(), "name": data.get("name") or os.getenv("DNS_SECURITY_NODE_NAME", ""),
-            "version": os.getenv("DNS_SECURITY_BUILD", "0.1.0-dev"), "protocol": PROTOCOL,
+            "version": os.getenv("DNS_SECURITY_BUILD", "0.1.1-dev"), "protocol": PROTOCOL,
             "destination": destination(data), "database": database() if destination(data) == "direct" else None,
             "installation": installation()}
 
