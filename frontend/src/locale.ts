@@ -164,6 +164,8 @@ const english: Record<string, string> = {
   "Проверка доступности DNS": "Checking DNS availability",
   "Ошибка конфигурации DNS": "DNS configuration error",
   "ClickHouse не подключён или временно недоступен.": "ClickHouse is not connected or is temporarily unavailable.",
+  "График не обновился. Показаны предыдущие данные за выбранный период.": "Chart refresh failed. Showing earlier data for the selected period.",
+  "Сводка не обновилась. Показаны предыдущие данные за выбранный период.": "Summary refresh failed. Showing earlier data for the selected period.",
   "Не удалось загрузить аналитику.": "Could not load analytics.",
   "Последние": "Live",
   "История": "History",

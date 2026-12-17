@@ -74,8 +74,10 @@ def link_panel(directory, project, project_name=None):
         if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project_name):
             raise ValueError("invalid Compose project name")
         args.extend(["--project-name", project_name])
-    args += ["--env-file", str(env_file), "-f", "deploy/compose.yml", "-f", "deploy/compose.lan.yml",
-            "exec", "-T", "api", "python", "-c",
+    args += ["--env-file", str(env_file), "-f", "deploy/compose.yml", "-f", "deploy/compose.lan.yml"]
+    if (directory / "compose.site.yml").is_file():
+        args += ["-f", str(directory / "compose.site.yml")]
+    args += ["exec", "-T", "api", "python", "-c",
             "from dns_security_api import storage; print(storage.SETUP_TOKEN.read_text().strip())"]
     result = subprocess.run(args, cwd=project, text=True, capture_output=True, timeout=15)
     token = result.stdout.strip()

@@ -11,6 +11,8 @@ if [[ ${1:-} == --config ]]; then
     [[ $# -ge 2 && -d "$2" ]] || fail "Укажите каталог установки с host.env"
     here=$(cd -- "$2" && pwd)
     shift 2
+elif [[ ! -f "$here/install-state.json" && -f /opt/kontur-dns/private/install-state.json ]]; then
+    here=/opt/kontur-dns/private
 elif [[ ! -f "$here/install-state.json" && -f /etc/kontur-dns/private/install-state.json ]]; then
     here=/etc/kontur-dns/private
 elif [[ ! -f "$here/install-state.json" ]]; then
@@ -33,6 +35,20 @@ if data.get("status") != "ready" or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}"
     sys.exit("Установка не завершена или проект не указан")
 if not data.get("bundle", "").startswith("/") or "\n" in data["bundle"]:
     sys.exit("Не указан исходный каталог сборки")
+if "data_directory" in data:
+    from pathlib import Path
+    base = Path(data["data_directory"])
+    site = Path(sys.argv[1]).with_name("compose.site.yml")
+    if not site.is_file() or not base.is_dir():
+        sys.exit("Отсутствует каталог данных или compose.site.yml")
+    volumes = json.loads(site.read_text())["volumes"]
+    names = {"api-state", "dns-config", "dns-status", "tls-config", "tls-status"}
+    if data["analytics"] == "local":
+        names.add("clickhouse-data")
+    for name in names:
+        path = base / ("clickhouse" if name == "clickhouse-data" else name)
+        if not path.is_dir() or volumes[name]["driver_opts"]["device"] != str(path).replace("$", "$$"):
+            sys.exit(f"Проверьте каталог данных {path}")
 print(data["project"], data["bundle"], sep="\n")
 PYTHON
 )

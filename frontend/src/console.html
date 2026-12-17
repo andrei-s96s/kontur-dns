@@ -138,6 +138,7 @@
         </dl>
         <div class="overview-grid" :class="{ single: !canReadAnalytics || !canReadDns }">
           <div v-if="canReadAnalytics" class="overview-traffic">
+            <p v-if="reportStale" class="panel notice" role="status">{{ t('График не обновился. Показаны предыдущие данные за выбранный период.') }}</p>
             <p v-if="loading && !report" class="panel notice" role="status">{{ t('Загружаем данные…') }}</p>
             <p v-else-if="message" class="panel notice" role="status">{{ t(message) }} <a href="/storage">{{ t('Открыть настройки') }}</a></p>
             <section v-else-if="report" class="panel chart" :class="{ 'is-refreshing': loading }">
@@ -245,8 +246,8 @@
           </section>
         </div>
         </div>
-        <p v-if="dashboardError" class="panel notice" role="status">{{ t('Не удалось загрузить разрезы DNS-аналитики.') }}</p>
-        <section v-else-if="dashboardStats" class="overview-breakdowns" :aria-label="t('Разрезы DNS-трафика')">
+        <p v-if="dashboardError" class="panel notice" role="status">{{ dashboardStats ? t('Сводка не обновилась. Показаны предыдущие данные за выбранный период.') : t('Не удалось загрузить разрезы DNS-аналитики.') }}</p>
+        <section v-if="dashboardStats" class="overview-breakdowns" :aria-label="t('Разрезы DNS-трафика')">
           <section class="panel breakdown-card">
             <div class="panel-heading"><h2>{{ t('Типы DNS-запросов') }}</h2><span>{{ t('по выбранному периоду') }}</span></div>
             <div v-if="dashboardStats.query_types.length" class="donut-layout">

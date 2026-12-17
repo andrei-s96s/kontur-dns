@@ -406,6 +406,13 @@ def analytics_overview(
     return {"from": from_ts, "to": to_ts, "queries": total, "blocked": blocked, "cache_hits": cached}
 
 
+# Bound concurrent reads and spill large domain rankings on small hosts.
+_ANALYTICS_READ = {
+    "max_execution_time": 10, "max_threads": 1, "max_block_size": 8192,
+    "max_bytes_before_external_group_by": 32 * 1024 * 1024,
+}
+
+
 @app.get("/api/v1/analytics/traffic", tags=["Analytics"])
 def analytics_traffic(
     hours: Literal["6", "24", "168"] = "24",
@@ -447,7 +454,7 @@ def analytics_traffic(
                 "bucket_ms": bucket_seconds * 1000,
                 "source": source,
             },
-            settings={"max_execution_time": 10},
+            settings=_ANALYTICS_READ.copy(),
         ).result_rows
     except Exception as error:
         raise HTTPException(status_code=503, detail="analytics_unavailable") from error
@@ -499,43 +506,43 @@ def analytics_dashboard(hours: Literal["6", "24", "168"] = "24") -> dict:
         query_types = client.query(
             f"SELECT query_type, count() AS total FROM dns_events WHERE {window} "
             "GROUP BY query_type ORDER BY total DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         response_codes = client.query(
             f"SELECT response_code, count() AS total FROM dns_events WHERE {window} "
             "GROUP BY response_code ORDER BY total DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         upstreams = client.query(
             f"SELECT tupleElement(upstream, 1) AS server, count() AS total, "
             f"avgIf(tupleElement(upstream, 2), tupleElement(upstream, 2) > 0) AS latency_ms "
             f"FROM dns_events ARRAY JOIN arrayZip(upstream_servers, upstream_latency_ms) AS upstream "
             f"WHERE {window} GROUP BY server ORDER BY total DESC LIMIT 6",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         clients = client.query(
             f"SELECT replaceOne(toString(client_ip), '::ffff:', '') AS client, "
             f"count() AS queries, countIf(action = 'block') AS blocked FROM dns_events WHERE {window} "
             "GROUP BY client_ip ORDER BY queries DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         blocked_clients = client.query(
             f"SELECT replaceOne(toString(client_ip), '::ffff:', '') AS client, "
             f"countIf(action = 'block') AS blocked FROM dns_events WHERE {window} AND action = 'block' "
             "GROUP BY client_ip ORDER BY blocked DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         domains = client.query(
             f"SELECT domain, count() AS queries, countIf(action = 'block') AS blocked "
             f"FROM dns_events WHERE {window} AND domain != '' GROUP BY domain "
             "ORDER BY queries DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         blocked_domains = client.query(
             f"SELECT domain, count() AS blocked FROM dns_events "
             f"WHERE {window} AND action = 'block' AND domain != '' GROUP BY domain "
             "ORDER BY blocked DESC LIMIT 8",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
         sources = client.query(
             f"SELECT multiIf(cache_hit = 1, 'Пакетный кэш', action = 'block', 'Правило блокировки', "
@@ -543,7 +550,7 @@ def analytics_dashboard(hours: Literal["6", "24", "168"] = "24") -> dict:
             f"'Нет данных') AS source, count() AS total FROM dns_events WHERE {window} "
             "AND (cache_hit = 1 OR action = 'block' OR notEmpty(upstream_servers) OR outgoing_queries = 0) "
             "GROUP BY source ORDER BY total DESC",
-            parameters=parameters, settings={"max_execution_time": 10},
+            parameters=parameters, settings=_ANALYTICS_READ.copy(),
         ).result_rows
     except Exception as error:
         raise HTTPException(status_code=503, detail="analytics_unavailable") from error

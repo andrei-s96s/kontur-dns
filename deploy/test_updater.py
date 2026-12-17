@@ -57,6 +57,15 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("→ v0.1.0", self.invoke("--available").stdout)
         self.assertFalse((self.root / "calls").exists())
 
+    def test_missing_data_path_blocks_update(self):
+        state = self.private / "install-state.json"
+        state.write_text(json.dumps({**json.loads(state.read_text()),
+                                     "data_directory": str(self.root / "data"), "analytics": "local"}))
+        result = self.invoke("--latest")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Отсутствует каталог данных", result.stderr)
+        self.assertFalse((self.root / "calls").exists())
+
     def test_overlay_mismatch_stops_before_download(self):
         result = self.invoke("v0.1.0-alpha.20")
         self.assertNotEqual(result.returncode, 0)

@@ -83,7 +83,7 @@ ask 'IPv4-адрес DNS-сервера'; address=$answer
 ask 'Подсеть DNS-клиентов в CIDR'; network=$answer
 ask 'Порт HTTPS-панели' 18741; port=$answer
 ask 'Каталог приложения' "/opt/kontur-dns/$version"; destination=$answer
-ask 'Закрытый каталог настроек и паролей' '/etc/kontur-dns/private'; private=$answer
+ask 'Закрытый каталог настроек и паролей' "$(dirname -- "$destination")/private"; private=$answer
 ask 'Имя проекта Compose' 'kontur-dns'; project=$answer
 [[ "$destination" =~ ^/[A-Za-z0-9._/-]+$ && "$private" =~ ^/[A-Za-z0-9._/-]+$ ]] ||
   fail 'Укажите абсолютные пути без пробелов и специальных символов.'

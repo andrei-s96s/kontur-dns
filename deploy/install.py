@@ -24,9 +24,30 @@ def command(args, *, capture=False, timeout=1200):
     return result.stdout.strip() if capture else ''
 
 
+def data_paths(directory, analytics):
+    root = directory.with_name('data' if directory.name == 'private' else directory.name + '-data')
+    names = ['api-state', 'dns-config', 'dns-status', 'tls-config', 'tls-status']
+    if analytics == 'local':
+        names.append('clickhouse-data')
+    return root, {name: root / ('clickhouse' if name == 'clickhouse-data' else name) for name in names}
+
+
+def prepare_data(directory, analytics):
+    root, paths = data_paths(directory, analytics)
+    root.mkdir(mode=0o700)
+    volumes = {}
+    for name, path in paths.items():
+        path.mkdir(mode=0o700)
+        # Preserve Docker's initial copy and ownership of the container mount point.
+        volumes[name] = {'driver': 'local', 'driver_opts': {
+            'type': 'none', 'o': 'bind', 'device': str(path).replace('$', '$$')}}
+    (directory / 'compose.site.yml').write_text(json.dumps({'volumes': volumes}, indent=2) + '\n')
+
+
 def compose(directory, project_name):
     return ['docker', 'compose', '--project-name', project_name, '--env-file', str(directory / 'host.env'),
-            '-f', str(HERE / 'compose.yml'), '-f', str(HERE / 'compose.lan.yml')]
+            '-f', str(HERE / 'compose.yml'), '-f', str(HERE / 'compose.lan.yml'),
+            '-f', str(directory / 'compose.site.yml')]
 
 
 def host_checks(address, web_port):
@@ -59,6 +80,9 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,62}', project_name):
         raise ValueError('Invalid Compose project name')
     directory = Path(directory).resolve()
+    data_root, paths = data_paths(directory, analytics)
+    if data_root.exists() or data_root.is_symlink():
+        raise ValueError(f'Data directory already exists: {data_root}')
     manifest_path = PROJECT / 'release-manifest.json'
     released = manifest_path.is_file()
     manifest = json.loads(manifest_path.read_text()) if released else {}
@@ -67,7 +91,7 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     if images_archive and (not local_images or Path(images_archive).name != manifest.get('image_archive')):
         raise ValueError('Image archive must match the selected release')
     plan = host.prepare(address, network, web_port, directory)
-    plan.update({'analytics': analytics, 'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
+    plan.update({'data_directory': str(data_root), 'analytics': analytics, 'project': project_name, 'apply': apply, 'panel': f'https://{address}:{web_port}',
         'stages': ['Check Ubuntu/Debian, Docker, local IP and free ports', 'Create fresh private credentials and TLS',
                    {'load': 'Load release images from archive', 'pull': 'Pull release images', 'build': 'Build images'}[image_step],
                    ('Start and wait for ClickHouse, API and DNS' if database else 'Start API and DNS without local ClickHouse'), 'Link private API key to nginx',
@@ -85,10 +109,14 @@ def install(address, network, web_port, directory, project_name, *, apply=False,
     # Refuse an existing project even when its ports happen to be free.
     if command(['docker', 'ps', '-aq', '--filter', 'label=com.docker.compose.project=' + project_name], capture=True, timeout=15):
         raise ValueError('Compose project already exists; choose another name or inspect the existing installation')
+    existing = command(['docker', 'volume', 'ls', '-q'], capture=True, timeout=15).splitlines()
+    if any(f'{project_name}_{key}' in existing for key in paths):
+        raise ValueError('Existing project volumes detected; migrate the installation before continuing')
     host.prepare(address, network, web_port, directory, write=True)
+    prepare_data(directory, analytics)
     with (directory / 'host.env').open('a', encoding='utf-8') as env:
         env.write(f'DNS_SECURITY_ANALYTICS={analytics}\n')
-    state = {'bundle': str(PROJECT.resolve()), 'project': project_name, 'stage': 'prepared', 'status': 'running', 'analytics': analytics}
+    state = {'data_directory': str(data_root), 'bundle': str(PROJECT.resolve()), 'project': project_name, 'stage': 'prepared', 'status': 'running', 'analytics': analytics}
     def save(stage, status='running'):
         state.update(stage=stage, status=status, updated_at=datetime.now(timezone.utc).isoformat())
         temporary = directory / '.install-state.tmp'
@@ -131,7 +159,7 @@ def main():
     parser.add_argument('--address', required=True)
     parser.add_argument('--network', required=True)
     parser.add_argument('--web-port', type=int, default=18741)
-    parser.add_argument('--directory', type=Path, default=HERE / '.installation')
+    parser.add_argument('--directory', type=Path, default=Path('/opt/kontur-dns/private'))
     parser.add_argument('--project-name', default='kontur-dns')
     parser.add_argument('--analytics', choices=['local', 'external', 'disabled', 'replica'], default='local')
     parser.add_argument('--apply', action='store_true', help='execute the plan on this fresh host')

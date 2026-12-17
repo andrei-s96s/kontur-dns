@@ -1,3 +1,4 @@
+import { analyticsRequest } from './analyticsRequest'
 import ResponseQuality from './ResponseQuality.vue'
 import DashboardNodes from './DashboardNodes.vue'
 import { language, locale, t } from './locale'
@@ -375,6 +376,9 @@ export default defineComponent({
     dashboardStats: null as DashboardStats | null,
     dashboardError: false,
     dashboardRequest: 0,
+    analyticsController: null as AbortController | null,
+    reportHours: '',
+    reportStale: false,
     dashboardHours: "",
     selectedBucket: null as string | null,
     storage: { host: '', port: 8443, username: '', password: '', secure: true, database: 'dns_security',
@@ -591,6 +595,7 @@ export default defineComponent({
     }
   },
   beforeUnmount() {
+    this.analyticsController?.abort()
     window.removeEventListener('popstate', this.onNavigate)
     window.clearInterval(this.poll)
   },
@@ -1571,46 +1576,48 @@ export default defineComponent({
       if (rcode === 'NXDOMAIN' || rcode === 'REFUSED') return 'rcode-warning'
       return 'rcode-other'
     },
-    async loadDashboard() {
-      const request = ++this.dashboardRequest
-      const hours = this.hours
-      this.dashboardError = false
-      try {
-        const response = await fetch(`${api}/api/v1/analytics/dashboard?hours=${hours}`)
-        if (!response.ok) throw new Error()
-        const stats = await response.json()
-        if (request !== this.dashboardRequest) return
-        this.dashboardHours = hours
-        this.dashboardStats = stats
-      } catch {
-        if (request !== this.dashboardRequest) return
-        this.dashboardStats = null
-        this.dashboardError = true
-      }
-    },
     async load() {
       if (!this.canReadAnalytics) return
+      this.analyticsController?.abort()
+      const controller = new AbortController()
+      this.analyticsController = controller
+      const request = ++this.dashboardRequest
+      const hours = this.hours
+      if (hours !== this.dashboardHours) this.dashboardStats = null
+      if (hours !== this.reportHours) this.report = null
       this.loading = true
       this.message = ''
+      this.reportStale = false
+      this.dashboardError = false
       this.selectedBucket = null
-      const dashboard = this.loadDashboard()
-      try {
-        const response = await fetch(`${api}/api/v1/analytics/traffic?hours=${this.hours}&source=powerdns`)
-        if (response.status === 503) {
-          this.report = null
-          this.message = 'ClickHouse не подключён или временно недоступен.'
-        } else if (response.ok) {
-          this.report = await response.json()
-        } else {
-          throw new Error('Analytics request failed')
-        }
-      } catch {
-        this.report = null
-        this.message = 'Не удалось загрузить аналитику.'
-      } finally {
-        await dashboard
-        this.loading = false
-      }
+      const current = () => request === this.dashboardRequest && !controller.signal.aborted
+      const traffic = analyticsRequest<TrafficReport>(
+        `${api}/api/v1/analytics/traffic?hours=${hours}&source=powerdns`, controller.signal,
+      ).then(report => {
+        if (!current()) return
+        this.reportHours = hours
+        this.report = report
+      }).catch(error => {
+        if (!current()) return
+        if (['401', '403'].includes(error.message)) this.report = null
+        if (this.report) this.reportStale = true
+        else this.message = error.message === '503'
+          ? 'ClickHouse не подключён или временно недоступен.'
+          : 'Не удалось загрузить аналитику.'
+      })
+      const dashboard = analyticsRequest<DashboardStats>(
+        `${api}/api/v1/analytics/dashboard?hours=${hours}`, controller.signal,
+      ).then(stats => {
+        if (!current()) return
+        this.dashboardHours = hours
+        this.dashboardStats = stats
+      }).catch(error => {
+        if (!current()) return
+        if (['401', '403'].includes(error.message)) this.dashboardStats = null
+        this.dashboardError = true
+      })
+      await Promise.all([traffic, dashboard])
+      if (current()) this.loading = false
     },
     async saveStorage() {
       if (!this.canManageClickhouse) return

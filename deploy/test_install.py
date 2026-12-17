@@ -76,6 +76,30 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('--wait', calls[service_start])
         self.assertTrue(any('preflight.py' in ' '.join(args) for args in calls))
 
+    def test_host_data_paths_are_bound_and_private(self):
+        for mode in ('local', 'replica', 'external', 'disabled'):
+            with self.subTest(mode=mode):
+                calls, state = self.run_install(released=True, analytics=mode)
+                data = Path(state['data_directory'])
+                overlay = data.parent / 'installation/compose.site.yml'
+                volumes = json.loads(overlay.read_text())['volumes']
+                self.assertEqual('clickhouse-data' in volumes, mode == 'local')
+                self.assertEqual((data / 'clickhouse').is_dir(), mode == 'local')
+                self.assertEqual(data.stat().st_mode & 0o777, 0o700)
+                for name, spec in volumes.items():
+                    dest = data / ('clickhouse' if name == 'clickhouse-data' else name)
+                    self.assertEqual(spec['driver_opts']['device'], str(dest))
+                    self.assertTrue(dest.is_dir())
+                self.assertTrue(all(str(overlay) in args for args in calls if 'compose' in args))
+
+    def test_existing_data_is_not_reused(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'data').mkdir()
+            with self.assertRaisesRegex(ValueError, 'Data directory'):
+                installer.install('192.168.50.10', '192.168.50.0/24', 18741, root / 'private', 'dns')
+            self.assertFalse((root / 'private').exists())
+
     def test_failure_retains_credentials_and_explicit_failed_stage(self):
         calls, state = self.run_install(fail=True)
         self.assertEqual(state['status'], 'failed')

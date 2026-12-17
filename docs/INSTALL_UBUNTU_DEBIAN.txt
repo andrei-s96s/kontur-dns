@@ -31,40 +31,42 @@ https://docs.docker.com/engine/install/debian/
 
 Распакуйте архив выпуска в постоянный каталог, например /opt/kontur-dns.
 Для установки из исходников можно использовать копию репозитория.
-Секреты храните отдельно, например /etc/kontur-dns/private.
+Для новых установок секреты размещаются в /opt/kontur-dns/private,
+данные в /opt/kontur-dns/data, локальная база в /opt/kontur-dns/data/clickhouse.
+При обновлении старой установки сохраняйте её исходные пути и тома.
 Не копируйте deploy/.lan со старого сервера: новой установке нужны новые ключи.
 
 УСТАНОВКА
 
 Из корня проекта сначала покажите план (пример адресов нужно заменить):
   python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
-    --directory /etc/kontur-dns/private --project-name kontur-dns
+    --directory /opt/kontur-dns/private --project-name kontur-dns
 
 После проверки выполните на НОВОМ хосте. При установке из GitHub Releases
 добавьте --images-archive с путём к проверенному архиву образов. Интерактивный
 сценарий на странице выпуска передаёт этот параметр автоматически.
   sudo python3 deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24 \
-    --directory /etc/kontur-dns/private --project-name kontur-dns --apply
+    --directory /opt/kontur-dns/private --project-name kontur-dns --apply
 
 Сценарий проверяет ОС, Docker, наличие IP и свободные порты; создаёт секреты;
 загружает образы выпуска или собирает их из исходников; запускает
 ClickHouse/API/DNS и ждёт healthcheck; связывает панель
 с API; запускает HTTPS и проверяет ответы DNS по UDP/TCP.
 Никакие пароли и внутренние токены в итоговый план не выводятся.
-Ход установки: /etc/kontur-dns/private/install-state.json.
+Ход установки: /opt/kontur-dns/private/install-state.json.
 При ошибке файлы сохраняются, стадия помечается failed. Повторный --apply
 не перезаписывает каталог. Сначала изучите причину и продолжите через Compose.
 
 Все дальнейшие команды используют ОДИНАКОВЫЕ project-name, env-file и Compose-файлы:
   sudo docker compose --project-name kontur-dns \
-    --env-file /etc/kontur-dns/private/host.env \
-    -f deploy/compose.yml -f deploy/compose.lan.yml ps
+    --env-file /opt/kontur-dns/private/host.env \
+    -f deploy/compose.yml -f deploy/compose.lan.yml -f /opt/kontur-dns/private/compose.site.yml ps
 
 Если запускалась установка из GitHub Releases, после ошибки загрузки повторите
 проверку SHA256SUMS и docker load -i АРХИВ_ОБРАЗОВ. Для копии исходников
 используйте тот же префикс команд с build.
 Затем выполните up -d --no-build --wait clickhouse api dns-recursor. После готовности API:
-  sudo python3 deploy/prepare-host.py --output /etc/kontur-dns/private \
+  sudo python3 deploy/prepare-host.py --output /opt/kontur-dns/private \
     --project-name kontur-dns --link-panel
 Затем тем же Compose-префиксом выполните up -d --no-deps --wait web.
 Не используйте down -v: эта команда удаляет постоянные данные.
