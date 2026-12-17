@@ -1,18 +1,41 @@
+<div align="center">
+
+<img src="frontend/public/favicon.svg" width="68" alt="">
+
 # Контур DNS
 
-**Контур DNS** — локальная платформа для управления рекурсивным DNS, сетевыми политиками и наблюдаемостью. Имя проекта отражает его роль как управляемого контура защиты DNS.
+**Рекурсивный DNS, фильтрация и аналитика в своей сети**
 
-Проект строит локальный DNS policy pipeline поверх открытого DNS-ядра. Его базовые принципы: локальное принятие решений, порядок правил сверху вниз, `Default Allow`, отсутствие сетевых обращений в горячем пути и независимость DNS от панели управления и телеметрии.
+[![CI](https://github.com/andrei-s96s/kontur-dns/actions/workflows/ci.yml/badge.svg)](https://github.com/andrei-s96s/kontur-dns/actions/workflows/ci.yml)
+[![Выпуск](https://img.shields.io/github/v/release/andrei-s96s/kontur-dns?label=release&color=7061c9)](https://github.com/andrei-s96s/kontur-dns/releases/latest)
+[![Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-368577)](LICENSE)
 
-Для Ubuntu/Debian (amd64) скопируйте команду из [нужного выпуска](https://github.com/andrei-s96s/kontur-dns/releases). Ручная установка и процесс публикации описаны в [инструкции выпуска](docs/RELEASE.md).
+[Установить](docs/RELEASE.md) · [Подключить реплику](docs/INTEGRATIONS.md#узлы-dns-в-панели) · [Документация](docs/README.md) · [Возможности и ограничения](docs/STATUS.md)
 
-## Состояние
+</div>
 
-Это стенд разработки. Панель управляет PowerDNS Recursor, правилами по доменам, категориям и клиентам, зонами и пересылками, внешними списками, геоблокировкой и эвристической защитой DGA. Доступны реальные DNS-журналы с источником ответа, графики, ClickHouse, роли, 2FA и отзыв сессий, зашифрованные копии, настройки AD/LDAP, SIEM, HTTPS-вебхуков и оповещений. В панели шесть цветовых тем.
+Контур DNS показывает, кто запросил домен, какое правило сработало и сколько времени занял ответ. Каждый узел применяет правила локально. Если панель или ClickHouse недоступны, PowerDNS продолжает отвечать по последней применённой конфигурации.
 
-В разделе **DNS Client** можно явно запросить результат проверки DNSSEC. При ошибке валидации резолвер может вернуть `SERVFAIL`. Если DNS-ответ содержит расширенную ошибку (EDE), панель показывает её код и текст.
+![Панель мониторинга с графиками трафика, задержкой p95 и состоянием двух DNS-узлов](docs/images/dashboard.png)
 
-Базовый Compose использует loopback DNS `5354`; LAN-конфигурация публикует UDP/TCP `53` и защищённую HTTPS-панель. Для новой установки используйте [подготовку и проверку хоста](docs/MIGRATION.md). API рассчитан на один worker; проверка реальных AD/SIEM выполняется после задания реквизитов в панели.
+*Обзор за сутки на демонстрационных данных. В правой колонке видны состояние мастера и реплики и результат сверки ревизий.*
+
+## Выберите схему установки
+
+| Сценарий | Режим | Где хранятся события |
+| --- | --- | --- |
+| Первый сервер с аналитикой | `local` | В ClickHouse на этом сервере |
+| Уже есть ClickHouse | `external` | В указанной внешней базе |
+| Второй DNS без локального ClickHouse | `replica` | По умолчанию реплика передаёт события мастеру по mTLS |
+
+**Ubuntu или Debian, amd64.** Откройте [последний выпуск](https://github.com/andrei-s96s/kontur-dns/releases/latest) и скопируйте команду установки. Для существующего сервера сначала запустите `sudo /opt/kontur-dns/private/Update.sh --check`. [Установка и обновление](docs/RELEASE.md) · [Проверка с клиентской машины](docs/MIGRATION.md)
+
+## Что можно сделать в панели
+
+- **Настроить DNS.** Выберите рекурсию или пересылку, добавьте локальную зону и проверьте ответ в DNS Client. Для клиентов доступны UDP, TCP, DoT и DoH.
+- **Разобрать блокировку.** Найдите запрос в журнале, проверьте правило и добавьте исключение для нужной сети. Правила проверяются сверху вниз, по умолчанию запрос разрешён.
+- **Сравнить узлы.** Проверьте совпадение ревизий, нагрузку, SERVFAIL и доставку событий. Правила, учётные записи и интеграции меняются на мастере.
+- **Ограничить доступ.** Настройте роли, AD/LDAP и двухфакторный вход. Перед обновлением сохраните зашифрованную копию вне сервера.
 
 ## Запуск через Docker Compose на Linux
 
@@ -39,7 +62,13 @@ python3 -m venv .venv
 . .venv/bin/activate
 pip install -e '.[dev]' -r tests/requirements.txt
 DNS_SECURITY_STATE_DIR="$PWD/.dns-state" uvicorn dns_security_api.main:app --app-dir backend --reload
-PYTHONPATH=policy-engine python3 -m unittest discover -s tests
+```
+
+В другом терминале из корня репозитория запустите тесты.
+
+```bash
+. .venv/bin/activate
+python3 -m pytest -q tests deploy dns-engine
 ```
 
 Проверить решение можно через `POST /api/v1/policy/lookup`. Схема запроса и ответа доступна в `/docs`.
@@ -50,18 +79,7 @@ PoC не запускается автоматически. Инструкции
 
 ## Документация
 
-- [Спецификация](docs/PROJECT_SPEC.md)
-- [Архитектура и границы 0.1](docs/ARCHITECTURE.md)
-- [План PoC](docs/POC.md)
-- [Статус реализации](docs/STATUS.md)
-- [Режимы upstream и их проверка](docs/UPSTREAM_MODES.md)
-- [Транспорты DNS](docs/DNS_TRANSPORTS.md)
-- [Копии и восстановление DNS](docs/DNS_BACKUPS.md)
-- [Полная зашифрованная копия](docs/FULL_BACKUP.md)
-- [Вход, 2FA и сессии](docs/ACCOUNT_SECURITY.md)
-- [AD/LDAP, SIEM, вебхуки и оповещения](docs/INTEGRATIONS.md)
-- [Подготовка и проверка переноса](docs/MIGRATION.md)
-- [Диагностика нагрузки и системного аудита](docs/DNS_LOAD_DIAGNOSTICS.md)
+[Все руководства по задачам](docs/README.md) · [Архитектура](docs/ARCHITECTURE.md) · [Безопасность входа](docs/ACCOUNT_SECURITY.md) · [Восстановление](docs/FULL_BACKUP.md)
 
 ## Лицензирование
 
