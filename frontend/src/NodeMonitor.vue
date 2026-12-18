@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 type Metric = 'qps' | 'errors' | 'cpu' | 'memory'
@@ -23,19 +24,19 @@ const endpoint = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/cluster/monitor
 const nodes = computed(() => data.value?.nodes ?? [])
 const master = computed(() => nodes.value.find(n => n.role === 'master'))
 const now = computed(() => data.value?.now ?? 0)
-const role = (node:NodeInfo) => node.role === 'master' ? 'Мастер' : node.role === 'replica' ? 'Реплика' : 'Самостоятельный узел'
+const role = (node:NodeInfo) => node.role === 'master' ? t('Мастер') : node.role === 'replica' ? t('Реплика') : t('Самостоятельный узел')
 const title = (node:NodeInfo) => node.name || node.ip || role(node)
 const color = (n:NodeInfo) => 'var(--chart-' + (nodes.value.indexOf(n) % 8 + 1) + ')'
 const recent = (n:NodeInfo) => !error.value && !!n.seen && now.value - n.seen < 45
 const latest = (n:NodeInfo) => n.samples[n.samples.length-1]
 const current = (n:NodeInfo) => recent(n) && now.value - (latest(n)?.at ?? 0) < 45 ? latest(n) : undefined
-const health = (n:NodeInfo) => !recent(n) ? 'Нет связи' : !current(n) ? 'Ждём данные' : current(n)?.running ? 'DNS работает' : 'DNS недоступен'
+const health = (n:NodeInfo) => !recent(n) ? t('Нет связи') : !current(n) ? t('Ждём данные') : current(n)?.running ? t('DNS работает') : t('DNS недоступен')
 const synced = (n:NodeInfo) => recent(n) && !!master.value?.applied && n.source === master.value.applied && !!n.local && n.local === n.applied
-const format = (v?:number, digits=2) => v == null ? '—' : v.toLocaleString('ru-RU', {maximumFractionDigits:digits})
-const time = (v?:number) => v ? new Date(v*1000).toLocaleTimeString('ru-RU') : '—'
-const date = (v?:number) => v ? new Date(v*1000).toLocaleString('ru-RU') : '—'
-const ago = (v?:number) => !v ? 'нет данных' : now.value-v < 60 ? Math.max(0,now.value-v)+' с назад' : date(v)
-const route = (n:NodeInfo) => n.destination === 'master' ? 'Через мастер ' + (master.value?.ip || '') + ', база ' + (master.value?.database || 'ClickHouse не настроен') : n.destination === 'paused' ? 'Доставка приостановлена' : n.destination === 'disabled' ? 'Без аналитики' : n.database ? 'Напрямую в '+n.database : 'База не подключена'
+const format = (v?:number, digits=2) => v == null ? '—' : v.toLocaleString(locale(), {maximumFractionDigits:digits})
+const time = (v?:number) => v ? new Date(v*1000).toLocaleTimeString(locale()) : '—'
+const date = (v?:number) => v ? new Date(v*1000).toLocaleString(locale()) : '—'
+const ago = (v?:number) => !v ? t('Нет данных') : now.value-v < 60 ? Math.max(0,now.value-v)+t(' с назад') : date(v)
+const route = (n:NodeInfo) => n.destination === 'master' ? t('Через мастер ') + (master.value?.ip || '') + t(', база ') + (master.value?.database || t('ClickHouse не настроен')) : n.destination === 'paused' ? t('Доставка приостановлена') : n.destination === 'disabled' ? t('Без аналитики') : n.database ? t('Напрямую в ')+n.database : t('База не подключена')
 const total = computed(() => nodes.value.reduce((sum,n)=>sum+(current(n)?.qps??0),0))
 const reporting = computed(() => nodes.value.filter(n=>current(n)?.qps != null).length)
 const active = computed(() => nodes.value.filter(n=>current(n)?.running).length)
@@ -54,7 +55,7 @@ const scale = computed(() => {
 const max = computed(() => scale.value.step * scale.value.count)
 const ticks = computed(() => Array.from({ length: scale.value.count + 1 }, (_, i) => i * scale.value.step))
 const tickLabel = (v: number) => v >= 1000
-  ? v.toLocaleString('ru-RU', {notation:'compact', maximumFractionDigits:1})
+  ? v.toLocaleString(locale(), {notation:'compact', maximumFractionDigits:1})
   : format(v, 3)
 const x = (v:number) => 1000*(v-start.value)/(minutes.value*60)
 const y = (v:number) => 155-150*v/max.value
@@ -116,73 +117,73 @@ defineExpose({refresh})
 
 <template>
   <div class="monitor">
-    <p v-if="error || data?.degraded" class="notice panel" role="alert">{{ error ? 'Нет свежих данных мониторинга. Повторяем запрос каждые 10 секунд.' : 'Мастер недоступен. Показаны только данные этого узла.' }}</p>
+    <p v-if="error || data?.degraded" class="notice panel" role="alert">{{ error ? t('Нет свежих данных мониторинга. Повторяем запрос каждые 10 секунд.') : t('Мастер недоступен. Показаны только данные этого узла.') }}</p>
     <template v-if="data">
       <section class="panel load">
         <header>
-          <h2>Нагрузка на DNS</h2>
+          <h2>{{ t('Нагрузка на DNS') }}</h2>
           <div class="filters">
-            <select v-model="selected" aria-label="Сервер"><option value="">Все узлы</option><option v-for="n in nodes" :key="n.id" :value="n.id">{{ title(n) }}</option></select>
-            <select v-model.number="minutes" aria-label="Интервал"><option :value="5">5 минут</option><option :value="15">15 минут</option><option :value="60">1 час</option></select>
+            <select v-model="selected" :aria-label="t('Сервер')"><option value="">{{ t('Все узлы') }}</option><option v-for="n in nodes" :key="n.id" :value="n.id">{{ title(n) }}</option></select>
+            <select v-model.number="minutes" :aria-label="t('Интервал')"><option :value="5">{{ t('5 минут') }}</option><option :value="15">{{ t('15 минут') }}</option><option :value="60">{{ t('1 час') }}</option></select>
           </div>
         </header>
         <div class="totals">
-          <div><small>Работают</small><strong>{{ active }} из {{ nodes.length }}</strong></div>
-          <div><small>Всего запросов/с</small><strong>{{ reporting ? format(total) : '—' }}</strong><small v-if="reporting && reporting!==nodes.length">по {{ reporting }} из {{ nodes.length }}</small></div>
-          <div><small>Пакеты в очереди</small><strong>{{ queue }}</strong><small v-if="nodes.some(n=>!recent(n))">только на связи</small></div>
+          <div><small>{{ t('Работают') }}</small><strong>{{ active }} {{ t('из') }} {{ nodes.length }}</strong></div>
+          <div><small>{{ t('Всего запросов/с') }}</small><strong>{{ reporting ? format(total) : '—' }}</strong><small v-if="reporting && reporting!==nodes.length">{{ t('по') }} {{ reporting }} {{ t('из') }} {{ nodes.length }}</small></div>
+          <div><small>{{ t('Пакеты в очереди') }}</small><strong>{{ queue }}</strong><small v-if="nodes.some(n=>!recent(n))">{{ t('только на связи') }}</small></div>
         </div>
-        <div class="switches" aria-label="Показатель">
-          <button v-for="m in metrics" :key="m" :aria-pressed="metric===m" @click="metric=m">{{ labels[m] }}</button>
+        <div class="switches" :aria-label="t('Показатель')">
+          <button v-for="m in metrics" :key="m" :aria-pressed="metric===m" @click="metric=m">{{ t(labels[m]) }}</button>
         </div>
         <div class="node-plot" @pointermove="move" @pointerleave="hover=undefined">
           <div v-for="v in ticks" :key="v" class="gridline" :style="{top:y(v)/160*100+'%'}"><span>{{ tickLabel(v) }}</span></div>
-          <svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" :aria-label="labels[metric]+' за '+minutes+' мин.'">
+          <svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" :aria-label="t(labels[metric])+t(' за ')+minutes+t(' мин.')">
             <path v-for="s in series" :key="s.node.id" :d="line(s.points)" :stroke="color(s.node)" fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
           </svg>
           <div v-if="hover != null || inspectedAt != null" class="cursor" :style="{left: x(cursor) / 10 + '%'}"></div>
-          <small v-if="!series.some(s=>s.points.some(p=>p[metric]!=null))" class="empty">Нет измерений за этот период</small>
+          <small v-if="!series.some(s=>s.points.some(p=>p[metric]!=null))" class="empty">{{ t('Нет измерений за этот период') }}</small>
         </div>
         <div class="axis"><small>{{ time(start) }}</small><small>{{ time((start+now)/2) }}</small><small>{{ time(now) }}</small></div>
-        <label v-if="sampleTimes.length > 1" class="sample-control">Время измерения
+        <label v-if="sampleTimes.length > 1" class="sample-control">{{ t('Время измерения') }}
           <input type="range" min="0" :max="sampleTimes.length - 1" :value="sampleIndex"
             :aria-valuetext="sampleDescription" @input="inspectSample">
         </label>
         <footer><small>{{ time(cursor) }}</small><span v-for="s in series" :key="s.node.id"><i :style="{background:color(s.node)}"></i>{{ title(s.node) }} <b>{{ format(valueAt(s.points)) }}</b></span></footer>
       </section>
       <section class="panel servers">
-        <header><h2>Состояние узлов</h2><small>Обновлено в {{ time(now) }}</small></header>
+        <header><h2>{{ t('Состояние узлов') }}</h2><small>{{ t('Обновлено в') }} {{ time(now) }}</small></header>
         <article v-for="n in nodes" :key="n.id">
           <header>
             <h3><i :style="{background:color(n)}"></i>{{ title(n) }} <small v-if="n.name">{{ n.ip }}</small></h3>
             <b :class="current(n)?.running ? 'good' : 'warn'">{{ health(n) }}</b>
           </header>
-          <p>{{ role(n) }}{{ n.id===props.current ? ' · этот узел' : '' }} · {{ n.version || 'версия неизвестна' }} · связь {{ ago(n.seen) }}</p>
-          <p v-if="n.role==='replica'" :class="synced(n) ? 'good':'warn'">{{ synced(n) ? 'Применены текущие настройки мастера' : !recent(n) || !master ? 'Состояние синхронизации неизвестно' : 'Настройки мастера ещё не подтверждены' }}</p>
+          <p>{{ role(n) }}{{ n.id===props.current ? t(' · этот узел') : '' }} · {{ n.version || t('версия неизвестна') }} {{ t('· связь') }} {{ ago(n.seen) }}</p>
+          <p v-if="n.role==='replica'" :class="synced(n) ? 'good':'warn'">{{ synced(n) ? t('Применены текущие настройки мастера') : !recent(n) || !master ? t('Состояние синхронизации неизвестно') : t('Настройки мастера ещё не подтверждены') }}</p>
           <dl>
-            <div><dt>Запросы/с</dt><dd>{{format(current(n)?.qps)}}</dd></div>
+            <div><dt>{{ t('Запросы/с') }}</dt><dd>{{format(current(n)?.qps)}}</dd></div>
             <div><dt>CPU</dt><dd>{{format(current(n)?.cpu,1)}} %</dd></div>
-            <div><dt>Память</dt><dd>{{format(current(n)?.memory,1)}} %</dd></div>
-            <div><dt>Диск данных</dt><dd>{{format(current(n)?.disk,1)}} %</dd></div>
+            <div><dt>{{ t('Память') }}</dt><dd>{{format(current(n)?.memory,1)}} %</dd></div>
+            <div><dt>{{ t('Диск данных') }}</dt><dd>{{format(current(n)?.disk,1)}} %</dd></div>
             <div><dt>SERVFAIL</dt><dd>{{format(current(n)?.servfail)}}</dd></div>
-            <div><dt>Потери</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
+            <div><dt>{{ t('Потери') }}</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
           </dl>
           <p class="path">{{ route(n) }}</p>
-          <p :class="{warn:(n.queued??0)>=48 || n.destination==='paused'}">Очередь на диске · {{ n.queued ?? '—' }} из 64 пакетов <template v-if="n.destination==='master'">· последняя доставка {{ ago(n.delivery) }}</template></p>
+          <p :class="{warn:(n.queued??0)>=48 || n.destination==='paused'}">{{ t('Очередь на диске ·') }} {{ n.queued ?? '—' }} {{ t('из 64 пакетов') }} <template v-if="n.destination==='master'">{{ t('· последняя доставка') }} {{ ago(n.delivery) }}</template></p>
           <details>
-            <summary>Технические данные</summary>
-            <p>Идентификатор узла · {{ n.id }}</p>
-            <p v-if="n.role==='replica'">Ревизия мастера при загрузке · {{ n.source || '—' }}</p>
-            <p>Применённая локальная ревизия · {{ n.applied || '—' }}</p>
-            <p>Запросов с запуска · {{ format(latest(n)?.questions) }} · событий в памяти · {{format(latest(n)?.pending)}}</p>
-            <p>Свободно на диске · {{ latest(n)?.free!=null ? format(latest(n)!.free!/1073741824,1)+' ГиБ' : '—' }}</p>
-            <p>Последняя связь · {{ date(n.seen) }} · сертификат до {{ date(n.expires) }}</p>
-            <button v-if="props.canManage && n.role==='replica' && n.id!==props.current" type="button" @click="emit('revoke',n.id)">Отозвать доступ</button>
+            <summary>{{ t('Технические данные') }}</summary>
+            <p>{{ t('Идентификатор узла ·') }} {{ n.id }}</p>
+            <p v-if="n.role==='replica'">{{ t('Ревизия мастера при загрузке ·') }} {{ n.source || '—' }}</p>
+            <p>{{ t('Применённая локальная ревизия ·') }} {{ n.applied || '—' }}</p>
+            <p>{{ t('Запросов с запуска ·') }} {{ format(latest(n)?.questions) }} {{ t('· событий в памяти ·') }} {{format(latest(n)?.pending)}}</p>
+            <p>{{ t('Свободно на диске ·') }} {{ latest(n)?.free!=null ? format(latest(n)!.free!/1073741824,1)+t(' ГиБ') : '—' }}</p>
+            <p>{{ t('Последняя связь ·') }} {{ date(n.seen) }} {{ t('· сертификат до') }} {{ date(n.expires) }}</p>
+            <button v-if="props.canManage && n.role==='replica' && n.id!==props.current" type="button" @click="emit('revoke',n.id)">{{ t('Отозвать доступ') }}</button>
           </details>
         </article>
-        <small>CPU и память — загрузка хоста. SERVFAIL и потери из-за переполнения буфера считаются с запуска DNS. Разрывы на графике означают отсутствие измерений.</small>
+        <small>{{ t('CPU и память — загрузка хоста. SERVFAIL и потери из-за переполнения буфера считаются с запуска DNS. Разрывы на графике означают отсутствие измерений.') }}</small>
       </section>
     </template>
-    <p v-else-if="!error" role="status">Загружаем показатели узлов…</p>
+    <p v-else-if="!error" role="status">{{ t('Загружаем показатели узлов…') }}</p>
   </div>
 </template>
 <style scoped>

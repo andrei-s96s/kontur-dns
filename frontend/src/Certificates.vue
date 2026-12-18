@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { onMounted, ref } from 'vue'
 
 interface Certificate { subject: string; issuer: string; sha256: string; not_after: string; dns_names: string[]; ip_addresses: string[]; days_remaining: number; self_signed: boolean }
@@ -74,18 +75,18 @@ onMounted(load)
 
 <template>
   <section class="https-panel" aria-labelledby="https-title">
-    <h3 id="https-title">HTTPS панели</h3>
-    <p class="field-hint">Сертификат загружается в веб-сервер с проверкой ответа. Закрытый ключ не показывается и не включается в полную резервную копию.</p>
-    <div v-if="state?.certificate" class="https-current"><strong>{{ state.certificate.subject }}</strong><span>Действует до {{ new Date(state.certificate.not_after).toLocaleDateString('ru-RU') }} · {{ state.certificate.days_remaining }} дн.</span><span>SHA-256: <code>{{ state.certificate.sha256 }}</code></span><span v-if="state.certificate.dns_names.length">Имена: {{ state.certificate.dns_names.join(', ') }}</span></div>
-    <p v-else-if="state" class="field-hint">Данные сертификата пока недоступны.</p>
-    <p v-if="state?.bridge.error" class="error" role="alert">Ошибка веб-сервера: {{ state.bridge.error }}</p>
+    <h3 id="https-title">{{ t('HTTPS панели') }}</h3>
+    <p class="field-hint">{{ t('Сертификат загружается в веб-сервер с проверкой ответа. Закрытый ключ не показывается и не включается в полную резервную копию.') }}</p>
+    <div v-if="state?.certificate" class="https-current"><strong>{{ state.certificate.subject }}</strong><span>{{ t('Действует до') }} {{ new Date(state.certificate.not_after).toLocaleDateString(locale()) }} · {{ state.certificate.days_remaining }} {{ t('дн.') }}</span><span>SHA-256: <code>{{ state.certificate.sha256 }}</code></span><span v-if="state.certificate.dns_names.length">{{ t('Имена:') }} {{ state.certificate.dns_names.join(', ') }}</span></div>
+    <p v-else-if="state" class="field-hint">{{ t('Данные сертификата пока недоступны.') }}</p>
+    <p v-if="state?.bridge.error" class="error" role="alert">{{ t('Ошибка веб-сервера:') }} {{ state.bridge.error }}</p>
     <form class="https-form" @submit.prevent="checked ? activate() : validate()">
-      <label>Цепочка сертификата PEM<textarea v-model="certificate" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
-      <label>Закрытый ключ PEM<textarea v-model="key" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
-      <template v-if="checked"><p class="field-hint">Проверено: {{ checked.subject }} · до {{ new Date(checked.not_after).toLocaleDateString('ru-RU') }}</p><label>Ваш пароль<input v-model="password" type="password" required autocomplete="current-password"></label><label>Код 2FA или резервный код, если включена<input v-model="code" autocomplete="one-time-code" inputmode="text"></label></template>
-      <button type="submit" :disabled="busy">{{ busy ? (checked ? 'Активируем…' : 'Проверяем…') : checked ? 'Активировать сертификат' : 'Проверить сертификат' }}</button>
+      <label>{{ t('Цепочка сертификата PEM') }}<textarea v-model="certificate" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+      <label>{{ t('Закрытый ключ PEM') }}<textarea v-model="key" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+      <template v-if="checked"><p class="field-hint">{{ t('Проверено:') }} {{ checked.subject }} {{ t('· до') }} {{ new Date(checked.not_after).toLocaleDateString(locale()) }}</p><label>{{ t('Ваш пароль') }}<input v-model="password" type="password" required autocomplete="current-password"></label><label>{{ t('Код 2FA или резервный код, если включена') }}<input v-model="code" autocomplete="one-time-code" inputmode="text"></label></template>
+      <button type="submit" :disabled="busy">{{ busy ? (checked ? t('Активируем…') : t('Проверяем…')) : checked ? t('Активировать сертификат') : t('Проверить сертификат') }}</button>
     </form>
-    <p v-if="error" class="error" role="alert">{{ error }}</p><p v-if="message" role="status">{{ message }}</p>
+    <p v-if="error" class="error" role="alert">{{ t(error) }}</p><p v-if="message" role="status">{{ t(message) }}</p>
   </section>
 </template>
 

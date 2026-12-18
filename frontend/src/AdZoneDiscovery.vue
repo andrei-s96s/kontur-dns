@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 interface Zone { name: string; authoritative: boolean }
@@ -35,7 +36,7 @@ const available = (zone: Zone) => zone.authoritative && !existing.value.has(zone
 const selectedZones = computed(() => data.value?.zones.filter(zone => selected.value.includes(zone.name) && available(zone)) ?? [])
 const api = import.meta.env.VITE_API_URL ?? ''
 const schedulePath = api + '/api/v1/integrations/ldap/dns-zones/schedule'
-const timeFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+const timeFormat = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'short' }).format(value) }
 
 function status(zone: Zone) {
   if (existing.value.has(zone.name)) return 'Уже в пересылке'
@@ -129,41 +130,41 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="ad-discovery" aria-label="Поиск зон Active Directory" :aria-busy="busy">
+  <section class="ad-discovery" :aria-label="t('Поиск зон Active Directory')" :aria-busy="busy">
     <div class="ad-discovery-top">
-      <p class="field-hint">Поиск использует сохранённое подключение AD. Зоны с любого другого DNS-сервера можно добавить вручную.</p>
-      <button type="button" :disabled="busy" @click="discover">{{ busy ? 'Проверяем AD и DNS…' : 'Найти зоны в AD' }}</button>
+      <p class="field-hint">{{ t('Поиск использует сохранённое подключение AD. Зоны с любого другого DNS-сервера можно добавить вручную.') }}</p>
+      <button type="button" :disabled="busy" @click="discover">{{ busy ? t('Проверяем AD и DNS…') : t('Найти зоны в AD') }}</button>
     </div>
     <div v-if="schedule" class="ad-zone-schedule">
-      <label>Проверять AD
+      <label>{{ t('Проверять AD') }}
         <select v-model.number="interval" :disabled="scheduleBusy">
-          <option :value="0">Только вручную</option>
-          <option :value="1">Раз в час</option>
-          <option :value="6">Раз в 6 часов</option>
-          <option :value="24">Раз в сутки</option>
+          <option :value="0">{{ t('Только вручную') }}</option>
+          <option :value="1">{{ t('Раз в час') }}</option>
+          <option :value="6">{{ t('Раз в 6 часов') }}</option>
+          <option :value="24">{{ t('Раз в сутки') }}</option>
         </select>
       </label>
-      <button type="button" :disabled="scheduleBusy || interval === schedule.interval_hours" @click="saveSchedule">Сохранить расписание</button>
-      <p v-if="schedule.last_success" class="field-hint">Последняя успешная проверка {{ timeFormat.format(new Date(schedule.last_success)) }}</p>
+      <button type="button" :disabled="scheduleBusy || interval === schedule.interval_hours" @click="saveSchedule">{{ t('Сохранить расписание') }}</button>
+      <p v-if="schedule.last_success" class="field-hint">{{ t('Последняя успешная проверка') }} {{ timeFormat.format(new Date(schedule.last_success)) }}</p>
     </div>
-    <p v-if="schedule?.next_attempt" class="field-hint">Следующая сверка около {{ timeFormat.format(new Date(schedule.next_attempt)) }}</p>
-    <p v-if="scheduleMessage" class="field-hint" role="status">{{ scheduleMessage }}</p>
-    <p v-if="schedule?.error" class="error" role="alert">Последняя проверка AD завершилась ошибкой.<template v-if="data"> Показан сохранённый список, он мог устареть.</template></p>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <p v-if="schedule?.next_attempt" class="field-hint">{{ t('Следующая сверка около') }} {{ timeFormat.format(new Date(schedule.next_attempt)) }}</p>
+    <p v-if="scheduleMessage" class="field-hint" role="status">{{ t(scheduleMessage) }}</p>
+    <p v-if="schedule?.error" class="error" role="alert">{{ t('Последняя проверка AD завершилась ошибкой.') }}<template v-if="data"> {{ t('Показан сохранённый список, он мог устареть.') }}</template></p>
+    <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
     <template v-if="data">
-      <p class="field-hint">Проверен DNS-сервер <code>{{ data.server }}:53</code>.</p>
-      <p v-if="data.incomplete" class="field-hint" role="status">Каталог вернул неполный список. Остальные зоны можно добавить вручную.</p>
+      <p class="field-hint">{{ t('Проверен DNS-сервер') }} <code>{{ data.server }}:53</code>.</p>
+      <p v-if="data.incomplete" class="field-hint" role="status">{{ t('Каталог вернул неполный список. Остальные зоны можно добавить вручную.') }}</p>
       <details v-if="data.missing?.length" class="ad-zone-missing">
-        <summary>Пропали из каталога ({{ data.missing.length }})</summary>
+        <summary>{{ t('Пропали из каталога (') }}{{ data.missing.length }})</summary>
         <ul><li v-for="zone in data.missing" :key="zone"><code>{{ zone }}</code></li></ul>
-        <p class="field-hint">Сверка не удаляет правила пересылки.</p>
+        <p class="field-hint">{{ t('Сверка не удаляет правила пересылки.') }}</p>
       </details>
-      <p v-if="!data.zones.length" class="field-hint">В доступных разделах AD зоны не найдены.</p>
+      <p v-if="!data.zones.length" class="field-hint">{{ t('В доступных разделах AD зоны не найдены.') }}</p>
       <template v-else>
-        <label class="ad-zone-filter">Фильтр по имени зоны
-          <input v-model="filter" type="search" placeholder="Например, in-addr.arpa">
+        <label class="ad-zone-filter">{{ t('Фильтр по имени зоны') }}
+          <input v-model="filter" type="search" :placeholder="t('Например, in-addr.arpa')">
         </label>
-        <ul v-if="visible.length" class="ad-zone-list" aria-label="Найденные зоны">
+        <ul v-if="visible.length" class="ad-zone-list" :aria-label="t('Найденные зоны')">
           <li v-for="zone in visible" :key="zone.name">
             <label>
               <input v-model="selected" :value="zone.name" type="checkbox" :disabled="!available(zone)">
@@ -171,13 +172,13 @@ onBeforeUnmount(() => {
             </label>
           </li>
         </ul>
-        <p v-else class="field-hint">Зоны с таким именем не найдены.</p>
+        <p v-else class="field-hint">{{ t('Зоны с таким именем не найдены.') }}</p>
         <div class="ad-zone-actions">
           <button type="button" :disabled="!selectedZones.length || selectedZones.length > remaining" @click="addSelected">
-            Добавить выбранные<span v-if="selectedZones.length"> ({{ selectedZones.length }})</span>
+            {{ t('Добавить выбранные') }}<span v-if="selectedZones.length"> ({{ selectedZones.length }})</span>
           </button>
-          <p v-if="selectedZones.length > remaining" class="field-hint" role="status">Можно добавить ещё {{ remaining }}.</p>
-          <p v-if="message" class="field-hint" role="status">{{ message }}</p>
+          <p v-if="selectedZones.length > remaining" class="field-hint" role="status">{{ t('Можно добавить ещё') }} {{ remaining }}.</p>
+          <p v-if="message" class="field-hint" role="status">{{ t(message) }}</p>
         </div>
       </template>
     </template>

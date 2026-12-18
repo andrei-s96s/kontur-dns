@@ -1,4 +1,5 @@
 import { ref, watch } from 'vue'
+import { englishConsole } from './locale-en'
 
 function storedLanguage(): 'ru' | 'en' {
   try { return localStorage.getItem('kontur-language') === 'en' ? 'en' : 'ru' }
@@ -17,6 +18,7 @@ export function setLanguage(value: string) {
 }
 export function locale() { return language.value === 'en' ? 'en-US' : 'ru-RU' }
 const english: Record<string, string> = {
+  ...englishConsole,
   "Открыть запросы: ": "Open queries: ",
   "Выберите точку, чтобы открыть запросы медленнее p95 за этот интервал.": "Select a point to see queries slower than the p95 for that interval.",
   "Запросы медленнее p95 за интервал ": "Queries slower than the p95 for interval ",
@@ -324,7 +326,11 @@ const english: Record<string, string> = {
   "Блокировать домен": "Block domain",
   "Правило вступит в силу после сохранения черновика.": "The rule takes effect after you save the draft.",
   "Сетевые сведения": "Network details",
+  "Распределение источников ответов: ": "Response source distribution: ",
   "Пакетный кэш": "Packet cache",
+  "Внешний DNS": "Upstream DNS",
+  "DNS-кэш или локальная запись": "DNS cache or local record",
+  "Правило блокировки": "Blocking rule",
   "Нет данных": "No data",
   "Попадание": "Hit",
   "Промах": "Miss",

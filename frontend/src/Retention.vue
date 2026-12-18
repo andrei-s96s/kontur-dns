@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { onMounted, ref } from 'vue'
 
 const endpoint = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/settings/clickhouse/retention'
@@ -44,20 +45,20 @@ onMounted(() => update())
 
 <template>
   <form class="panel settings" @submit.prevent="update(true)">
-    <h2>Хранение DNS-событий</h2>
+    <h2>{{ t('Хранение DNS-событий') }}</h2>
     <fieldset :disabled="busy">
       <template v-if="current">
-        <p>Срок в ClickHouse — {{ current }} дн.</p>
-        <label>Срок хранения в днях
+        <p>{{ t('Срок в ClickHouse —') }} {{ current }} {{ t('дн.') }}</p>
+        <label>{{ t('Срок хранения в днях') }}
           <input v-model.number="days" type="number" min="1" max="36500" required>
         </label>
-        <p class="field-hint">Срок отсчитывается от времени события. ClickHouse удаляет данные в фоне, поэтому старые записи могут оставаться в журнале дольше.</p>
+        <p class="field-hint">{{ t('Срок отсчитывается от времени события. ClickHouse удаляет данные в фоне, поэтому старые записи могут оставаться в журнале дольше.') }}</p>
       </template>
       <div class="form-footer">
-        <button type="button" @click="update()">Обновить данные</button>
-        <button v-if="current" class="primary" type="submit" :disabled="days === current">Сохранить срок</button>
+        <button type="button" @click="update()">{{ t('Обновить данные') }}</button>
+        <button v-if="current" class="primary" type="submit" :disabled="days === current">{{ t('Сохранить срок') }}</button>
       </div>
     </fieldset>
-    <p role="status">{{ busy ? 'Проверяем срок хранения…' : message }}</p>
+    <p role="status">{{ busy ? t('Проверяем срок хранения…') : message }}</p>
   </form>
 </template>

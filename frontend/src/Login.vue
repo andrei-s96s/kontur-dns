@@ -84,7 +84,7 @@ async function signIn() {
     <header class="login-header">
       <div class="login-brand">
         <img class="kontur-symbol" src="/assets/kontur-mark.svg" alt="" aria-hidden="true" width="34" height="34">
-        Контур DNS
+        {{ t('Контур DNS') }}
       </div>
       <div class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></div>
     </header>
@@ -141,7 +141,7 @@ async function signIn() {
             </svg>
           </button>
           <button v-if="challenge" type="button" class="login-alternative" :disabled="submitting"
-                  @click="challenge = ''; code = ''; error = ''; recoveryMode = false">Вернуться к паролю</button>
+                  @click="challenge = ''; code = ''; error = ''; recoveryMode = false">{{ t('Вернуться к паролю') }}</button>
         </form>
       </div>
     </section>

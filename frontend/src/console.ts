@@ -690,6 +690,7 @@ export default defineComponent({
       this.menuOpen = false
       if (this.section === 'access') this.fetchAccessData()
       void this.$nextTick(() => {
+        if (this.section === 'guide' && window.location.hash.startsWith('#guide-')) return
         (this.$refs.mainContent as HTMLElement | undefined)?.focus({ preventScroll: true })
         window.scrollTo({ top: 0, behavior: 'instant' })
       })
@@ -931,7 +932,7 @@ export default defineComponent({
       if (!source.enabled) return 'Выключен'
       const status = this.feedStatus[source.url]
       if (status?.error) return 'Ошибка загрузки'
-      if (status?.count != null) return this.number(status.count) + ' доменов'
+      if (status?.count != null) return this.number(status.count) + t(' доменов')
       return this.canWrite ? 'Ожидает загрузки' : 'Подписка'
     },
     moveRule(index: number, offset: number) {
@@ -1025,7 +1026,7 @@ export default defineComponent({
       this.geoCountryDraft = ''
     },
     countryName(code: string) {
-      return new Intl.DisplayNames(['ru'], { type: 'region' }).of(code) ?? code
+      return new Intl.DisplayNames([locale()], { type: 'region' }).of(code) ?? code
     },
     async fetchAccess() {
       this.accessReady = false
@@ -1111,8 +1112,11 @@ export default defineComponent({
       }
     },
     roleLabel(id: string) {
-      if (id === this.currentRole && this.accessCapabilities?.role.name) return this.accessCapabilities.role.name
-      return this.accessRoles.find(role => role.id === id)?.name ?? this.userRoleLabels[id] ?? id
+      const role = id === this.currentRole && this.accessCapabilities?.role.name
+        ? this.accessCapabilities.role
+        : this.accessRoles.find(item => item.id === id)
+      if (role) return role.system ? t(role.name) : role.name
+      return t(this.userRoleLabels[id] ?? id)
     },
     isPrivilegedRole(id: string): boolean {
       const role = this.accessRoles.find(role => role.id === id)

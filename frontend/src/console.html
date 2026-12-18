@@ -1,6 +1,6 @@
 <main v-if="blockedPage" class="blocked panel">
-  <h1>Доступ к сайту заблокирован</h1>
-  <p>Если ресурс нужен для работы, обратитесь к администратору вашей сети.</p>
+  <h1>{{ t('Доступ к сайту заблокирован') }}</h1>
+  <p>{{ t('Если ресурс нужен для работы, обратитесь к администратору вашей сети.') }}</p>
 </main>
 <div v-else class="console" :class="{ 'sidebar-collapsed': sidebarCollapsed }" @click="navigateInternal">
   <a class="skip-link" href="#main-content" @click.prevent="$refs.mainContent.focus()">{{ t('К содержимому') }}</a>
@@ -55,29 +55,29 @@
         <div>
           <h1>{{ section === 'overview' ? t('Мониторинг DNS') : currentTitle }}</h1>
           <p v-if="section === 'overview'">{{ t('Трафик, задержки и блокировки PowerDNS') }}</p>
-          <p v-else-if="section === 'upstreams'">Как PowerDNS разрешает запросы, для которых нет правила пересылки</p>
-          <p v-else-if="section === 'forwarding'">DNS-серверы для отдельных доменных зон</p>
-          <p v-else-if="section === 'zones'">Зоны, которые этот DNS-сервер обслуживает самостоятельно</p>
-          <p v-else-if="section === 'feeds'">Загрузка и обновление доменных списков по расписанию</p>
-          <p v-else-if="section === 'records'">Свои ответы A и AAAA для имён в локальной сети</p>
-          <p v-else-if="section === 'allowlist'">Разрешённые домены и их поддомены</p>
-          <p v-else-if="section === 'categories'">Группируйте домены для журнала и правил DNS</p>
-          <p v-else-if="section === 'blacklist'">Локальные домены и параметры ответа при блокировке</p>
-          <p v-else-if="section === 'rules'">Действия по доменам, категориям и адресам клиентов</p>
-          <p v-else-if="section === 'geo'">Блокировка DNS-ответов по стране регистрации IP-адресов</p>
-          <p v-else-if="section === 'dga'">Эвристическая оценка подозрительных доменных имён</p>
-          <p v-else-if="section === 'cache'">Текущие счётчики и лимиты PowerDNS</p>
+          <p v-else-if="section === 'upstreams'">{{ t('Как PowerDNS разрешает запросы, для которых нет правила пересылки') }}</p>
+          <p v-else-if="section === 'forwarding'">{{ t('DNS-серверы для отдельных доменных зон') }}</p>
+          <p v-else-if="section === 'zones'">{{ t('Зоны, которые этот DNS-сервер обслуживает самостоятельно') }}</p>
+          <p v-else-if="section === 'feeds'">{{ t('Загрузка и обновление доменных списков по расписанию') }}</p>
+          <p v-else-if="section === 'records'">{{ t('Свои ответы A и AAAA для имён в локальной сети') }}</p>
+          <p v-else-if="section === 'allowlist'">{{ t('Разрешённые домены и их поддомены') }}</p>
+          <p v-else-if="section === 'categories'">{{ t('Группируйте домены для журнала и правил DNS') }}</p>
+          <p v-else-if="section === 'blacklist'">{{ t('Локальные домены и параметры ответа при блокировке') }}</p>
+          <p v-else-if="section === 'rules'">{{ t('Действия по доменам, категориям и адресам клиентов') }}</p>
+          <p v-else-if="section === 'geo'">{{ t('Блокировка DNS-ответов по стране регистрации IP-адресов') }}</p>
+          <p v-else-if="section === 'dga'">{{ t('Эвристическая оценка подозрительных доменных имён') }}</p>
+          <p v-else-if="section === 'cache'">{{ t('Текущие счётчики и лимиты PowerDNS') }}</p>
           <p v-else-if="section === 'queries'">{{ t('Клиенты, ответы и задержка резолвера') }}</p>
           <p v-else-if="section === 'audit'">{{ t('Входы и изменения конфигурации') }}</p>
-          <p v-else-if="section === 'logs'">Последние 100 строк от PowerDNS Recursor</p>
-          <p v-else-if="section === 'access'">Моя учётная запись, роли, права и требования к входу</p>
-          <p v-else-if="section === 'backups'">Защищённые копии системы и история настроек DNS</p>
+          <p v-else-if="section === 'logs'">{{ t('Последние 100 строк от PowerDNS Recursor') }}</p>
+          <p v-else-if="section === 'access'">{{ t('Моя учётная запись, роли, права и требования к входу') }}</p>
+          <p v-else-if="section === 'backups'">{{ t('Защищённые копии системы и история настроек DNS') }}</p>
           <p v-else-if="section === 'cluster'">{{ t('Роли серверов, состояние синхронизации и сертификаты') }}</p>
-          <p v-else-if="section === 'integrations'">Вход через каталог AD/LDAP и отправка событий в SIEM</p>
-          <p v-else-if="section === 'alerts'">Доступность DNS, задержки, ошибки и состояние внешних списков</p>
-          <p v-else-if="section === 'dns-client'">Проверка имени и типа записи через локальный резолвер</p>
-          <p v-else-if="section === 'guide'">Подключение клиентов, проверка узлов и обслуживание</p>
-          <p v-else>Хранилище DNS-событий и аналитики</p>
+          <p v-else-if="section === 'integrations'">{{ t('Вход через каталог AD/LDAP и отправка событий в SIEM') }}</p>
+          <p v-else-if="section === 'alerts'">{{ t('Доступность DNS, задержки, ошибки и состояние внешних списков') }}</p>
+          <p v-else-if="section === 'dns-client'">{{ t('Проверка имени и типа записи через локальный резолвер') }}</p>
+          <p v-else-if="section === 'guide'">{{ t('Подключение клиентов, проверка узлов и обслуживание') }}</p>
+          <p v-else>{{ t('Хранилище DNS-событий и аналитики') }}</p>
         </div>
         <div v-if="section === 'overview' && canReadAnalytics" class="controls report-actions">
           <label for="period" class="sr-only">{{ t('Период') }}</label>
@@ -90,7 +90,7 @@
       </section>
 
       <p v-if="!accessReady" class="panel notice" role="status">{{ t('Загружаем права доступа…') }}</p>
-      <section v-else-if="capabilitiesError" class="panel notice" role="alert"><p>{{ capabilitiesError }}</p><div class="controls"><button type="button" @click="fetchAccess">{{ t('Повторить') }}</button><a href="/login">{{ t('Войти в панель') }}</a></div></section>
+      <section v-else-if="capabilitiesError" class="panel notice" role="alert"><p>{{ t(capabilitiesError) }}</p><div class="controls"><button type="button" @click="fetchAccess">{{ t('Повторить') }}</button><a href="/login">{{ t('Войти в панель') }}</a></div></section>
       <p v-else-if="!sectionAllowed" class="panel notice" role="status">{{ t('У вашей роли нет доступа к этому разделу. Выберите доступный раздел в меню.') }}</p>
       <template v-if="accessReady && sectionAllowed">
 
@@ -99,7 +99,7 @@
         <span>{{ t('Правила, учётные записи и интеграции настраиваются на мастере.') }}</span>
       </aside>
       <p v-else-if="showsDnsForm && !canWrite" class="panel notice">
-        Настройки DNS доступны для просмотра. Для изменений нужно право «Изменение DNS».
+        {{ t('Настройки DNS доступны для просмотра. Для изменений нужно право «Изменение DNS».') }}
       </p>
 
       <Guide v-if="section === 'guide'" />
@@ -254,7 +254,7 @@
           <section class="panel breakdown-card">
             <div class="panel-heading"><h2>{{ t('Типы DNS-запросов') }}</h2></div>
             <div v-if="dashboardStats.query_types.length" class="donut-layout">
-              <div class="donut" :style="donutStyle('query_types')" role="img" :aria-label="'Распределение по типам: ' + number(donutTotal('query_types')) + t(' запросов')"><span>{{ number(donutTotal('query_types')) }}</span></div>
+              <div class="donut" :style="donutStyle('query_types')" role="img" :aria-label="t('Распределение по типам: ') + number(donutTotal('query_types')) + t(' запросов')"><span>{{ number(donutTotal('query_types')) }}</span></div>
               <ul class="donut-legend">
                 <li v-for="(row, index) in dashboardStats.query_types" :key="row.name">
                   <a :href="queryTypeLink(row.name)"><i :style="{ '--segment-color': segmentColor(index) }"></i><span>{{ row.name }}</span><strong>{{ number(row.count) }}</strong></a>
@@ -267,10 +267,10 @@
           <section class="panel breakdown-card">
             <div class="panel-heading"><h2>{{ t('Источник ответа') }}</h2></div>
             <div v-if="dashboardStats.sources.length" class="donut-layout">
-              <div class="donut" :style="donutStyle('sources')" role="img" :aria-label="'Распределение источников ответов: ' + number(donutTotal('sources'))"><span>{{ number(donutTotal('sources')) }}</span></div>
+              <div class="donut" :style="donutStyle('sources')" role="img" :aria-label="t('Распределение источников ответов: ') + number(donutTotal('sources'))"><span>{{ number(donutTotal('sources')) }}</span></div>
               <ul class="donut-legend">
                 <li v-for="(row, index) in dashboardStats.sources" :key="row.name">
-                  <a :href="sourceLink(row.name)"><i :style="{ '--segment-color': segmentColor(index) }"></i><span>{{ row.name }}</span><strong>{{ number(row.count) }}</strong></a>
+                  <a :href="sourceLink(row.name)"><i :style="{ '--segment-color': segmentColor(index) }"></i><span>{{ t(row.name) }}</span><strong>{{ number(row.count) }}</strong></a>
                 </li>
               </ul>
             </div>
@@ -329,118 +329,118 @@
 
       <template v-if="section === 'cache'">
         <dl class="metrics">
-          <div><dt>Попадания в пакетный кэш</dt><dd>{{ runtime?.stats['packetcache-hits'] === undefined ? '—' : number(runtime.stats['packetcache-hits']) }}</dd></div>
-          <div><dt>Записи в пакетном кэше</dt><dd>{{ runtime?.stats['packetcache-entries'] === undefined ? '—' : number(runtime.stats['packetcache-entries']) }}</dd></div>
-          <div><dt>Записи в кэше DNS</dt><dd>{{ runtime?.stats['cache-entries'] === undefined ? '—' : number(runtime.stats['cache-entries']) }}</dd></div>
+          <div><dt>{{ t('Попадания в пакетный кэш') }}</dt><dd>{{ runtime?.stats['packetcache-hits'] === undefined ? '—' : number(runtime.stats['packetcache-hits']) }}</dd></div>
+          <div><dt>{{ t('Записи в пакетном кэше') }}</dt><dd>{{ runtime?.stats['packetcache-entries'] === undefined ? '—' : number(runtime.stats['packetcache-entries']) }}</dd></div>
+          <div><dt>{{ t('Записи в кэше DNS') }}</dt><dd>{{ runtime?.stats['cache-entries'] === undefined ? '—' : number(runtime.stats['cache-entries']) }}</dd></div>
         </dl>
       </template>
 
       <Journal v-if="section === 'queries' || section === 'audit'" :key="section + queryRange" :kind="section" :can-read="section === 'queries' ? canReadDns : canReadAudit" :can-write="canWrite" :range="queryRange" />
 
       <section v-if="section === 'logs'" class="panel log-panel">
-        <div class="panel-heading"><h2>{{ t('Журнал резолвера') }}</h2><input v-model="logFilter" type="search" aria-label="Фильтр журнала" placeholder="Фильтр строк"></div>
-        <p v-if="!visibleLogs.length" class="empty-state">Нет строк для отображения.</p>
-        <ul v-else class="log-list" aria-label="Строки журнала">
+        <div class="panel-heading"><h2>{{ t('Журнал резолвера') }}</h2><input v-model="logFilter" type="search" :aria-label="t('Фильтр журнала')" :placeholder="t('Фильтр строк')"></div>
+        <p v-if="!visibleLogs.length" class="empty-state">{{ t('Нет строк для отображения.') }}</p>
+        <ul v-else class="log-list" :aria-label="t('Строки журнала')">
           <li v-for="(line, index) in visibleLogs" :key="index"><code>{{ line }}</code></li>
         </ul>
       </section>
 
       <section v-if="!canWrite && canRefreshFeeds && ['feeds', 'categories'].includes(section)" class="panel" aria-labelledby="feed-refresh-heading">
-        <h2 id="feed-refresh-heading">Обновление внешних списков</h2>
-        <p class="field-hint">Вы можете запустить загрузку списков. Изменение их адресов и настроек требует отдельного разрешения.</p>
+        <h2 id="feed-refresh-heading">{{ t('Обновление внешних списков') }}</h2>
+        <p class="field-hint">{{ t('Вы можете запустить загрузку списков. Изменение их адресов и настроек требует отдельного разрешения.') }}</p>
         <div v-for="source in refreshableLists" :key="source.name + source.url" class="panel-heading">
           <span class="rank-name">{{ source.name }}</span>
-          <button type="button" class="quiet list-refresh" :disabled="!source.enabled || !source.url || refreshingFeeds[source.url]" :aria-label="'Обновить список ' + source.name" @click="refreshFeed(source.url)">{{ refreshingFeeds[source.url] ? 'Обновляем…' : 'Обновить сейчас' }}</button>
+          <button type="button" class="quiet list-refresh" :disabled="!source.enabled || !source.url || refreshingFeeds[source.url]" :aria-label="t('Обновить список ') + source.name" @click="refreshFeed(source.url)">{{ refreshingFeeds[source.url] ? t('Обновляем…') : t('Обновить сейчас') }}</button>
         </div>
-        <p v-if="!refreshableLists.length" class="field-hint">Внешние списки пока не настроены.</p>
+        <p v-if="!refreshableLists.length" class="field-hint">{{ t('Внешние списки пока не настроены.') }}</p>
       </section>
       <template v-if="showsDnsForm">
-        <p v-if="!settings" class="panel notice" role="status">{{ dnsError || 'Загружаем настройки…' }}</p>
+        <p v-if="!settings" class="panel notice" role="status">{{ dnsError || t('Загружаем настройки…') }}</p>
         <form v-else class="panel settings" @submit.prevent="saveDns" @invalid.capture="revealInvalidField">
           <fieldset :disabled="savingDns || !canWrite">
             <template v-if="section === 'dga'">
-              <h2>Анализ доменов, похожих на DGA</h2>
-              <p class="field-hint">Локальная эвристика оценивает длину имени, разнообразие символов, гласные и цифры. Балл — не вероятность заражения; возможны ложные срабатывания.</p>
-              <label class="checkbox"><input v-model="settings.dga.enabled" type="checkbox"> Включить анализ DGA</label>
+              <h2>{{ t('Анализ доменов, похожих на DGA') }}</h2>
+              <p class="field-hint">{{ t('Локальная эвристика оценивает длину имени, разнообразие символов, гласные и цифры. Балл — не вероятность заражения; возможны ложные срабатывания.') }}</p>
+              <label class="checkbox"><input v-model="settings.dga.enabled" type="checkbox"> {{ t('Включить анализ DGA') }}</label>
               <div class="fields dga-thresholds" :class="{ 'is-disabled': !settings.dga.enabled }">
-                <label>Порог отправки на экспертизу
+                <label>{{ t('Порог отправки на экспертизу') }}
                   <input v-model.number="settings.dga.review_threshold" type="number" required min="0.5" max="0.99" step="0.01" :disabled="!settings.dga.enabled">
-                  <span class="field-hint">При достижении порога запрос будет помечен для проверки.</span>
+                  <span class="field-hint">{{ t('При достижении порога запрос будет помечен для проверки.') }}</span>
                 </label>
-                <label>Порог блокировки
+                <label>{{ t('Порог блокировки') }}
                   <input v-model.number="settings.dga.block_threshold" type="number" required min="0.5" max="0.99" step="0.01" :disabled="!settings.dga.enabled">
-                  <span class="field-hint">Нужен выше порога экспертизы. Блокировка также зависит от общего переключателя блокировки.</span>
+                  <span class="field-hint">{{ t('Нужен выше порога экспертизы. Блокировка также зависит от общего переключателя блокировки.') }}</span>
                 </label>
               </div>
-              <p v-if="settings.dga.review_threshold >= settings.dga.block_threshold" class="error" role="alert">Порог экспертизы должен быть ниже порога блокировки.</p>
-              <p v-else class="field-hint">Рекомендуемый диапазон для порогов — 0,85–0,95. Начните с наблюдения и повышайте порог блокировки при ложных срабатываниях.</p>
+              <p v-if="settings.dga.review_threshold >= settings.dga.block_threshold" class="error" role="alert">{{ t('Порог экспертизы должен быть ниже порога блокировки.') }}</p>
+              <p v-else class="field-hint">{{ t('Рекомендуемый диапазон для порогов — 0,85–0,95. Начните с наблюдения и повышайте порог блокировки при ложных срабатываниях.') }}</p>
             </template>
             <template v-if="section === 'geo'">
-              <h2>Геоблокировка ответов</h2>
-              <label class="checkbox"><input v-model="settings.geo_blocking.enabled" type="checkbox"> Включить геоблокировку</label>
-              <p class="field-hint">Если в ответе домена есть A- или AAAA-адрес из выбранной страны, весь ответ будет заменён на NXDOMAIN.</p>
+              <h2>{{ t('Геоблокировка ответов') }}</h2>
+              <label class="checkbox"><input v-model="settings.geo_blocking.enabled" type="checkbox"> {{ t('Включить геоблокировку') }}</label>
+              <p class="field-hint">{{ t('Если в ответе домена есть A- или AAAA-адрес из выбранной страны, весь ответ будет заменён на NXDOMAIN.') }}</p>
               <div class="geo-country-picker">
-                <label for="geo-country">Страна</label>
+                <label for="geo-country">{{ t('Страна') }}</label>
                 <div class="endpoint">
                   <select id="geo-country" v-model="geoCountryDraft">
-                    <option value="">Выберите страну</option>
+                    <option value="">{{ t('Выберите страну') }}</option>
                     <option v-for="code in countryCodes" :key="code" :value="code">{{ countryName(code) }} · {{ code }}</option>
                   </select>
-                  <button type="button" :disabled="!geoCountryDraft || settings.geo_blocking.countries.includes(geoCountryDraft) || settings.geo_blocking.countries.length >= 12" @click="addGeoCountry">Добавить страну</button>
+                  <button type="button" :disabled="!geoCountryDraft || settings.geo_blocking.countries.includes(geoCountryDraft) || settings.geo_blocking.countries.length >= 12" @click="addGeoCountry">{{ t('Добавить страну') }}</button>
                 </div>
-                <p class="field-hint">Можно выбрать до 12 стран. Сопоставление использует IP-сети, зарегистрированные в стране, а не точное физическое местоположение.</p>
+                <p class="field-hint">{{ t('Можно выбрать до 12 стран. Сопоставление использует IP-сети, зарегистрированные в стране, а не точное физическое местоположение.') }}</p>
               </div>
-              <ul v-if="settings.geo_blocking.countries.length" class="geo-country-list" aria-label="Страны геоблокировки">
+              <ul v-if="settings.geo_blocking.countries.length" class="geo-country-list" :aria-label="t('Страны геоблокировки')">
                 <li v-for="code in settings.geo_blocking.countries" :key="code">
                   <span><strong>{{ countryName(code) }}</strong> <code>{{ code }}</code></span>
-                  <span v-if="geoStatus[code]?.error" class="error">Ошибка загрузки списка</span>
-                  <span v-else-if="geoStatus[code]?.updated_at" class="field-hint">{{ number((geoStatus[code]?.ipv4_count ?? 0) + (geoStatus[code]?.ipv6_count ?? 0)) }} сетей · обновлено {{ time(new Date((geoStatus[code]?.updated_at ?? 0) * 1000).toISOString()) }}</span>
-                  <span v-else class="field-hint">Списки загружаются</span>
-                  <button type="button" class="quiet" :aria-label="'Удалить страну ' + countryName(code)" @click="settings.geo_blocking.countries = settings.geo_blocking.countries.filter(item => item !== code)">Удалить</button>
+                  <span v-if="geoStatus[code]?.error" class="error">{{ t('Ошибка загрузки списка') }}</span>
+                  <span v-else-if="geoStatus[code]?.updated_at" class="field-hint">{{ number((geoStatus[code]?.ipv4_count ?? 0) + (geoStatus[code]?.ipv6_count ?? 0)) }} {{ t('сетей · обновлено') }} {{ time(new Date((geoStatus[code]?.updated_at ?? 0) * 1000).toISOString()) }}</span>
+                  <span v-else class="field-hint">{{ t('Списки загружаются') }}</span>
+                  <button type="button" class="quiet" :aria-label="t('Удалить страну ') + countryName(code)" @click="settings.geo_blocking.countries = settings.geo_blocking.countries.filter(item => item !== code)">{{ t('Удалить') }}</button>
                 </li>
               </ul>
-              <p class="field-hint">Списки IP-сетей обновляются ежедневно из <a href="https://github.com/ipverse/geo-ip-blocks" target="_blank" rel="noreferrer">ipverse/geo-ip-blocks</a> (лицензия CC0).</p>
+              <p class="field-hint">{{ t('Списки IP-сетей обновляются ежедневно из') }} <a href="https://github.com/ipverse/geo-ip-blocks" target="_blank" rel="noreferrer">ipverse/geo-ip-blocks</a> {{ t('(лицензия CC0).') }}</p>
             </template>
             <template v-else-if="section === 'upstreams'">
               <fieldset class="dns-mode client-transports">
-                <legend>Защищённый DNS для клиентов</legend>
+                <legend>{{ t('Защищённый DNS для клиентов') }}</legend>
                 <div class="mode-options">
                   <label v-for="transport in ['dot', 'doh']" :key="transport" class="mode-option">
                     <input v-model="settings.client_transports[transport]" type="checkbox">
                     <span>
                       <strong>{{ transport === 'dot' ? 'DNS over TLS' : 'DNS over HTTPS' }}</strong>
                       <small class="field-hint">{{ clientDnsEndpoint(transport) }}</small>
-                      <small class="field-hint">{{ clientDnsStatus(transport) }}</small>
+                      <small class="field-hint">{{ t(clientDnsStatus(transport)) }}</small>
                     </span>
                   </label>
                 </div>
-                <p class="field-hint">Подключайтесь из разрешённой подсети по имени или адресу из сертификата панели.</p>
+                <p class="field-hint">{{ t('Подключайтесь из разрешённой подсети по имени или адресу из сертификата панели.') }}</p>
               </fieldset>
               <details class="list-editor">
-                <summary>Лимиты клиентских запросов</summary>
-                <p class="field-hint">UDP, TCP, DoT и DoH расходуют общий лимит. Укажите число запросов в секунду. 0 выключает соответствующий лимит.</p>
-                <p v-if="!runtime?.client_transports?.unified" class="field-hint">Единый вход DNS пока недоступен на этом узле.</p>
+                <summary>{{ t('Лимиты клиентских запросов') }}</summary>
+                <p class="field-hint">{{ t('UDP, TCP, DoT и DoH расходуют общий лимит. Укажите число запросов в секунду. 0 выключает соответствующий лимит.') }}</p>
+                <p v-if="!runtime?.client_transports?.unified" class="field-hint">{{ t('Единый вход DNS пока недоступен на этом узле.') }}</p>
                 <div class="fields">
-                  <label>На IP-адрес<input v-model.number="settings.client_limits.per_ip" type="number" min="0" max="100000" required></label>
-                  <label>На подсеть<input v-model.number="settings.client_limits.per_subnet" type="number" min="0" max="100000" required></label>
-                  <label>Длина префикса IPv4<input v-model.number="settings.client_limits.subnet_prefix" type="number" min="8" max="32" required></label>
+                  <label>{{ t('На IP-адрес') }}<input v-model.number="settings.client_limits.per_ip" type="number" min="0" max="100000" required></label>
+                  <label>{{ t('На подсеть') }}<input v-model.number="settings.client_limits.per_subnet" type="number" min="0" max="100000" required></label>
+                  <label>{{ t('Длина префикса IPv4') }}<input v-model.number="settings.client_limits.subnet_prefix" type="number" min="8" max="32" required></label>
                 </div>
-                <p v-if="runtime?.client_transports?.unified" class="field-hint">Отклонено по лимиту с запуска входного сервиса · {{ number(runtime.client_transports.rate_limited ?? 0) }}</p>
+                <p v-if="runtime?.client_transports?.unified" class="field-hint">{{ t('Отклонено по лимиту с запуска входного сервиса ·') }} {{ number(runtime.client_transports.rate_limited ?? 0) }}</p>
               </details>
               <fieldset class="dns-mode">
-                <legend>Режим по умолчанию</legend>
+                <legend>{{ t('Режим по умолчанию') }}</legend>
                 <div class="mode-options">
                   <label class="mode-option">
                     <input v-model="dnsMode" type="radio" name="dns-mode" value="recursive">
-                    <span><strong>{{ t('Самостоятельная рекурсия') }}</strong><small>PowerDNS запрашивает авторитетные серверы напрямую.</small></span>
+                    <span><strong>{{ t('Самостоятельная рекурсия') }}</strong><small>{{ t('PowerDNS запрашивает авторитетные серверы напрямую.') }}</small></span>
                   </label>
                   <label class="mode-option">
                     <input v-model="dnsMode" type="radio" name="dns-mode" value="forward">
-                    <span><strong>Пересылка через апстримы</strong><small>PowerDNS отправляет запросы указанным рекурсивным серверам.</small></span>
+                    <span><strong>{{ t('Пересылка через апстримы') }}</strong><small>{{ t('PowerDNS отправляет запросы указанным рекурсивным серверам.') }}</small></span>
                   </label>
                 </div>
               </fieldset>
-              <p class="mode-hint">Настройки <a href="/forwarding">пересылки по зонам</a> применяются в обоих режимах.</p>
+              <p class="mode-hint">{{ t('Настройки') }} <a href="/forwarding">{{ t('пересылки по зонам') }}</a> {{ t('применяются в обоих режимах.') }}</p>
               <div v-if="dnsMode === 'forward'" class="upstream-list">
                 <fieldset class="upstream-mode" aria-describedby="upstream-mode-hint">
                   <legend>{{ t('Выбор апстрима') }}</legend>
@@ -448,111 +448,111 @@
                     <label class="mode-option">
                       <input v-model="settings.upstream_mode" type="radio" name="upstream-mode" value="balanced"
                         :disabled="!!settings.single_label_forwarder || settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')">
-                      <span><strong>{{ t('Распределение нагрузки') }}</strong><small>Один сервер за раз, с учётом скорости и доступности.</small></span>
+                      <span><strong>{{ t('Распределение нагрузки') }}</strong><small>{{ t('Один сервер за раз, с учётом скорости и доступности.') }}</small></span>
                     </label>
                     <label class="mode-option">
                       <input v-model="settings.upstream_mode" type="radio" name="upstream-mode" value="parallel">
-                      <span><strong>{{ t('Параллельные запросы') }}</strong><small>Первый пригодный ответ от основных серверов, затем резерв при сбое.</small></span>
+                      <span><strong>{{ t('Параллельные запросы') }}</strong><small>{{ t('Первый пригодный ответ от основных серверов, затем резерв при сбое.') }}</small></span>
                     </label>
                   </div>
-                  <p v-if="settings.upstream_mode === 'parallel'" id="upstream-mode-hint" class="mode-hint">Основные серверы опрашиваются одновременно. При отказе или истечении половины общего срока ожидания запрос направляется резервным.</p>
-                  <p v-else id="upstream-mode-hint" class="mode-hint">PowerDNS выбирает сервер по статистике ответов и пробует другие при сбоях.</p>
-                  <p v-if="settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')" class="mode-hint">Для распределения нагрузки выберите «Авто» и роль «Основной» для всех серверов.</p>
-                  <p v-if="settings.single_label_forwarder" class="mode-hint">Для распределения нагрузки сначала отключите короткие имена в разделе «Пересылки по зонам».</p>
+                  <p v-if="settings.upstream_mode === 'parallel'" id="upstream-mode-hint" class="mode-hint">{{ t('Основные серверы опрашиваются одновременно. При отказе или истечении половины общего срока ожидания запрос направляется резервным.') }}</p>
+                  <p v-else id="upstream-mode-hint" class="mode-hint">{{ t('PowerDNS выбирает сервер по статистике ответов и пробует другие при сбоях.') }}</p>
+                  <p v-if="settings.upstreams.some(server => (server.transport && server.transport !== 'auto') || server.priority === 'backup')" class="mode-hint">{{ t('Для распределения нагрузки выберите «Авто» и роль «Основной» для всех серверов.') }}</p>
+                  <p v-if="settings.single_label_forwarder" class="mode-hint">{{ t('Для распределения нагрузки сначала отключите короткие имена в разделе «Пересылки по зонам».') }}</p>
                 </fieldset>
-                <div class="panel-heading"><h2>Серверы по умолчанию</h2><button type="button" :disabled="settings.upstreams.length >= 8" @click="settings.upstreams.push(newUpstream())">Добавить сервер</button></div>
-                <p v-if="!settings.upstreams.length" class="field-hint">Добавьте хотя бы один сервер, чтобы применить этот режим.</p>
-                <p v-else class="field-hint">Проверка доступности выполняется каждые 30 секунд. Счётчики показывают результаты проверок с запуска форвардера.</p>
+                <div class="panel-heading"><h2>{{ t('Серверы по умолчанию') }}</h2><button type="button" :disabled="settings.upstreams.length >= 8" @click="settings.upstreams.push(newUpstream())">{{ t('Добавить сервер') }}</button></div>
+                <p v-if="!settings.upstreams.length" class="field-hint">{{ t('Добавьте хотя бы один сервер, чтобы применить этот режим.') }}</p>
+                <p v-else class="field-hint">{{ t('Проверка доступности выполняется каждые 30 секунд. Счётчики показывают результаты проверок с запуска форвардера.') }}</p>
                 <div v-for="(server, index) in settings.upstreams" :key="index" class="endpoint"
                   :class="{ 'endpoint-with-transport': settings.upstream_mode === 'parallel' }">
-                  <label>IP-адрес <input v-model.trim="server.address" required placeholder="192.0.2.53" spellcheck="false"></label>
-                  <label>Порт <input v-model.number="server.port" required type="number" min="1" max="65535"></label>
-                  <label v-if="settings.upstream_mode === 'parallel'" class="upstream-transport">Транспорт
+                  <label>{{ t('IP-адрес') }} <input v-model.trim="server.address" required placeholder="192.0.2.53" spellcheck="false"></label>
+                  <label>{{ t('Порт') }} <input v-model.number="server.port" required type="number" min="1" max="65535"></label>
+                  <label v-if="settings.upstream_mode === 'parallel'" class="upstream-transport">{{ t('Транспорт') }}
                     <select :value="server.transport ?? 'auto'" @change="setUpstreamTransport(server, $event)">
-                      <option value="auto">Авто</option>
-                      <option value="udp">Только UDP</option>
-                      <option value="tcp">Только TCP</option>
-                      <option value="udp_tcp">UDP, затем TCP при сбое</option>
-                      <option value="udp_tcp_parallel">UDP и TCP одновременно</option>
+                      <option value="auto">{{ t('Авто') }}</option>
+                      <option value="udp">{{ t('Только UDP') }}</option>
+                      <option value="tcp">{{ t('Только TCP') }}</option>
+                      <option value="udp_tcp">{{ t('UDP, затем TCP при сбое') }}</option>
+                      <option value="udp_tcp_parallel">{{ t('UDP и TCP одновременно') }}</option>
                       <option value="dot">DoT · TLS</option>
                       <option value="doh">DoH · HTTPS</option>
                       <option value="doq">DoQ · QUIC</option>
                     </select>
                   </label>
-                  <button type="button" class="quiet" :aria-label="'Удалить сервер ' + (index + 1)" @click="settings.upstreams.splice(index, 1)">Удалить</button>
+                  <button type="button" class="quiet" :aria-label="t('Удалить сервер ') + (index + 1)" @click="settings.upstreams.splice(index, 1)">{{ t('Удалить') }}</button>
                   <div v-if="server.transport === 'dot' || server.transport === 'doh' || server.transport === 'doq'" class="upstream-tls-fields">
-                    <label>Имя в TLS-сертификате
-                      <input v-model.trim="server.tls_name" placeholder="По умолчанию — IP сервера" spellcheck="false" maxlength="253">
+                    <label>{{ t('Имя в TLS-сертификате') }}
+                      <input v-model.trim="server.tls_name" :placeholder="t('По умолчанию — IP сервера')" spellcheck="false" maxlength="253">
                     </label>
-                    <label v-if="server.transport === 'doh'">Путь DoH
+                    <label v-if="server.transport === 'doh'">{{ t('Путь DoH') }}
                       <input v-model.trim="server.doh_path" placeholder="/dns-query" required spellcheck="false" maxlength="1024">
                     </label>
                   </div>
-                  <label v-if="settings.upstream_mode === 'parallel'" class="upstream-priority">Роль
+                  <label v-if="settings.upstream_mode === 'parallel'" class="upstream-priority">{{ t('Роль') }}
                     <select v-model="server.priority">
-                      <option value="primary">Основной</option>
-                      <option value="backup">Резервный</option>
+                      <option value="primary">{{ t('Основной') }}</option>
+                      <option value="backup">{{ t('Резервный') }}</option>
                     </select>
                   </label>
                   <dl class="upstream-health" v-for="health in [upstreamHealth(server)]" :key="server.address + ':' + server.port">
-                    <div><dt>Доступность</dt><dd :class="health?.state">{{ upstreamHealthLabel(health) }}</dd></div>
+                    <div><dt>{{ t('Доступность') }}</dt><dd :class="health?.state">{{ t(upstreamHealthLabel(health)) }}</dd></div>
                     <div><dt>{{ t('Задержка') }}</dt><dd>{{ health?.latency_ms != null ? number(Number(health.latency_ms.toFixed(1))) + t(' мс') : '—' }}</dd></div>
-                    <div><dt>Таймауты</dt><dd>{{ health?.timeouts ?? '—' }}</dd></div>
-                    <div><dt>Ошибки TLS</dt><dd>{{ health?.tls_errors ?? '—' }}</dd></div>
-                    <div v-if="health?.error" class="upstream-health-error"><dt>Последний сбой</dt><dd>{{ upstreamHealthError(health.error) }}</dd></div>
+                    <div><dt>{{ t('Таймауты') }}</dt><dd>{{ health?.timeouts ?? '—' }}</dd></div>
+                    <div><dt>{{ t('Ошибки TLS') }}</dt><dd>{{ health?.tls_errors ?? '—' }}</dd></div>
+                    <div v-if="health?.error" class="upstream-health-error"><dt>{{ t('Последний сбой') }}</dt><dd>{{ t(upstreamHealthError(health.error)) }}</dd></div>
                   </dl>
                 </div>
               </div>
             </template>
             <template v-else-if="section === 'forwarding'">
               <section class="forward-rule">
-                <h2>Короткие имена</h2>
+                <h2>{{ t('Короткие имена') }}</h2>
                 <label class="checkbox">
                   <input type="checkbox" :checked="!!settings.single_label_forwarder"
                     @change="settings.single_label_forwarder = settings.single_label_forwarder ? null : newServer()">
-                  Пересылать имена без домена на отдельный DNS-сервер
+                  {{ t('Пересылать имена без домена на отдельный DNS-сервер') }}
                 </label>
-                <p class="field-hint">Запросы A и AAAA для имён вроде <code>printer</code> будут отправляться на этот сервер. Нужен режим параллельных апстримов.</p>
+                <p class="field-hint">{{ t('Запросы A и AAAA для имён вроде') }} <code>printer</code> {{ t('будут отправляться на этот сервер. Нужен режим параллельных апстримов.') }}</p>
                 <div v-if="settings.single_label_forwarder" class="endpoint">
-                  <label>IP-адрес <input v-model.trim="settings.single_label_forwarder.address" required placeholder="192.0.2.53" spellcheck="false"></label>
-                  <label>Порт <input v-model.number="settings.single_label_forwarder.port" required type="number" min="1" max="65535"></label>
+                  <label>{{ t('IP-адрес') }} <input v-model.trim="settings.single_label_forwarder.address" required placeholder="192.0.2.53" spellcheck="false"></label>
+                  <label>{{ t('Порт') }} <input v-model.number="settings.single_label_forwarder.port" required type="number" min="1" max="65535"></label>
                 </div>
-                <label v-if="settings.single_label_forwarder" class="field">Добавлять доменный суффикс
+                <label v-if="settings.single_label_forwarder" class="field">{{ t('Добавлять доменный суффикс') }}
                   <input v-model.trim="settings.single_label_suffix" placeholder="corp.example" maxlength="253" spellcheck="false">
-                  <small>Для суффикса нужна пересылка одноимённой зоны на тот же DNS-сервер. Пустое поле передаёт имя как есть.</small>
+                  <small>{{ t('Для суффикса нужна пересылка одноимённой зоны на тот же DNS-сервер. Пустое поле передаёт имя как есть.') }}</small>
                 </label>
               </section>
-              <div class="panel-heading"><h2>Пересылка по зоне</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="addForwardingZone">Добавить зону</button></div>
+              <div class="panel-heading"><h2>{{ t('Пересылка по зоне') }}</h2><button type="button" :disabled="settings.forwarding.length >= 128" @click="addForwardingZone">{{ t('Добавить зону') }}</button></div>
               <AdZoneDiscovery v-if="canManageSecurityPolicy && canWrite"
                 :forwarding="settings.forwarding.map(rule => rule.zone)"
                 :local="settings.authoritative_zones.map(zone => zone.name)"
                 :remaining="128 - settings.forwarding.length"
                 @add="settings?.forwarding.push(...$event)" />
-              <p v-if="!settings.forwarding.length" class="empty-state">Зон пока нет. Например, для <code>corp.example</code> можно указать DNS вашей сети.</p>
-              <p v-else class="field-hint">Правило для <code>corp.example</code> действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например <code>1.168.192.in-addr.arpa</code>.</p>
-              <label v-if="settings.forwarding.length" class="forward-zone-filter">Поиск по зоне или IP сервера
-                <input v-model="forwardingFilter" type="search" placeholder="Например, 192.0.2.250">
+              <p v-if="!settings.forwarding.length" class="empty-state">{{ t('Зон пока нет. Например, для') }} <code>corp.example</code> {{ t('можно указать DNS вашей сети.') }}</p>
+              <p v-else class="field-hint">{{ t('Правило для') }} <code>corp.example</code> {{ t('действует и для её поддоменов. Для обратных запросов PTR укажите reverse-зону, например') }} <code>1.168.192.in-addr.arpa</code>.</p>
+              <label v-if="settings.forwarding.length" class="forward-zone-filter">{{ t('Поиск по зоне или IP сервера') }}
+                <input v-model="forwardingFilter" type="search" :placeholder="t('Например, 192.0.2.250')">
               </label>
-              <p v-if="forwardingFilter.trim() && !settings.forwarding.some(matchesForwarding)" class="field-hint">Зоны по этому фильтру не найдены.</p>
+              <p v-if="forwardingFilter.trim() && !settings.forwarding.some(matchesForwarding)" class="field-hint">{{ t('Зоны по этому фильтру не найдены.') }}</p>
               <details v-for="(rule, index) in settings.forwarding" v-show="matchesForwarding(rule)" :key="index" class="list-editor forward-zone-editor">
                 <summary>
-                  <strong>{{ rule.zone || 'Новая зона' }}</strong>
-                  <span>{{ rule.servers.map(server => server.address).filter(Boolean).join(' · ') || 'DNS-сервер не задан' }}</span>
+                  <strong>{{ rule.zone || t('Новая зона') }}</strong>
+                  <span>{{ rule.servers.map(server => server.address).filter(Boolean).join(' · ') || t('DNS-сервер не задан') }}</span>
                 </summary>
                 <div class="list-editor-fields">
                 <div class="endpoint zone">
-                  <label>Доменная зона <input v-model.trim="rule.zone" required placeholder="corp.example" spellcheck="false"></label>
-                  <label>Тип сервера <select v-model="rule.recursive"><option :value="true">Рекурсивный</option><option :value="false">Авторитетный</option></select></label>
-                  <button type="button" class="quiet" :aria-label="'Удалить зону ' + (index + 1)" @click="settings.forwarding.splice(index, 1)">Удалить зону</button>
+                  <label>{{ t('Доменная зона') }} <input v-model.trim="rule.zone" required placeholder="corp.example" spellcheck="false"></label>
+                  <label>{{ t('Тип сервера') }} <select v-model="rule.recursive"><option :value="true">{{ t('Рекурсивный') }}</option><option :value="false">{{ t('Авторитетный') }}</option></select></label>
+                  <button type="button" class="quiet" :aria-label="t('Удалить зону ') + (index + 1)" @click="settings.forwarding.splice(index, 1)">{{ t('Удалить зону') }}</button>
                 </div>
-                <label class="checkbox"><input v-model="rule.unsigned_zone" type="checkbox"> Исключение DNSSEC для этой зоны</label>
-                <p class="field-hint">Для внутренней неподписанной зоны, которая обслуживается вашим DNS.</p>
+                <label class="checkbox"><input v-model="rule.unsigned_zone" type="checkbox"> {{ t('Исключение DNSSEC для этой зоны') }}</label>
+                <p class="field-hint">{{ t('Для внутренней неподписанной зоны, которая обслуживается вашим DNS.') }}</p>
                 <div v-for="(server, serverIndex) in rule.servers" :key="serverIndex" class="endpoint">
-                  <label>IP-адрес <input v-model.trim="server.address" required placeholder="192.0.2.53" spellcheck="false"></label>
-                  <label>Порт <input v-model.number="server.port" required type="number" min="1" max="65535"></label>
-                  <button type="button" class="quiet" :disabled="rule.servers.length === 1" :aria-label="'Удалить сервер ' + (serverIndex + 1)" @click="rule.servers.splice(serverIndex, 1)">Удалить</button>
+                  <label>{{ t('IP-адрес') }} <input v-model.trim="server.address" required placeholder="192.0.2.53" spellcheck="false"></label>
+                  <label>{{ t('Порт') }} <input v-model.number="server.port" required type="number" min="1" max="65535"></label>
+                  <button type="button" class="quiet" :disabled="rule.servers.length === 1" :aria-label="t('Удалить сервер ') + (serverIndex + 1)" @click="rule.servers.splice(serverIndex, 1)">{{ t('Удалить') }}</button>
                 </div>
-                <button type="button" :disabled="rule.servers.length >= 8" @click="rule.servers.push(newServer())">Добавить сервер зоны</button>
+                <button type="button" :disabled="rule.servers.length >= 8" @click="rule.servers.push(newServer())">{{ t('Добавить сервер зоны') }}</button>
                 <p v-if="forwardingOverlap(rule)" class="field-hint forward-check">{{ forwardingOverlap(rule) }}</p>
                 <ForwardingCheck v-if="canWrite" :rule="rule" />
                 </div>
@@ -560,154 +560,154 @@
             </template>
             <template v-else-if="section === 'zones'">
               <div class="panel-heading">
-                <h2>Авторитетные зоны</h2>
-                <button type="button" :disabled="settings.authoritative_zones.length >= 64" @click="addAuthoritativeZone">Добавить зону</button>
+                <h2>{{ t('Авторитетные зоны') }}</h2>
+                <button type="button" :disabled="settings.authoritative_zones.length >= 64" @click="addAuthoritativeZone">{{ t('Добавить зону') }}</button>
               </div>
-              <p class="field-hint">Записи хранятся на этом DNS-сервере и отвечают без пересылки к upstream. Имя записи задаётся относительно зоны; <code>@</code> — корень зоны.</p>
-              <p v-if="!settings.authoritative_zones.length" class="empty-state">Своих зон пока нет. Добавьте домен, которым вы управляете, например <code>corp.example</code>.</p>
+              <p class="field-hint">{{ t('Записи хранятся на этом DNS-сервере и отвечают без пересылки к upstream. Имя записи задаётся относительно зоны;') }} <code>@</code> {{ t('— корень зоны.') }}</p>
+              <p v-if="!settings.authoritative_zones.length" class="empty-state">{{ t('Своих зон пока нет. Добавьте домен, которым вы управляете, например') }} <code>corp.example</code>.</p>
               <details v-for="(zone, zoneIndex) in settings.authoritative_zones" :key="zoneIndex" class="list-editor auth-zone-editor">
                 <summary>
-                  <strong>{{ zone.name || 'Новая зона' }}</strong>
-                  <span>{{ number(zone.records.length) }} записей</span>
+                  <strong>{{ zone.name || t('Новая зона') }}</strong>
+                  <span>{{ number(zone.records.length) }} {{ t('записей') }}</span>
                 </summary>
                 <div class="list-editor-fields">
                   <div class="auth-zone-header">
-                    <label>Имя зоны
+                    <label>{{ t('Имя зоны') }}
                       <input v-model.trim="zone.name" required maxlength="253" placeholder="corp.example" spellcheck="false">
                     </label>
-                    <label>TTL по умолчанию, секунд
+                    <label>{{ t('TTL по умолчанию, секунд') }}
                       <input v-model.number="zone.ttl" required type="number" min="1" max="86400">
                     </label>
-                    <button type="button" class="quiet" @click="settings.authoritative_zones.splice(zoneIndex, 1)">Удалить зону</button>
+                    <button type="button" class="quiet" @click="settings.authoritative_zones.splice(zoneIndex, 1)">{{ t('Удалить зону') }}</button>
                   </div>
-                  <section class="soa-settings" :aria-label="'SOA зоны ' + (zone.name || 'новая зона')">
-                    <div class="panel-heading"><h3>SOA — параметры зоны</h3><span class="field-hint">Serial повышается при изменении записей</span></div>
+                  <section class="soa-settings" :aria-label="t('SOA зоны ') + (zone.name || t('новая зона'))">
+                    <div class="panel-heading"><h3>{{ t('SOA — параметры зоны') }}</h3><span class="field-hint">{{ t('Serial повышается при изменении записей') }}</span></div>
                     <div class="fields soa-grid">
-                      <label>NS · основной сервер
+                      <label>{{ t('NS · основной сервер') }}
                         <input v-model.trim="zone.nameserver" maxlength="253" :placeholder="'ns1.' + (zone.name || 'corp.example')" spellcheck="false">
                       </label>
-                      <label>MBox · адрес администратора
+                      <label>{{ t('MBox · адрес администратора') }}
                         <input v-model.trim="zone.responsible" maxlength="253" :placeholder="'hostmaster.' + (zone.name || 'corp.example')" spellcheck="false">
-                        <span class="field-hint">DNS-форма адреса: имя.зона</span>
+                        <span class="field-hint">{{ t('DNS-форма адреса: имя.зона') }}</span>
                       </label>
                       <label>Serial
                         <input v-model.number="zone.serial" type="number" required min="1" max="4294967295">
                       </label>
-                      <label>Refresh, секунд
+                      <label>{{ t('Refresh, секунд') }}
                         <input v-model.number="zone.refresh" type="number" required min="1" max="2147483647">
                       </label>
-                      <label>Retry, секунд
+                      <label>{{ t('Retry, секунд') }}
                         <input v-model.number="zone.retry" type="number" required min="1" max="2147483647">
                       </label>
-                      <label>Expire, секунд
+                      <label>{{ t('Expire, секунд') }}
                         <input v-model.number="zone.expire" type="number" required min="1" max="2147483647">
                       </label>
-                      <label>Minimum TTL, секунд
+                      <label>{{ t('Minimum TTL, секунд') }}
                         <input v-model.number="zone.minimum_ttl" type="number" required min="1" max="2147483647">
                       </label>
                     </div>
                   </section>
                   <div class="panel-heading auth-record-heading">
-                    <h3>DNS-записи</h3>
-                    <button type="button" :disabled="zone.records.length >= 2000" @click="zone.records.push({ owner: '@', kind: 'A', content: '', ttl: 300 })">Добавить запись</button>
+                    <h3>{{ t('DNS-записи') }}</h3>
+                    <button type="button" :disabled="zone.records.length >= 2000" @click="zone.records.push({ owner: '@', kind: 'A', content: '', ttl: 300 })">{{ t('Добавить запись') }}</button>
                   </div>
-                  <p v-if="!zone.records.length" class="field-hint">Добавьте записи, например <code>@ A 192.0.2.10</code> или <code>www CNAME host.corp.example</code>.</p>
+                  <p v-if="!zone.records.length" class="field-hint">{{ t('Добавьте записи, например') }} <code>@ A 192.0.2.10</code> {{ t('или') }} <code>www CNAME host.corp.example</code>.</p>
                   <div v-for="(record, recordIndex) in zone.records" :key="recordIndex" class="auth-zone-record">
-                    <label>Имя
+                    <label>{{ t('Имя') }}
                       <input v-model.trim="record.owner" required maxlength="253" placeholder="@" spellcheck="false">
                     </label>
-                    <label>Тип
+                    <label>{{ t('Тип') }}
                       <select v-model="record.kind">
                         <option>A</option><option>AAAA</option><option>CNAME</option><option>MX</option><option>NS</option><option>PTR</option><option>SRV</option><option>TXT</option>
                       </select>
                     </label>
-                    <label>Значение
-                      <input v-model.trim="record.content" required maxlength="2048" :placeholder="record.kind === 'A' ? '192.0.2.10' : record.kind === 'MX' ? '10 mail.corp.example' : record.kind === 'PTR' ? 'host.corp.example' : record.kind === 'TXT' ? 'текстовая строка' : 'host.corp.example'" spellcheck="false">
+                    <label>{{ t('Значение') }}
+                      <input v-model.trim="record.content" required maxlength="2048" :placeholder="record.kind === 'A' ? '192.0.2.10' : record.kind === 'MX' ? '10 mail.corp.example' : record.kind === 'PTR' ? 'host.corp.example' : record.kind === 'TXT' ? t('текстовая строка') : 'host.corp.example'" spellcheck="false">
                     </label>
                     <label>TTL
                       <input v-model.number="record.ttl" required type="number" min="1" max="86400">
                     </label>
-                    <button type="button" class="quiet" :aria-label="'Удалить DNS-запись ' + (recordIndex + 1)" @click="zone.records.splice(recordIndex, 1)">Удалить</button>
+                    <button type="button" class="quiet" :aria-label="t('Удалить DNS-запись ') + (recordIndex + 1)" @click="zone.records.splice(recordIndex, 1)">{{ t('Удалить') }}</button>
                   </div>
                 </div>
               </details>
             </template>
             <template v-else-if="section === 'feeds'">
               <div class="panel-heading">
-                <h2>Источники блокировки</h2>
-                <button type="button" :disabled="settings.feeds.length >= 8" @click="addList('feeds')">Добавить источник</button>
+                <h2>{{ t('Источники блокировки') }}</h2>
+                <button type="button" :disabled="settings.feeds.length >= 8" @click="addList('feeds')">{{ t('Добавить источник') }}</button>
               </div>
-              <p class="field-hint">Публичные HTTPS-адреса, форматы «по одному домену в строке» и hosts. Первая загрузка начинается после применения настроек.</p>
+              <p class="field-hint">{{ t('Публичные HTTPS-адреса, форматы «по одному домену в строке» и hosts. Первая загрузка начинается после применения настроек.') }}</p>
               <details v-for="(feed, index) in settings.feeds" :key="index" class="list-editor">
                 <summary>
-                  <strong>{{ feed.name || 'Новый источник' }}</strong>
-                  <span :class="{ 'list-error': feed.enabled && feedStatus[feed.url]?.error }">{{ listStatus(feed) }}</span>
-                  <button v-if="feed.url" type="button" class="quiet list-refresh" :disabled="!canRefreshFeeds || !feed.enabled || refreshingFeeds[feed.url]" @click.stop="refreshFeed(feed.url)">{{ refreshingFeeds[feed.url] ? 'Обновляем…' : 'Обновить сейчас' }}</button>
+                  <strong>{{ feed.name || t('Новый источник') }}</strong>
+                  <span :class="{ 'list-error': feed.enabled && feedStatus[feed.url]?.error }">{{ t(listStatus(feed)) }}</span>
+                  <button v-if="feed.url" type="button" class="quiet list-refresh" :disabled="!canRefreshFeeds || !feed.enabled || refreshingFeeds[feed.url]" @click.stop="refreshFeed(feed.url)">{{ refreshingFeeds[feed.url] ? t('Обновляем…') : t('Обновить сейчас') }}</button>
                 </summary>
                 <div class="list-editor-fields">
                 <div class="fields">
-                  <label>Название <input v-model.trim="feed.name" required maxlength="64"></label>
-                  <label>Обновлять каждые, часов <input v-model.number="feed.refresh_hours" required type="number" min="1" max="168"></label>
+                  <label>{{ t('Название') }} <input v-model.trim="feed.name" required maxlength="64"></label>
+                  <label>{{ t('Обновлять каждые, часов') }} <input v-model.number="feed.refresh_hours" required type="number" min="1" max="168"></label>
                 </div>
-                <label>HTTPS-адрес списка <input v-model.trim="feed.url" required type="url" placeholder="https://lists.example.org/domains.txt"></label>
-                <label class="checkbox"><input v-model="feed.enabled" type="checkbox"> Источник включён</label>
+                <label>{{ t('HTTPS-адрес списка') }} <input v-model.trim="feed.url" required type="url" placeholder="https://lists.example.org/domains.txt"></label>
+                <label class="checkbox"><input v-model="feed.enabled" type="checkbox"> {{ t('Источник включён') }}</label>
                 <p v-if="feed.enabled && feedStatus[feed.url]?.updated_at" class="field-hint">
-                  Доменов: {{ number(feedStatus[feed.url].count || 0) }} · Обновлён {{ time(feedStatus[feed.url].updated_at * 1000) }}
+                  {{ t('Доменов:') }} {{ number(feedStatus[feed.url].count || 0) }} {{ t('· Обновлён') }} {{ time(feedStatus[feed.url].updated_at * 1000) }}
                 </p>
-                <p v-if="feed.enabled && feedStatus[feed.url]?.error" class="error">Ошибка загрузки: {{ feedStatus[feed.url].error }}</p>
-                <button type="button" class="quiet" @click="settings.feeds.splice(index, 1)">Удалить источник</button>
+                <p v-if="feed.enabled && feedStatus[feed.url]?.error" class="error">{{ t('Ошибка загрузки:') }} {{ feedStatus[feed.url].error }}</p>
+                <button type="button" class="quiet" @click="settings.feeds.splice(index, 1)">{{ t('Удалить источник') }}</button>
                 </div>
               </details>
             </template>
             <template v-else-if="section === 'categories'">
               <div class="panel-heading">
-                <h2>Группы доменов</h2>
-                <button type="button" :disabled="categoryDrafts.length >= 64" @click="addList('categories')">Добавить категорию</button>
+                <h2>{{ t('Группы доменов') }}</h2>
+                <button type="button" :disabled="categoryDrafts.length >= 64" @click="addList('categories')">{{ t('Добавить категорию') }}</button>
               </div>
-              <p v-if="!categoryDrafts.length" class="empty-state">Категорий пока нет. Например, объедините корпоративные домены или рекламные сети.</p>
-              <p v-else class="section-hint">Чтобы применить действие к категории, выберите её как назначение в <a href="/rules">Правилах DNS</a>.</p>
+              <p v-if="!categoryDrafts.length" class="empty-state">{{ t('Категорий пока нет. Например, объедините корпоративные домены или рекламные сети.') }}</p>
+              <p v-else class="section-hint">{{ t('Чтобы применить действие к категории, выберите её как назначение в') }} <a href="/rules">{{ t('Правилах DNS') }}</a>.</p>
               <details v-for="(group, index) in categoryDrafts" :key="index" class="list-editor">
                 <summary>
-                  <strong>{{ group.name || 'Новая категория' }}</strong>
+                  <strong>{{ group.name || t('Новая категория') }}</strong>
                   <span :class="{ 'list-error': group.subscription?.enabled && feedStatus[group.subscription.url]?.error }">
-                    {{ group.subscription ? listStatus(group.subscription) : 'Ручной список' }}
+                    {{ group.subscription ? t(listStatus(group.subscription)) : t('Ручной список') }}
                   </span>
-                  <button v-if="group.subscription?.url" type="button" class="quiet list-refresh" :disabled="!canRefreshFeeds || !group.subscription.enabled || refreshingFeeds[group.subscription.url]" @click.stop="refreshFeed(group.subscription.url)">{{ refreshingFeeds[group.subscription.url] ? 'Обновляем…' : 'Обновить сейчас' }}</button>
+                  <button v-if="group.subscription?.url" type="button" class="quiet list-refresh" :disabled="!canRefreshFeeds || !group.subscription.enabled || refreshingFeeds[group.subscription.url]" @click.stop="refreshFeed(group.subscription.url)">{{ refreshingFeeds[group.subscription.url] ? t('Обновляем…') : t('Обновить сейчас') }}</button>
                 </summary>
                 <div class="list-editor-fields">
                 <div class="panel-heading">
-                  <label>Название <input v-model.trim="group.name" required maxlength="48" placeholder="Рекламные сети"></label>
-                  <button type="button" class="quiet" @click="categoryDrafts.splice(index, 1)">Удалить категорию</button>
+                  <label>{{ t('Название') }} <input v-model.trim="group.name" required maxlength="48" :placeholder="t('Рекламные сети')"></label>
+                  <button type="button" class="quiet" @click="categoryDrafts.splice(index, 1)">{{ t('Удалить категорию') }}</button>
                 </div>
-                <label>Домены, по одному в строке
+                <label>{{ t('Домены, по одному в строке') }}
                   <textarea v-model="group.domainsText" rows="3" placeholder="ads.example.org" spellcheck="false"></textarea>
                 </label>
-                <label class="category-import">Импорт доменов
+                <label class="category-import">{{ t('Импорт доменов') }}
                   <input type="file" accept=".txt,.hosts,.csv,text/plain,text/csv" @change="importCategoryDomains(group, $event)">
-                  <span class="field-hint">TXT, hosts или CSV с одной колонкой доменов</span>
+                  <span class="field-hint">{{ t('TXT, hosts или CSV с одной колонкой доменов') }}</span>
                 </label>
                 <template v-if="group.subscription">
                   <div class="fields category-source">
-                    <label>URL списка
+                    <label>{{ t('URL списка') }}
                       <input v-model.trim="group.subscription.url" list="category-feed-urls" type="url" required maxlength="512" placeholder="https://">
                     </label>
-                    <label>Обновлять каждые, часов
+                    <label>{{ t('Обновлять каждые, часов') }}
                       <input v-model.number="group.subscription.refresh_hours" type="number" required min="1" max="168">
                     </label>
                   </div>
                   <div class="controls">
-                    <label class="checkbox"><input v-model="group.subscription.enabled" type="checkbox"> Использовать внешний список</label>
-                    <button type="button" class="quiet" @click="group.subscription = null">Удалить подписку</button>
+                    <label class="checkbox"><input v-model="group.subscription.enabled" type="checkbox"> {{ t('Использовать внешний список') }}</label>
+                    <button type="button" class="quiet" @click="group.subscription = null">{{ t('Удалить подписку') }}</button>
                   </div>
                   <p v-if="group.subscription.enabled && feedStatus[group.subscription.url]?.updated_at" class="field-hint">
-                    Доменов в источнике: {{ number(feedStatus[group.subscription.url].count || 0) }} · Обновлён {{ time(feedStatus[group.subscription.url].updated_at * 1000) }}
+                    {{ t('Доменов в источнике:') }} {{ number(feedStatus[group.subscription.url].count || 0) }} {{ t('· Обновлён') }} {{ time(feedStatus[group.subscription.url].updated_at * 1000) }}
                   </p>
                   <p v-if="group.subscription.enabled && feedStatus[group.subscription.url]?.error" class="error">
-                    Ошибка загрузки: {{ feedStatus[group.subscription.url].error }}
+                    {{ t('Ошибка загрузки:') }} {{ feedStatus[group.subscription.url].error }}
                   </p>
-                  <p v-if="group.subscription.enabled && !feedStatus[group.subscription.url]?.updated_at && !feedStatus[group.subscription.url]?.error" class="field-hint">Список появится после сохранения и первой загрузки.</p>
+                  <p v-if="group.subscription.enabled && !feedStatus[group.subscription.url]?.updated_at && !feedStatus[group.subscription.url]?.error" class="field-hint">{{ t('Список появится после сохранения и первой загрузки.') }}</p>
                 </template>
-                <button v-else type="button" class="category-subscribe" @click="group.subscription = { url: '', enabled: true, refresh_hours: 24 }">Подписаться на список</button>
+                <button v-else type="button" class="category-subscribe" @click="group.subscription = { url: '', enabled: true, refresh_hours: 24 }">{{ t('Подписаться на список') }}</button>
                 </div>
               </details>
               <datalist id="category-feed-urls">
@@ -716,240 +716,240 @@
             </template>
             <template v-else-if="section === 'records'">
               <div class="panel-heading">
-                <h2>Имена и адреса</h2>
-                <button type="button" @click="settings.local_records.push({name: '', address: '', ttl: 300})">Добавить запись</button>
+                <h2>{{ t('Имена и адреса') }}</h2>
+                <button type="button" @click="settings.local_records.push({name: '', address: '', ttl: 300})">{{ t('Добавить запись') }}</button>
               </div>
-              <p class="field-hint">Сначала резолвер проверяет локальные записи. Тип A или AAAA определяется по адресу. Для нескольких адресов одного типа и имени TTL должен совпадать.</p>
-              <p v-if="!settings.local_records.length" class="empty-state">Локальных записей пока нет.</p>
+              <p class="field-hint">{{ t('Сначала резолвер проверяет локальные записи. Тип A или AAAA определяется по адресу. Для нескольких адресов одного типа и имени TTL должен совпадать.') }}</p>
+              <p v-if="!settings.local_records.length" class="empty-state">{{ t('Локальных записей пока нет.') }}</p>
               <div v-for="(record, index) in settings.local_records" :key="index" class="endpoint local-record">
-                <label>Имя <input v-model.trim="record.name" required placeholder="router.corp.example" spellcheck="false"></label>
-                <label>IP-адрес <input v-model.trim="record.address" required placeholder="192.0.2.1" spellcheck="false"></label>
-                <label>TTL, сек <input v-model.number="record.ttl" type="number" required min="1" max="86400"></label>
-                <button type="button" class="quiet" :aria-label="'Удалить запись ' + (index + 1)" @click="settings.local_records.splice(index, 1)">Удалить</button>
+                <label>{{ t('Имя') }} <input v-model.trim="record.name" required placeholder="router.corp.example" spellcheck="false"></label>
+                <label>{{ t('IP-адрес') }} <input v-model.trim="record.address" required placeholder="192.0.2.1" spellcheck="false"></label>
+                <label>{{ t('TTL, сек') }} <input v-model.number="record.ttl" type="number" required min="1" max="86400"></label>
+                <button type="button" class="quiet" :aria-label="t('Удалить запись ') + (index + 1)" @click="settings.local_records.splice(index, 1)">{{ t('Удалить') }}</button>
               </div>
             </template>
             <template v-else-if="section === 'allowlist'">
-              <h2>Разрешённые домены</h2>
-              <p id="allowlist-format" class="field-hint">Исключение имеет приоритет над локальным списком блокировки, внешними списками и категориями. Укажите одно доменное имя на строку.</p>
-              <label for="allowlist">Домены</label>
+              <h2>{{ t('Разрешённые домены') }}</h2>
+              <p id="allowlist-format" class="field-hint">{{ t('Исключение имеет приоритет над локальным списком блокировки, внешними списками и категориями. Укажите одно доменное имя на строку.') }}</p>
+              <label for="allowlist">{{ t('Домены') }}</label>
               <textarea id="allowlist" v-model="allowlistText" rows="9" placeholder="portal.example.org" aria-describedby="allowlist-format" spellcheck="false"></textarea>
             </template>
             <template v-else-if="section === 'rules'">
               <details class="list-editor">
-                <summary>Группы клиентов и профили фильтрации</summary>
-                <p class="field-hint">Добавьте профиль, назначьте его группе и выберите профиль в нужных правилах. При пересечении подсетей применяется самая узкая.</p>
+                <summary>{{ t('Группы клиентов и профили фильтрации') }}</summary>
+                <p class="field-hint">{{ t('Добавьте профиль, назначьте его группе и выберите профиль в нужных правилах. При пересечении подсетей применяется самая узкая.') }}</p>
                 <div class="panel-heading">
-                  <h3>Профили фильтрации</h3>
-                  <button type="button" :disabled="profileDrafts.length >= 32" @click="addFilterProfile">Добавить профиль</button>
+                  <h3>{{ t('Профили фильтрации') }}</h3>
+                  <button type="button" :disabled="profileDrafts.length >= 32" @click="addFilterProfile">{{ t('Добавить профиль') }}</button>
                 </div>
                 <div v-for="(profile, index) in profileDrafts" :key="profile.id" class="fields">
-                  <label>Название профиля<input v-model.trim="profile.name" required maxlength="48"></label>
-                  <button type="button" class="quiet" :disabled="groupDrafts.some(group => group.profile_id === profile.id) || ruleDrafts.some(rule => rule.sourceMode === 'profile' && rule.profile_id === profile.id)" @click="profileDrafts.splice(index, 1)">Удалить профиль</button>
+                  <label>{{ t('Название профиля') }}<input v-model.trim="profile.name" required maxlength="48"></label>
+                  <button type="button" class="quiet" :disabled="groupDrafts.some(group => group.profile_id === profile.id) || ruleDrafts.some(rule => rule.sourceMode === 'profile' && rule.profile_id === profile.id)" @click="profileDrafts.splice(index, 1)">{{ t('Удалить профиль') }}</button>
                 </div>
                 <div class="panel-heading">
-                  <h3>Группы клиентов</h3>
-                  <button type="button" :disabled="!profileDrafts.length || groupDrafts.length >= 64" @click="addClientGroup">Добавить группу</button>
+                  <h3>{{ t('Группы клиентов') }}</h3>
+                  <button type="button" :disabled="!profileDrafts.length || groupDrafts.length >= 64" @click="addClientGroup">{{ t('Добавить группу') }}</button>
                 </div>
                 <div v-for="(group, index) in groupDrafts" :key="group.id" class="fields">
-                  <label>Название группы<input v-model.trim="group.name" required maxlength="48"></label>
-                  <label>IP-адреса и подсети<textarea v-model.trim="group.networksText" rows="2" required placeholder="192.0.2.0/24, 2001:db8::/64" spellcheck="false"></textarea></label>
-                  <label>Профиль группы
+                  <label>{{ t('Название группы') }}<input v-model.trim="group.name" required maxlength="48"></label>
+                  <label>{{ t('IP-адреса и подсети') }}<textarea v-model.trim="group.networksText" rows="2" required placeholder="192.0.2.0/24, 2001:db8::/64" spellcheck="false"></textarea></label>
+                  <label>{{ t('Профиль группы') }}
                     <select v-model="group.profile_id" required>
-                      <option v-for="(profile, number) in profileDrafts" :key="profile.id" :value="profile.id">{{ profile.name || 'Профиль ' + (number + 1) }}</option>
+                      <option v-for="(profile, number) in profileDrafts" :key="profile.id" :value="profile.id">{{ profile.name || t('Профиль ') + (number + 1) }}</option>
                     </select>
                   </label>
-                  <button type="button" class="quiet" @click="groupDrafts.splice(index, 1)">Удалить группу</button>
+                  <button type="button" class="quiet" @click="groupDrafts.splice(index, 1)">{{ t('Удалить группу') }}</button>
                 </div>
               </details>
               <div class="panel-heading">
-                <h2>Порядок правил</h2>
-                <button class="primary" type="button" :disabled="ruleDrafts.length >= 128" @click="addRule">Добавить правило</button>
+                <h2>{{ t('Порядок правил') }}</h2>
+                <button class="primary" type="button" :disabled="ruleDrafts.length >= 128" @click="addRule">{{ t('Добавить правило') }}</button>
               </div>
-              <p class="section-hint">Правила проверяются сверху вниз. Разрешение, блокировка и наблюдение завершают проверку. Запись в журнал продолжает её.</p>
+              <p class="section-hint">{{ t('Правила проверяются сверху вниз. Разрешение, блокировка и наблюдение завершают проверку. Запись в журнал продолжает её.') }}</p>
               <section class="rule-preview panel" aria-labelledby="rule-preview-title">
-                <h3 id="rule-preview-title">Проверить черновик правил</h3>
-                <p class="field-hint">Проверка не сохраняет изменения и не отправляет DNS-запрос.</p>
+                <h3 id="rule-preview-title">{{ t('Проверить черновик правил') }}</h3>
+                <p class="field-hint">{{ t('Проверка не сохраняет изменения и не отправляет DNS-запрос.') }}</p>
                 <form class="fields" @submit.prevent="previewRules">
-                  <label>Домен<input v-model.trim="previewDomain" required placeholder="example.org" spellcheck="false"></label>
-                  <label>IP-адрес клиента<input v-model.trim="previewClient" required placeholder="192.0.2.10" spellcheck="false"></label>
-                  <label>Тип записи<select v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','TXT','SRV','HTTPS','SVCB']" :key="kind">{{ kind }}</option></select></label>
-                  <button type="submit" :disabled="previewBusy">{{ previewBusy ? t('Проверяем…') : 'Проверить правила' }}</button>
+                  <label>{{ t('Домен') }}<input v-model.trim="previewDomain" required placeholder="example.org" spellcheck="false"></label>
+                  <label>{{ t('IP-адрес клиента') }}<input v-model.trim="previewClient" required placeholder="192.0.2.10" spellcheck="false"></label>
+                  <label>{{ t('Тип записи') }}<select v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','TXT','SRV','HTTPS','SVCB']" :key="kind">{{ kind }}</option></select></label>
+                  <button type="submit" :disabled="previewBusy">{{ previewBusy ? t('Проверяем…') : t('Проверить правила') }}</button>
                 </form>
-                <p v-if="previewError" class="error" role="alert">{{ previewError }}</p>
-                <div v-if="previewResult" role="status"><strong>{{ previewResult.decision.action }}</strong><span v-if="previewResult.decision.rule_name"> · {{ previewResult.decision.rule_name }}</span><span v-if="previewResult.decision.client_group"> · Группа «{{ previewResult.decision.client_group }}»</span><p v-for="(warning, index) in previewResult.warnings" :key="index" class="field-hint">{{ warning.message }}</p><p class="field-hint">Предпросмотр оценивает доменные правила и загруженные списки. Гео, DGA, CNAME и DNSSEC проверяются живым запросом в DNS Client.</p></div>
+                <p v-if="previewError" class="error" role="alert">{{ t(previewError) }}</p>
+                <div v-if="previewResult" role="status"><strong>{{ t(previewResult.decision.action) }}</strong><span v-if="previewResult.decision.rule_name"> · {{ previewResult.decision.rule_name }}</span><span v-if="previewResult.decision.client_group"> {{ t('· Группа «') }}{{ previewResult.decision.client_group }}»</span><p v-for="(warning, index) in previewResult.warnings" :key="index" class="field-hint">{{ t(warning.message) }}</p><p class="field-hint">{{ t('Предпросмотр оценивает доменные правила и загруженные списки. Гео, DGA, CNAME и DNSSEC проверяются живым запросом в DNS Client.') }}</p></div>
               </section>
-              <p v-if="!ruleDrafts.length" class="empty-state">Добавьте правило для домена, категории или всех DNS-запросов.</p>
+              <p v-if="!ruleDrafts.length" class="empty-state">{{ t('Добавьте правило для домена, категории или всех DNS-запросов.') }}</p>
               <details v-for="(rule, index) in ruleDrafts" :key="index" class="list-editor policy-editor">
                 <summary>
                   <span class="policy-order">{{ index + 1 }}</span>
-                  <strong>{{ rule.name || 'Новое правило' }}</strong>
-                  <span class="policy-target">{{ rule.target_type === 'any' ? 'Все домены' : rule.target || '—' }}<small v-if="rule.qtype"> · {{ rule.qtype }}</small></span>
-                  <span class="policy-clients">{{ rule.sourceMode === 'profile' ? profileDrafts.find(profile => profile.id === rule.profile_id)?.name || 'Выберите профиль' : rule.sourceMode === 'any' ? 'Все клиенты' : rule.networksText.replace(/\s+/g, ', ') || '—' }}</span>
-                  <span class="policy-action" :class="{ 'list-error': rule.enabled && rule.action === 'block' }">{{ !rule.enabled ? 'Выключено' : rule.action === 'allow' ? 'Разрешить' : rule.action === 'block' ? 'Блокировать' : rule.action === 'monitor' ? 'Наблюдать' : 'В журнал' }}</span>
+                  <strong>{{ rule.name || t('Новое правило') }}</strong>
+                  <span class="policy-target">{{ rule.target_type === 'any' ? t('Все домены') : rule.target || '—' }}<small v-if="rule.qtype"> · {{ rule.qtype }}</small></span>
+                  <span class="policy-clients">{{ rule.sourceMode === 'profile' ? profileDrafts.find(profile => profile.id === rule.profile_id)?.name || t('Выберите профиль') : rule.sourceMode === 'any' ? t('Все клиенты') : rule.networksText.replace(/\s+/g, ', ') || '—' }}</span>
+                  <span class="policy-action" :class="{ 'list-error': rule.enabled && rule.action === 'block' }">{{ !rule.enabled ? t('Выключено') : rule.action === 'allow' ? t('Разрешить') : rule.action === 'block' ? t('Блокировать') : rule.action === 'monitor' ? t('Наблюдать') : t('В журнал') }}</span>
                 </summary>
                 <div class="list-editor-fields">
                 <div class="panel-heading">
-                  <h3>{{ index + 1 }}. {{ rule.name || 'Новое правило' }}</h3>
+                  <h3>{{ index + 1 }}. {{ rule.name || t('Новое правило') }}</h3>
                   <div class="controls">
-                    <button type="button" :disabled="index === 0" :aria-label="'Поднять правило ' + (index + 1)" @click="moveRule(index, -1)">Выше</button>
-                    <button type="button" :disabled="index === ruleDrafts.length - 1" :aria-label="'Опустить правило ' + (index + 1)" @click="moveRule(index, 1)">Ниже</button>
-                    <button type="button" class="quiet" @click="ruleDrafts.splice(index, 1)">Удалить</button>
+                    <button type="button" :disabled="index === 0" :aria-label="t('Поднять правило ') + (index + 1)" @click="moveRule(index, -1)">{{ t('Выше') }}</button>
+                    <button type="button" :disabled="index === ruleDrafts.length - 1" :aria-label="t('Опустить правило ') + (index + 1)" @click="moveRule(index, 1)">{{ t('Ниже') }}</button>
+                    <button type="button" class="quiet" @click="ruleDrafts.splice(index, 1)">{{ t('Удалить') }}</button>
                   </div>
                 </div>
                 <div class="fields">
-                  <label>Название<input v-model.trim="rule.name" maxlength="48" required></label>
-                  <label>Действие
+                  <label>{{ t('Название') }}<input v-model.trim="rule.name" maxlength="48" required></label>
+                  <label>{{ t('Действие') }}
                     <select v-model="rule.action">
-                      <option value="block">Блокировать</option>
-                      <option value="allow">Разрешить</option>
-                      <option value="monitor">Наблюдать</option>
-                      <option value="log_continue">Записать и продолжить</option>
+                      <option value="block">{{ t('Блокировать') }}</option>
+                      <option value="allow">{{ t('Разрешить') }}</option>
+                      <option value="monitor">{{ t('Наблюдать') }}</option>
+                      <option value="log_continue">{{ t('Записать и продолжить') }}</option>
                     </select>
                   </label>
-                  <label>Назначение
+                  <label>{{ t('Назначение') }}
                     <select v-model="rule.target_type" @change="rule.target = ''">
-                      <option value="domain">Домен и его поддомены</option>
-                      <option value="category">Категория доменов</option>
-                      <option value="any">Все домены</option>
+                      <option value="domain">{{ t('Домен и его поддомены') }}</option>
+                      <option value="category">{{ t('Категория доменов') }}</option>
+                      <option value="any">{{ t('Все домены') }}</option>
                     </select>
                   </label>
-                  <label v-if="rule.target_type === 'domain'">Домен
+                  <label v-if="rule.target_type === 'domain'">{{ t('Домен') }}
                     <input v-model.trim="rule.target" required placeholder="example.org" spellcheck="false">
                   </label>
-                  <label v-else-if="rule.target_type === 'category'">Категория
+                  <label v-else-if="rule.target_type === 'category'">{{ t('Категория') }}
                     <select v-model="rule.target" required>
-                      <option disabled value="">Выберите категорию</option>
+                      <option disabled value="">{{ t('Выберите категорию') }}</option>
                       <option v-for="category in categoryDrafts" :key="category.name" :value="category.name">{{ category.name }}</option>
                     </select>
                   </label>
-                  <label>Клиенты
+                  <label>{{ t('Клиенты') }}
                     <select v-model="rule.sourceMode">
-                      <option value="any">Все клиенты</option>
-                      <option value="networks">IP-адреса и подсети</option>
-                      <option value="profile" :disabled="!profileDrafts.length">Профиль фильтрации</option>
+                      <option value="any">{{ t('Все клиенты') }}</option>
+                      <option value="networks">{{ t('IP-адреса и подсети') }}</option>
+                      <option value="profile" :disabled="!profileDrafts.length">{{ t('Профиль фильтрации') }}</option>
                     </select>
                   </label>
-                  <label>Тип DNS-запроса
+                  <label>{{ t('Тип DNS-запроса') }}
                     <select v-model="rule.qtype">
-                      <option value="">Любой тип</option>
+                      <option value="">{{ t('Любой тип') }}</option>
                       <option v-for="kind in ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'PTR', 'TXT', 'SRV', 'HTTPS', 'SVCB']" :key="kind">{{ kind }}</option>
                     </select>
                   </label>
                 </div>
-                <label v-if="rule.sourceMode === 'networks'" class="category-source">IP-адреса и подсети
+                <label v-if="rule.sourceMode === 'networks'" class="category-source">{{ t('IP-адреса и подсети') }}
                   <textarea v-model.trim="rule.networksText" rows="2" required placeholder="192.0.2.10, 192.0.2.0/24" spellcheck="false"></textarea>
                 </label>
-                <label v-if="rule.sourceMode === 'profile'" class="category-source">Профиль правила
+                <label v-if="rule.sourceMode === 'profile'" class="category-source">{{ t('Профиль правила') }}
                   <select v-model="rule.profile_id" required>
-                    <option disabled value="">Выберите профиль</option>
+                    <option disabled value="">{{ t('Выберите профиль') }}</option>
                     <option v-for="profile in profileDrafts" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
                   </select>
                 </label>
-                <label class="checkbox"><input v-model="rule.enabled" type="checkbox"> Правило включено</label>
+                <label class="checkbox"><input v-model="rule.enabled" type="checkbox"> {{ t('Правило включено') }}</label>
                 </div>
               </details>
             </template>
             <template v-else-if="section === 'blacklist'">
-              <h2>Локальный список</h2>
+              <h2>{{ t('Локальный список') }}</h2>
               <div class="fields">
-                <label class="checkbox"><input v-model="settings.blocking_enabled" type="checkbox"> Включить блокировку доменов</label>
-                <label>Ответ при блокировке
+                <label class="checkbox"><input v-model="settings.blocking_enabled" type="checkbox"> {{ t('Включить блокировку доменов') }}</label>
+                <label>{{ t('Ответ при блокировке') }}
                   <select v-model="settings.blocking_response">
-                    <option value="nxdomain">NXDOMAIN — домен отсутствует</option>
-                    <option value="refused">REFUSED — отказ в запросе</option>
+                    <option value="nxdomain">{{ t('NXDOMAIN — домен отсутствует') }}</option>
+                    <option value="refused">{{ t('REFUSED — отказ в запросе') }}</option>
                   </select>
                 </label>
               </div>
-              <label for="domains">Один домен в каждой строке</label>
+              <label for="domains">{{ t('Один домен в каждой строке') }}</label>
               <textarea id="domains" v-model="blacklistText" rows="9" placeholder="ads.example.org" aria-describedby="domain-format" spellcheck="false"></textarea>
-              <p id="domain-format" class="field-hint">Добавляйте доменные имена без схемы или пути. Строки, начинающиеся с <code>#</code>, можно использовать для комментариев.</p>
+              <p id="domain-format" class="field-hint">{{ t('Добавляйте доменные имена без схемы или пути. Строки, начинающиеся с') }} <code>#</code>{{ t(', можно использовать для комментариев.') }}</p>
               <details class="list-editor">
-                <summary>Защита от DNS rebinding</summary>
-                <label class="checkbox"><input v-model="settings.rebinding.enabled" type="checkbox"> Отклонять ответы с приватными адресами</label>
-                <label>Доверенные зоны
+                <summary>{{ t('Защита от DNS rebinding') }}</summary>
+                <label class="checkbox"><input v-model="settings.rebinding.enabled" type="checkbox"> {{ t('Отклонять ответы с приватными адресами') }}</label>
+                <label>{{ t('Доверенные зоны') }}
                   <textarea v-model="rebindingZonesText" rows="3" placeholder="corp.example.org" spellcheck="false"></textarea>
                 </label>
-                <p class="field-hint">Перед включением добавьте зоны AD и внутренние зоны, для которых допустимы приватные адреса. Исключение действует для зоны и её поддоменов.</p>
+                <p class="field-hint">{{ t('Перед включением добавьте зоны AD и внутренние зоны, для которых допустимы приватные адреса. Исключение действует для зоны и её поддоменов.') }}</p>
               </details>
             </template>
             <template v-else-if="section === 'cache'">
-              <h2>Настройки кэшей</h2>
-              <label class="checkbox"><input v-model="settings.cache.packet_enabled" type="checkbox"> Включить пакетный кэш</label>
+              <h2>{{ t('Настройки кэшей') }}</h2>
+              <label class="checkbox"><input v-model="settings.cache.packet_enabled" type="checkbox"> {{ t('Включить пакетный кэш') }}</label>
               <div class="fields cache-fields">
-                <label>Лимит пакетов <input v-model.number="settings.cache.packet_entries" required type="number" min="10000" max="2000000"></label>
-                <label>Максимальный TTL записей, сек <input v-model.number="settings.cache.record_ttl" required type="number" min="15" max="604800"></label>
-                <label>TTL отрицательных ответов, сек <input v-model.number="settings.cache.negative_ttl" required type="number" min="0" max="3600"></label>
-                <label>Лимит DNS-записей <input v-model.number="settings.cache.record_entries" required type="number" min="10000" max="4000000"></label>
+                <label>{{ t('Лимит пакетов') }} <input v-model.number="settings.cache.packet_entries" required type="number" min="10000" max="2000000"></label>
+                <label>{{ t('Максимальный TTL записей, сек') }} <input v-model.number="settings.cache.record_ttl" required type="number" min="15" max="604800"></label>
+                <label>{{ t('TTL отрицательных ответов, сек') }} <input v-model.number="settings.cache.negative_ttl" required type="number" min="0" max="3600"></label>
+                <label>{{ t('Лимит DNS-записей') }} <input v-model.number="settings.cache.record_entries" required type="number" min="10000" max="4000000"></label>
               </div>
-              <label class="category-source">Предобновление, % оставшегося TTL
+              <label class="category-source">{{ t('Предобновление, % оставшегося TTL') }}
                 <input v-model.number="settings.cache.refresh_on_ttl_perc" required type="number" min="0" max="100" aria-describedby="cache-refresh-hint">
               </label>
-              <p id="cache-refresh-hint" class="field-hint">При повторном запросе PowerDNS обновит запись в фоне, если осталось не больше заданной доли TTL. 0 выключает предобновление.</p>
-              <label class="category-source">Выдача просроченных записей, сек
+              <p id="cache-refresh-hint" class="field-hint">{{ t('При повторном запросе PowerDNS обновит запись в фоне, если осталось не больше заданной доли TTL. 0 выключает предобновление.') }}</p>
+              <label class="category-source">{{ t('Выдача просроченных записей, сек') }}
                 <input v-model.number="settings.cache.serve_stale_seconds" required type="number" min="0" max="86400" step="30" aria-describedby="cache-stale-hint">
               </label>
-              <p id="cache-stale-hint" class="field-hint">Если PowerDNS не может обновить запись, он может временно выдать ответ из кэша. 0 выключает эту возможность.</p>
-              <label for="packet-cache-exclusions">Исключения пакетного кэша</label>
+              <p id="cache-stale-hint" class="field-hint">{{ t('Если PowerDNS не может обновить запись, он может временно выдать ответ из кэша. 0 выключает эту возможность.') }}</p>
+              <label for="packet-cache-exclusions">{{ t('Исключения пакетного кэша') }}</label>
               <textarea id="packet-cache-exclusions" v-model="packetExclusionsText" rows="4" aria-describedby="packet-cache-format" spellcheck="false"></textarea>
-              <p id="packet-cache-format" class="field-hint">Один домен на строку. Исключение действует и для поддоменов. Кэш DNS-записей продолжает работать.</p>
+              <p id="packet-cache-format" class="field-hint">{{ t('Один домен на строку. Исключение действует и для поддоменов. Кэш DNS-записей продолжает работать.') }}</p>
             </template>
             <template v-else>
-              <h2>Настройки журнала</h2>
-              <label class="checkbox"><input v-model="settings.log_queries" type="checkbox"> Собирать DNS-запросы для журнала и аналитики</label>
+              <h2>{{ t('Настройки журнала') }}</h2>
+              <label class="checkbox"><input v-model="settings.log_queries" type="checkbox"> {{ t('Собирать DNS-запросы для журнала и аналитики') }}</label>
             </template>
             <div class="form-footer">
-              <button type="submit" class="primary" :disabled="flushingCache">{{ savingDns ? 'Сохраняем…' : 'Сохранить' }}</button>
+              <button type="submit" class="primary" :disabled="flushingCache">{{ savingDns ? t('Сохраняем…') : t('Сохранить') }}</button>
             </div>
           </fieldset>
-          <p v-if="dnsError" class="error" role="alert">{{ dnsError }}</p>
-          <p v-else-if="dnsMessage" class="success" role="status">{{ dnsMessage }}</p>
+          <p v-if="dnsError" class="error" role="alert">{{ t(dnsError) }}</p>
+          <p v-else-if="dnsMessage" class="success" role="status">{{ t(dnsMessage) }}</p>
         </form>
       </template>
 
       <form v-if="section === 'cache'" class="panel settings" @submit.prevent="flushCache">
-        <h2>Очистка кэша домена</h2>
-        <p class="section-hint">Удаляет записи домена и его поддоменов из кэшей PowerDNS без перезапуска.</p>
+        <h2>{{ t('Очистка кэша домена') }}</h2>
+        <p class="section-hint">{{ t('Удаляет записи домена и его поддоменов из кэшей PowerDNS без перезапуска.') }}</p>
         <fieldset :disabled="flushingCache || savingDns || !canFlushCache">
-          <label class="domain-field">Домен
+          <label class="domain-field">{{ t('Домен') }}
             <input v-model.trim="cacheDomain" required placeholder="corp.example" spellcheck="false">
           </label>
           <div class="form-footer">
-            <button class="primary" type="submit">{{ flushingCache ? 'Очищаем…' : 'Очистить кэш' }}</button>
+            <button class="primary" type="submit">{{ flushingCache ? t('Очищаем…') : t('Очистить кэш') }}</button>
           </div>
         </fieldset>
-        <p v-if="cacheError" class="error" role="alert">{{ cacheError }}</p>
-        <p v-else-if="cacheMessage" class="success" role="status">{{ cacheMessage }}</p>
+        <p v-if="cacheError" class="error" role="alert">{{ t(cacheError) }}</p>
+        <p v-else-if="cacheMessage" class="success" role="status">{{ t(cacheMessage) }}</p>
       </form>
 
-      <p v-if="section === 'storage' && !canManageClickhouse" class="panel notice">Для настройки подключения нужно право «Хранилище событий».</p>
+      <p v-if="section === 'storage' && !canManageClickhouse" class="panel notice">{{ t('Для настройки подключения нужно право «Хранилище событий».') }}</p>
       <form v-if="section === 'storage' && canManageClickhouse" class="panel settings" @submit.prevent="saveStorage">
-        <h2>Подключение ClickHouse</h2>
-        <p v-if="accessCapabilities?.replica" class="field-hint">Это подключение используется при прямой записи. Перед заменой приостановите доставку в разделе «Узлы DNS». Подключение меняет локальный администратор.</p>
+        <h2>{{ t('Подключение ClickHouse') }}</h2>
+        <p v-if="accessCapabilities?.replica" class="field-hint">{{ t('Это подключение используется при прямой записи. Перед заменой приостановите доставку в разделе «Узлы DNS». Подключение меняет локальный администратор.') }}</p>
         <fieldset :disabled="saving || !canManageClickhouse">
           <div class="fields">
-            <label>Адрес <input v-model.trim="storage.host" required placeholder="clickhouse.example.org" spellcheck="false"></label>
-            <label>HTTP(S)-порт <input v-model.number="storage.port" required type="number" min="1" max="65535">
-              <span class="field-hint">Обычно 8123 для HTTP или 8443 для HTTPS.</span>
+            <label>{{ t('Адрес') }} <input v-model.trim="storage.host" required placeholder="clickhouse.example.org" spellcheck="false"></label>
+            <label>{{ t('HTTP(S)-порт') }} <input v-model.number="storage.port" required type="number" min="1" max="65535">
+              <span class="field-hint">{{ t('Обычно 8123 для HTTP или 8443 для HTTPS.') }}</span>
             </label>
-            <label>База данных <input v-model.trim="storage.database" required pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" spellcheck="false">
-              <span class="field-hint">Панель создаст базу и таблицы при необходимости.</span>
+            <label>{{ t('База данных') }} <input v-model.trim="storage.database" required pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" spellcheck="false">
+              <span class="field-hint">{{ t('Панель создаст базу и таблицы при необходимости.') }}</span>
             </label>
-            <label>Пользователь <input v-model.trim="storage.username" required autocomplete="username"></label>
+            <label>{{ t('Пользователь') }} <input v-model.trim="storage.username" required autocomplete="username"></label>
             <label>{{ t('Пароль') }} <input v-model="storage.password" type="password" autocomplete="current-password"></label>
           </div>
           <details class="list-editor">
-            <summary>Раздельные учётные записи чтения и записи</summary>
+            <summary>{{ t('Раздельные учётные записи чтения и записи') }}</summary>
             <div class="list-editor-fields">
-              <p class="field-hint">Необязательно. Права создаются в ClickHouse заранее: чтение — SELECT, запись событий — INSERT. Пользователь выше нужен для создания и обновления схемы. При сохранении существующие пароли отдельных учётных записей вводятся заново.</p>
-              <div class="fields"><label>Пользователь чтения<input v-model.trim="storage.reader_username" autocomplete="off"></label><label>Пароль чтения<input v-model="storage.reader_password" type="password" autocomplete="new-password"></label><label>Пользователь записи<input v-model.trim="storage.writer_username" autocomplete="off"></label><label>Пароль записи<input v-model="storage.writer_password" type="password" autocomplete="new-password"></label></div>
+              <p class="field-hint">{{ t('Необязательно. Права создаются в ClickHouse заранее: чтение — SELECT, запись событий — INSERT. Пользователь выше нужен для создания и обновления схемы. При сохранении существующие пароли отдельных учётных записей вводятся заново.') }}</p>
+              <div class="fields"><label>{{ t('Пользователь чтения') }}<input v-model.trim="storage.reader_username" autocomplete="off"></label><label>{{ t('Пароль чтения') }}<input v-model="storage.reader_password" type="password" autocomplete="new-password"></label><label>{{ t('Пользователь записи') }}<input v-model.trim="storage.writer_username" autocomplete="off"></label><label>{{ t('Пароль записи') }}<input v-model="storage.writer_password" type="password" autocomplete="new-password"></label></div>
             </div>
           </details>
-          <label class="checkbox"><input v-model="storage.secure" type="checkbox"> TLS к ClickHouse</label>
+          <label class="checkbox"><input v-model="storage.secure" type="checkbox"> {{ t('TLS к ClickHouse') }}</label>
           <div class="form-footer">
-            <button class="primary" type="submit">{{ saving ? 'Подключаем…' : 'Проверить и сохранить' }}</button>
+            <button class="primary" type="submit">{{ saving ? t('Подключаем…') : t('Проверить и сохранить') }}</button>
           </div>
         </fieldset>
-        <p v-if="setupMessage" role="status">{{ setupMessage }}</p>
+        <p v-if="setupMessage" role="status">{{ t(setupMessage) }}</p>
       </form>
       <Cluster v-if="section === 'cluster' && canManageFullBackup" />
       <Retention v-if="section === 'storage' && canManageClickhouse && !accessCapabilities?.replica" :key="connectionRevision" />
@@ -964,129 +964,129 @@
 
       <template v-if="section === 'access'">
         <div class="access-layout" :class="{ 'enrollment-only': enrollmentOnly }">
-          <nav v-if="!enrollmentOnly" class="access-tabs" aria-label="Настройки доступа">
-            <button v-for="tab in visibleAccessTabs" :key="tab.id" type="button" :aria-current="accessTab === tab.id ? 'page' : null" @click="selectAccessTab(tab.id)">{{ tab.title }}</button>
+          <nav v-if="!enrollmentOnly" class="access-tabs" :aria-label="t('Настройки доступа')">
+            <button v-for="tab in visibleAccessTabs" :key="tab.id" type="button" :aria-current="accessTab === tab.id ? 'page' : null" @click="selectAccessTab(tab.id)">{{ t(tab.title) }}</button>
           </nav>
-          <p v-if="accessLoading" class="panel notice" role="status">Загружаем настройки доступа…</p>
-          <p v-if="accessError" class="panel error" role="alert">{{ accessError }}</p>
-          <p v-else-if="accessMessage" class="panel success" role="status">{{ accessMessage }}</p>
+          <p v-if="accessLoading" class="panel notice" role="status">{{ t('Загружаем настройки доступа…') }}</p>
+          <p v-if="accessError" class="panel error" role="alert">{{ t(accessError) }}</p>
+          <p v-else-if="accessMessage" class="panel success" role="status">{{ t(accessMessage) }}</p>
           <AccountSecurity v-if="accessTab === 'signin'" :enrollment-only="enrollmentOnly" @changed="profileMfaEnabled = $event" @enrolled="completeMfaEnrollment" />
 
           <form v-if="accessTab === 'profile'" class="panel settings users-panel" @submit.prevent="saveMyProfile">
-            <h2>Моя учётная запись</h2>
+            <h2>{{ t('Моя учётная запись') }}</h2>
             <p class="field-hint">{{ currentUsername }} · {{ roleLabel(currentRole) }}</p>
-            <p v-if="profileDirectoryManaged" class="notice">Учётная запись из каталога AD/LDAP. Контакты и пароль изменяются в каталоге организации.</p>
-            <p v-if="!profileDirectoryManaged && !profileMfaKnown" class="notice" role="status">Не удалось проверить состояние 2FA. Контакты можно сохранить; для изменения данных входа <button type="button" :disabled="accessSaving" @click="fetchProfileSecurity">повторите проверку</button>.</p>
-            <p v-if="currentUserId === 'bootstrap-admin'" class="notice">Контакты встроенного администратора можно сохранить сразу. При сохранении нового пароля учётная запись перейдёт в список управляемых пользователей; вход через исходный секрет будет отключён.</p>
+            <p v-if="profileDirectoryManaged" class="notice">{{ t('Учётная запись из каталога AD/LDAP. Контакты и пароль изменяются в каталоге организации.') }}</p>
+            <p v-if="!profileDirectoryManaged && !profileMfaKnown" class="notice" role="status">{{ t('Не удалось проверить состояние 2FA. Контакты можно сохранить; для изменения данных входа') }} <button type="button" :disabled="accessSaving" @click="fetchProfileSecurity">{{ t('повторите проверку') }}</button>.</p>
+            <p v-if="currentUserId === 'bootstrap-admin'" class="notice">{{ t('Контакты встроенного администратора можно сохранить сразу. При сохранении нового пароля учётная запись перейдёт в список управляемых пользователей; вход через исходный секрет будет отключён.') }}</p>
             <fieldset :disabled="accessSaving || profileDirectoryManaged">
               <div class="fields">
                 <label>{{ t('Имя пользователя') }}<input v-model.trim="profileDraft.username" required minlength="2" maxlength="64" autocomplete="username"></label>
-                <label v-if="profilePasswordRequired">Текущий пароль<input v-model="profileDraft.current_password" required type="password" autocomplete="current-password"><span class="field-hint">Подтверждение для изменения данных входа.</span></label>
-                <label v-if="profilePasswordRequired && profileMfaEnabled">{{ t('Код подтверждения') }}<input v-model.trim="profileDraft.code" required maxlength="64" autocomplete="one-time-code"><span class="field-hint">Из приложения аутентификации или резервный код.</span></label>
-                <label>Новый пароль <span class="field-hint">Оставьте пустым, чтобы не менять</span><input v-model="profileDraft.new_password" type="password" :required="currentUserId === 'bootstrap-admin' && profilePasswordRequired" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"></label>
-                <label>Повторите новый пароль<input v-model="profileDraft.confirm_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password"></label>
+                <label v-if="profilePasswordRequired">{{ t('Текущий пароль') }}<input v-model="profileDraft.current_password" required type="password" autocomplete="current-password"><span class="field-hint">{{ t('Подтверждение для изменения данных входа.') }}</span></label>
+                <label v-if="profilePasswordRequired && profileMfaEnabled">{{ t('Код подтверждения') }}<input v-model.trim="profileDraft.code" required maxlength="64" autocomplete="one-time-code"><span class="field-hint">{{ t('Из приложения аутентификации или резервный код.') }}</span></label>
+                <label>{{ t('Новый пароль') }} <span class="field-hint">{{ t('Оставьте пустым, чтобы не менять') }}</span><input v-model="profileDraft.new_password" type="password" :required="currentUserId === 'bootstrap-admin' && profilePasswordRequired" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"></label>
+                <label>{{ t('Повторите новый пароль') }}<input v-model="profileDraft.confirm_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password"></label>
               </div>
               <div class="profile-contact-grid">
-                <label>ФИО<input v-model.trim="profileDraft.full_name" maxlength="120" autocomplete="name"></label>
-                <label>Должность<input v-model.trim="profileDraft.position" maxlength="100" autocomplete="organization-title"></label>
-                <label>Телефон<input v-model.trim="profileDraft.phone" type="tel" maxlength="64" autocomplete="tel"></label>
-                <label>Кабинет<input v-model.trim="profileDraft.office" maxlength="80" placeholder="Например, 312"></label>
-                <label>Почта<input v-model.trim="profileDraft.email" type="email" maxlength="254" autocomplete="email"></label>
+                <label>{{ t('ФИО') }}<input v-model.trim="profileDraft.full_name" maxlength="120" autocomplete="name"></label>
+                <label>{{ t('Должность') }}<input v-model.trim="profileDraft.position" maxlength="100" autocomplete="organization-title"></label>
+                <label>{{ t('Телефон') }}<input v-model.trim="profileDraft.phone" type="tel" maxlength="64" autocomplete="tel"></label>
+                <label>{{ t('Кабинет') }}<input v-model.trim="profileDraft.office" maxlength="80" :placeholder="t('Например, 312')"></label>
+                <label>{{ t('Почта') }}<input v-model.trim="profileDraft.email" type="email" maxlength="254" autocomplete="email"></label>
               </div>
-              <p v-if="accessCapabilities?.password_policy" class="field-hint">Требования: от {{ accessCapabilities.password_policy.min_length }} символов<span v-if="accessCapabilities.password_policy.require_uppercase">, заглавная буква</span><span v-if="accessCapabilities.password_policy.require_lowercase">, строчная буква</span><span v-if="accessCapabilities.password_policy.require_digit">, цифра</span><span v-if="accessCapabilities.password_policy.require_symbol">, специальный символ</span>.</p>
-              <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? 'Сохраняем…' : 'Сохранить учётную запись' }}</button></div>
+              <p v-if="accessCapabilities?.password_policy" class="field-hint">{{ t('Требования: от') }} {{ accessCapabilities.password_policy.min_length }} {{ t('символов') }}<span v-if="accessCapabilities.password_policy.require_uppercase">{{ t(', заглавная буква') }}</span><span v-if="accessCapabilities.password_policy.require_lowercase">{{ t(', строчная буква') }}</span><span v-if="accessCapabilities.password_policy.require_digit">{{ t(', цифра') }}</span><span v-if="accessCapabilities.password_policy.require_symbol">{{ t(', специальный символ') }}</span>.</p>
+              <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? t('Сохраняем…') : t('Сохранить учётную запись') }}</button></div>
             </fieldset>
           </form>
 
           <template v-if="accessTab === 'users' && canManageUsers">
             <section class="panel settings users-panel">
-              <div class="panel-heading"><div><h2>Добавить пользователя</h2><p class="field-hint">Пароль проверяется по действующей политике безопасности.</p></div><button type="button" :disabled="usersLoading || usersSaving" @click="fetchUsers">{{ t('Обновить') }}</button></div>
+              <div class="panel-heading"><div><h2>{{ t('Добавить пользователя') }}</h2><p class="field-hint">{{ t('Пароль проверяется по действующей политике безопасности.') }}</p></div><button type="button" :disabled="usersLoading || usersSaving" @click="fetchUsers">{{ t('Обновить') }}</button></div>
               <form class="user-create" @submit.prevent="createUser" @invalid.capture="revealInvalidField">
                 <fieldset :disabled="usersSaving">
                   <div class="fields">
                     <label>{{ t('Имя пользователя') }}<input v-model.trim="newUser.username" required minlength="2" maxlength="64" autocomplete="off" placeholder="operator-1"></label>
-                    <label>{{ t('Пароль') }}<input v-model="newUser.password" required :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" type="password" autocomplete="new-password"><span v-if="accessCapabilities?.password_policy" class="field-hint">Минимум {{ accessCapabilities.password_policy.min_length }} символов<span v-if="accessCapabilities.password_policy.require_uppercase"> · заглавная буква</span><span v-if="accessCapabilities.password_policy.require_lowercase"> · строчная буква</span><span v-if="accessCapabilities.password_policy.require_digit"> · цифра</span><span v-if="accessCapabilities.password_policy.require_symbol"> · спецсимвол</span></span></label>
-                    <label>Роль<select v-model="newUser.role"><option v-for="role in assignableRoles" :key="role.id" :value="role.id">{{ role.name }}</option></select></label>
+                    <label>{{ t('Пароль') }}<input v-model="newUser.password" required :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" type="password" autocomplete="new-password"><span v-if="accessCapabilities?.password_policy" class="field-hint">{{ t('Минимум') }} {{ accessCapabilities.password_policy.min_length }} {{ t('символов') }}<span v-if="accessCapabilities.password_policy.require_uppercase"> {{ t('· заглавная буква') }}</span><span v-if="accessCapabilities.password_policy.require_lowercase"> {{ t('· строчная буква') }}</span><span v-if="accessCapabilities.password_policy.require_digit"> {{ t('· цифра') }}</span><span v-if="accessCapabilities.password_policy.require_symbol"> {{ t('· спецсимвол') }}</span></span></label>
+                    <label>{{ t('Роль') }}<select v-model="newUser.role"><option v-for="role in assignableRoles" :key="role.id" :value="role.id">{{ role.system ? t(role.name) : role.name }}</option></select></label>
                   </div>
                   <details class="user-contact-editor">
-                    <summary>Контактные данные · необязательно</summary>
+                    <summary>{{ t('Контактные данные · необязательно') }}</summary>
                     <div class="profile-contact-grid">
-                      <label>ФИО<input v-model.trim="newUser.full_name" maxlength="120" autocomplete="name"></label>
-                      <label>Должность<input v-model.trim="newUser.position" maxlength="100" autocomplete="organization-title"></label>
-                      <label>Телефон<input v-model.trim="newUser.phone" type="tel" maxlength="64" autocomplete="tel"></label>
-                      <label>Кабинет<input v-model.trim="newUser.office" maxlength="80" placeholder="Например, 312"></label>
-                      <label>Почта<input v-model.trim="newUser.email" type="email" maxlength="254" autocomplete="email"></label>
+                      <label>{{ t('ФИО') }}<input v-model.trim="newUser.full_name" maxlength="120" autocomplete="name"></label>
+                      <label>{{ t('Должность') }}<input v-model.trim="newUser.position" maxlength="100" autocomplete="organization-title"></label>
+                      <label>{{ t('Телефон') }}<input v-model.trim="newUser.phone" type="tel" maxlength="64" autocomplete="tel"></label>
+                      <label>{{ t('Кабинет') }}<input v-model.trim="newUser.office" maxlength="80" :placeholder="t('Например, 312')"></label>
+                      <label>{{ t('Почта') }}<input v-model.trim="newUser.email" type="email" maxlength="254" autocomplete="email"></label>
                     </div>
                   </details>
-                  <div class="form-footer"><button class="primary" type="submit">{{ usersSaving ? 'Сохраняем…' : 'Создать пользователя' }}</button></div>
+                  <div class="form-footer"><button class="primary" type="submit">{{ usersSaving ? t('Сохраняем…') : t('Создать пользователя') }}</button></div>
                 </fieldset>
               </form>
-              <p v-if="userError" class="error" role="alert">{{ userError }}</p>
-              <p v-else-if="userMessage" class="success" role="status">{{ userMessage }}</p>
+              <p v-if="userError" class="error" role="alert">{{ t(userError) }}</p>
+              <p v-else-if="userMessage" class="success" role="status">{{ t(userMessage) }}</p>
             </section>
             <section class="panel settings users-panel">
-              <div class="panel-heading"><div><h2>Учётные записи</h2><p class="field-hint">Назначьте подходящую роль или отключите доступ. Смену собственного пароля пользователь выполняет во вкладке «Моя учётная запись».</p></div><span>{{ managedUserCount }} / 256</span></div>
-              <p v-if="usersLoading && !users.length" class="notice" role="status">Загружаем пользователей…</p>
+              <div class="panel-heading"><div><h2>{{ t('Учётные записи') }}</h2><p class="field-hint">{{ t('Назначьте подходящую роль или отключите доступ. Смену собственного пароля пользователь выполняет во вкладке «Моя учётная запись».') }}</p></div><span>{{ managedUserCount }} / 256</span></div>
+              <p v-if="usersLoading && !users.length" class="notice" role="status">{{ t('Загружаем пользователей…') }}</p>
               <div v-else class="user-list">
                 <article v-for="user in users" :key="user.id" class="user-row">
-                  <div class="user-identity"><strong>{{ user.full_name || user.username }}</strong><span>{{ user.username }} · {{ user.bootstrap ? 'Встроенная учётная запись' : (user.active ? 'Активен' : 'Отключён') }}</span><small v-if="user.position || user.office">{{ [user.position, user.office ? 'каб. ' + user.office : ''].filter(Boolean).join(' · ') }}</small></div>
-                  <label>Роль<select :value="user.role" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)" @change="updateUserRole(user, $event)"><option v-for="role in accessRoles" :key="role.id" :value="role.id">{{ role.name }}</option></select></label>
-                  <div class="user-access"><span>Доступ</span><button type="button" class="user-switch" role="switch" :aria-checked="user.active" :aria-label="user.active ? 'Отключить ' + user.username : 'Включить ' + user.username" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)" @click="toggleUserActive(user)"><i aria-hidden="true"></i><span>{{ user.active ? 'Активен' : 'Отключён' }}</span></button></div>
-                  <div v-if="!user.bootstrap && !user.directory_managed && user.id !== currentUserId" class="user-password"><label :for="'password-' + user.id">Новый пароль</label><input :id="'password-' + user.id" v-model="passwordDrafts[user.id]" :disabled="usersSaving || !canEditUser(user)" type="password" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"><button type="button" :disabled="usersSaving || !canEditUser(user) || (passwordDrafts[user.id] || '').length < (accessCapabilities?.password_policy?.min_length || 8)" @click="patchUser(user, { password: passwordDrafts[user.id] })">Сменить пароль</button></div>
-                  <button v-if="!user.bootstrap && !user.directory_managed && user.id !== currentUserId" type="button" class="danger quiet" :disabled="usersSaving || !canEditUser(user)" @click="deleteUser(user)">Удалить</button>
+                  <div class="user-identity"><strong>{{ user.full_name || user.username }}</strong><span>{{ user.username }} · {{ user.bootstrap ? t('Встроенная учётная запись') : (user.active ? t('Активен') : t('Отключён')) }}</span><small v-if="user.position || user.office">{{ [user.position, user.office ? 'каб. ' + user.office : ''].filter(Boolean).join(' · ') }}</small></div>
+                  <label>{{ t('Роль') }}<select :value="user.role" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)" @change="updateUserRole(user, $event)"><option v-for="role in accessRoles" :key="role.id" :value="role.id">{{ role.system ? t(role.name) : role.name }}</option></select></label>
+                  <div class="user-access"><span>{{ t('Доступ') }}</span><button type="button" class="user-switch" role="switch" :aria-checked="user.active" :aria-label="user.active ? t('Отключить ') + user.username : t('Включить ') + user.username" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)" @click="toggleUserActive(user)"><i aria-hidden="true"></i><span>{{ user.active ? t('Активен') : t('Отключён') }}</span></button></div>
+                  <div v-if="!user.bootstrap && !user.directory_managed && user.id !== currentUserId" class="user-password"><label :for="'password-' + user.id">{{ t('Новый пароль') }}</label><input :id="'password-' + user.id" v-model="passwordDrafts[user.id]" :disabled="usersSaving || !canEditUser(user)" type="password" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"><button type="button" :disabled="usersSaving || !canEditUser(user) || (passwordDrafts[user.id] || '').length < (accessCapabilities?.password_policy?.min_length || 8)" @click="patchUser(user, { password: passwordDrafts[user.id] })">{{ t('Сменить пароль') }}</button></div>
+                  <button v-if="!user.bootstrap && !user.directory_managed && user.id !== currentUserId" type="button" class="danger quiet" :disabled="usersSaving || !canEditUser(user)" @click="deleteUser(user)">{{ t('Удалить') }}</button>
                   <MfaReset v-if="user.mfa_enabled && user.id !== currentUserId" :user="user" :allowed="canResetMfa(user)" @reset="fetchUsers" />
                   <details class="user-contact-details">
-                    <summary>Карточка пользователя</summary><p v-if="user.directory_managed" class="field-hint">Учётная запись каталога AD/LDAP. Профиль, пароль и права изменяются в каталоге и сопоставлении групп.</p><p v-if="!canEditUser(user) && user.id !== currentUserId" class="field-hint">Для управления этой учётной записью нужно право управления ролями.</p>
-                    <p v-if="user.id === currentUserId || user.bootstrap" class="field-hint">Свою карточку редактируйте во вкладке «Моя учётная запись».</p>
+                    <summary>{{ t('Карточка пользователя') }}</summary><p v-if="user.directory_managed" class="field-hint">{{ t('Учётная запись каталога AD/LDAP. Профиль, пароль и права изменяются в каталоге и сопоставлении групп.') }}</p><p v-if="!canEditUser(user) && user.id !== currentUserId" class="field-hint">{{ t('Для управления этой учётной записью нужно право управления ролями.') }}</p>
+                    <p v-if="user.id === currentUserId || user.bootstrap" class="field-hint">{{ t('Свою карточку редактируйте во вкладке «Моя учётная запись».') }}</p>
                     <form @submit.prevent="saveUserProfile(user)" @invalid.capture="revealInvalidField"><fieldset :disabled="user.bootstrap || user.id === currentUserId || usersSaving || !canEditUser(user)">
                     <div class="profile-contact-grid">
-                      <label>ФИО<input v-model.trim="userProfileDrafts[user.id].full_name" maxlength="120" autocomplete="name"></label>
-                      <label>Должность<input v-model.trim="userProfileDrafts[user.id].position" maxlength="100" autocomplete="organization-title"></label>
-                      <label>Телефон<input v-model.trim="userProfileDrafts[user.id].phone" type="tel" maxlength="64" autocomplete="tel"></label>
-                      <label>Кабинет<input v-model.trim="userProfileDrafts[user.id].office" maxlength="80" placeholder="Например, 312"></label>
-                      <label>Почта<input v-model.trim="userProfileDrafts[user.id].email" type="email" maxlength="254" autocomplete="email"></label>
+                      <label>{{ t('ФИО') }}<input v-model.trim="userProfileDrafts[user.id].full_name" maxlength="120" autocomplete="name"></label>
+                      <label>{{ t('Должность') }}<input v-model.trim="userProfileDrafts[user.id].position" maxlength="100" autocomplete="organization-title"></label>
+                      <label>{{ t('Телефон') }}<input v-model.trim="userProfileDrafts[user.id].phone" type="tel" maxlength="64" autocomplete="tel"></label>
+                      <label>{{ t('Кабинет') }}<input v-model.trim="userProfileDrafts[user.id].office" maxlength="80" :placeholder="t('Например, 312')"></label>
+                      <label>{{ t('Почта') }}<input v-model.trim="userProfileDrafts[user.id].email" type="email" maxlength="254" autocomplete="email"></label>
                     </div>
-                    <button type="submit" class="primary" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)">Сохранить карточку</button>
+                    <button type="submit" class="primary" :disabled="usersSaving || user.bootstrap || user.id === currentUserId || !canEditUser(user)">{{ t('Сохранить карточку') }}</button>
                     </fieldset></form>
                   </details>
                 </article>
-                <p v-if="!users.length" class="empty-state">Пользователей пока нет.</p>
+                <p v-if="!users.length" class="empty-state">{{ t('Пользователей пока нет.') }}</p>
               </div>
             </section>
           </template>
 
           <template v-if="accessTab === 'roles' && canManageRoles">
             <section class="panel settings users-panel role-editor">
-              <div class="panel-heading"><div><h2>{{ roleDraft.id ? 'Изменить роль' : 'Создать роль' }}</h2><p class="field-hint">Выберите только те разрешения, которые нужны для работы.</p></div></div>
+              <div class="panel-heading"><div><h2>{{ roleDraft.id ? t('Изменить роль') : t('Создать роль') }}</h2><p class="field-hint">{{ t('Выберите только те разрешения, которые нужны для работы.') }}</p></div></div>
               <form @submit.prevent="saveRole">
                 <fieldset :disabled="accessSaving">
                   <div class="fields">
-                    <label>Название роли<input v-model.trim="roleDraft.name" required minlength="2" maxlength="64" placeholder="Аналитик"></label>
-                    <label>Описание<input v-model.trim="roleDraft.description" maxlength="256" placeholder="Просмотр DNS и журналов"></label>
+                    <label>{{ t('Название роли') }}<input v-model.trim="roleDraft.name" required minlength="2" maxlength="64" :placeholder="t('Аналитик')"></label>
+                    <label>{{ t('Описание') }}<input v-model.trim="roleDraft.description" maxlength="256" :placeholder="t('Просмотр DNS и журналов')"></label>
                   </div>
                   <div class="permission-grid">
-                    <label v-for="permission in permissionOptions" :key="permission.id" class="permission-option"><input v-model="roleDraft.permissions" type="checkbox" :value="permission.id"><span><strong>{{ permission.label }}</strong><small>{{ permission.description }}</small></span></label>
+                    <label v-for="permission in permissionOptions" :key="permission.id" class="permission-option"><input v-model="roleDraft.permissions" type="checkbox" :value="permission.id"><span><strong>{{ t(permission.label) }}</strong><small>{{ t(permission.description) }}</small></span></label>
                   </div>
-                  <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? 'Сохраняем…' : (roleDraft.id ? 'Сохранить роль' : 'Создать роль') }}</button><button v-if="roleDraft.id" type="button" @click="roleDraft = { id: '', name: '', description: '', permissions: [] }">Отмена</button></div>
+                  <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? t('Сохраняем…') : (roleDraft.id ? t('Сохранить роль') : t('Создать роль')) }}</button><button v-if="roleDraft.id" type="button" @click="roleDraft = { id: '', name: '', description: '', permissions: [] }">{{ t('Отмена') }}</button></div>
                 </fieldset>
               </form>
             </section>
             <section class="panel settings users-panel">
-              <div class="panel-heading"><div><h2>Роли и разрешения</h2><p class="field-hint">Системные роли нельзя удалить. Назначенную роль можно сначала переназначить пользователям.</p></div></div>
-              <div class="role-list"><article v-for="role in accessRoles" :key="role.id" class="role-row"><div><strong>{{ role.name }}</strong><p>{{ role.description || 'Без описания' }}</p><small>{{ role.assigned_users }} пользователей · {{ role.permissions.map(permission => permissionOptions.find(option => option.id === permission)?.label || permission).join(' · ') || 'Без разрешений' }}</small></div><span v-if="role.system" class="role-system">Системная</span><div v-else class="role-actions"><button type="button" @click="editRole(role)">Изменить</button><button type="button" class="quiet danger" :disabled="accessSaving || role.assigned_users > 0" @click="deleteRole(role)">Удалить</button></div></article></div>
+              <div class="panel-heading"><div><h2>{{ t('Роли и разрешения') }}</h2><p class="field-hint">{{ t('Системные роли нельзя удалить. Назначенную роль можно сначала переназначить пользователям.') }}</p></div></div>
+              <div class="role-list"><article v-for="role in accessRoles" :key="role.id" class="role-row"><div><strong>{{ role.system ? t(role.name) : role.name }}</strong><p>{{ role.description || t('Без описания') }}</p><small>{{ role.assigned_users }} {{ t('пользователей ·') }} {{ role.permissions.map(permission => permissionOptions.find(option => option.id === permission)?.label || permission).map(t).join(' · ') || t('Без разрешений') }}</small></div><span v-if="role.system" class="role-system">{{ t('Системная') }}</span><div v-else class="role-actions"><button type="button" @click="editRole(role)">{{ t('Изменить') }}</button><button type="button" class="quiet danger" :disabled="accessSaving || role.assigned_users > 0" @click="deleteRole(role)">{{ t('Удалить') }}</button></div></article></div>
             </section>
           </template>
 
           <form v-if="accessTab === 'security' && canManageSecurityPolicy && securityPolicy" class="panel settings users-panel" @submit.prevent="saveSecurityPolicy">
-            <h2>Политика безопасности</h2>
+            <h2>{{ t('Политика безопасности') }}</h2>
             <fieldset :disabled="accessSaving">
-            <div class="security-block"><h3>Требования к паролю</h3><div class="fields"><label>Минимальная длина<input v-model.number="securityPolicy.password.min_length" type="number" min="8" max="128" required></label></div>
+            <div class="security-block"><h3>{{ t('Требования к паролю') }}</h3><div class="fields"><label>{{ t('Минимальная длина') }}<input v-model.number="securityPolicy.password.min_length" type="number" min="8" max="128" required></label></div>
               <div class="security-switches"><label v-for="item in [{key:'require_uppercase',title:'Заглавная буква'},{key:'require_lowercase',title:'Строчная буква'},{key:'require_digit',title:'Цифра'},{key:'require_symbol',title:'Специальный символ'}]" :key="item.key" class="security-toggle"><span>{{ item.title }}</span><input v-model="securityPolicy.password[item.key]" type="checkbox"></label></div>
             </div>
-            <div class="security-block"><h3>Двухфакторная защита</h3><label class="checkbox"><input v-model="securityPolicy.mfa_required" type="checkbox">Требовать 2FA для всех пользователей</label><p class="field-hint">Пользователи без 2FA смогут войти только для её настройки. Остальные разделы откроются после подтверждения приложения.</p></div>
-            <div class="security-block"><h3>Сессия</h3><div class="fields"><label>Срок сессии, минут<input v-model.number="securityPolicy.session_ttl_minutes" type="number" min="5" max="1440" required></label></div></div>
-            <div class="security-block"><h3>Защита от подбора пароля</h3><div class="fields"><label>Неудачных попыток до блокировки<input v-model.number="securityPolicy.lockout.max_failed_attempts" type="number" min="3" max="20" required></label><label>Длительность блокировки, минут<input v-model.number="securityPolicy.lockout.lockout_minutes" type="number" min="1" max="1440" required></label></div><p class="field-hint">Счётчик сбрасывается после успешного входа.</p></div>
-            <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? 'Сохраняем…' : 'Сохранить политику' }}</button></div>
+            <div class="security-block"><h3>{{ t('Двухфакторная защита') }}</h3><label class="checkbox"><input v-model="securityPolicy.mfa_required" type="checkbox">{{ t('Требовать 2FA для всех пользователей') }}</label><p class="field-hint">{{ t('Пользователи без 2FA смогут войти только для её настройки. Остальные разделы откроются после подтверждения приложения.') }}</p></div>
+            <div class="security-block"><h3>{{ t('Сессия') }}</h3><div class="fields"><label>{{ t('Срок сессии, минут') }}<input v-model.number="securityPolicy.session_ttl_minutes" type="number" min="5" max="1440" required></label></div></div>
+            <div class="security-block"><h3>{{ t('Защита от подбора пароля') }}</h3><div class="fields"><label>{{ t('Неудачных попыток до блокировки') }}<input v-model.number="securityPolicy.lockout.max_failed_attempts" type="number" min="3" max="20" required></label><label>{{ t('Длительность блокировки, минут') }}<input v-model.number="securityPolicy.lockout.lockout_minutes" type="number" min="1" max="1440" required></label></div><p class="field-hint">{{ t('Счётчик сбрасывается после успешного входа.') }}</p></div>
+            <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? t('Сохраняем…') : t('Сохранить политику') }}</button></div>
             </fieldset>
           </form>
           <div v-if="accessTab === 'security' && canManageSecurityPolicy" class="panel settings users-panel"><Certificates /></div>

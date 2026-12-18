@@ -139,48 +139,48 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
     <p v-if="error" role="alert">{{ t(error) }}</p>
     <template v-if="state">
       <h2>{{ t('Настройки этого узла · ') }}{{ { standalone: t('Самостоятельный узел'), master: t('Мастер'), replica: t('Реплика') }[state.role] }}</h2>
-      <p v-if="!state.can_manage" class="field-hint">Режим просмотра. Для управления подключениями и сертификатами нужна локальная учётная запись администратора.</p>
+      <p v-if="!state.can_manage" class="field-hint">{{ t('Режим просмотра. Для управления подключениями и сертификатами нужна локальная учётная запись администратора.') }}</p>
       <template v-if="state.info">
-        <p>{{ state.info.ip }} · {{ state.info.version }} · {{ installations[state.info.installation] || state.info.installation }}</p>
+        <p>{{ state.info.ip }} · {{ state.info.version }} · {{ t(installations[state.info.installation] || state.info.installation) }}</p>
         <fieldset v-if="state.can_manage" :disabled="busy">
           <label>{{ t('Имя узла') }}<input v-model="name" maxlength="60" :placeholder="state.info.ip"></label>
           <button type="button" :disabled="name.trim() === state.info.name" @click="command('rename')">{{ t('Сохранить имя') }}</button>
         </fieldset>
         <article v-if="state.role==='replica'">
           <h3>{{ t('Куда отправлять события') }}</h3>
-          <p>Сейчас · {{ t(modes[state.info.destination]) }} {{ state.info.destination==='master' ? state.address+':9443' : state.info.destination==='direct' ? state.configured_database : '' }}</p>
+          <p>{{ t('Сейчас ·') }} {{ t(modes[state.info.destination]) }} {{ state.info.destination==='master' ? state.address+':9443' : state.info.destination==='direct' ? state.configured_database : '' }}</p>
           <template v-if="state.can_route">
             <label>{{ t('Направление записи') }}<select v-model="destination" :disabled="busy"><option v-for="(label,key) in modes" :key="key" :value="key">{{ t(label) }}</option></select></label>
-            <p v-if="destination==='direct'">База реплики · {{ state.configured_database || 'не подключена' }}. <a href="/storage">{{ t('Настроить ClickHouse') }}</a>. При отдельной базе история и отчёты разделятся, мастер не получит эти пакеты для SIEM.</p>
-            <p v-else-if="destination==='paused'">До 64 пакетов останутся на диске. При заполнении буфера старые события теряются. Синхронизация правил продолжится.</p>
-            <p v-else>Мастер записывает события в общую базу. Реплике не нужны пароль и сетевой доступ к ClickHouse.</p>
+            <p v-if="destination==='direct'">{{ t('База реплики ·') }} {{ state.configured_database || t('не подключена') }}. <a href="/storage">{{ t('Настроить ClickHouse') }}</a>{{ t('. При отдельной базе история и отчёты разделятся, мастер не получит эти пакеты для SIEM.') }}</p>
+            <p v-else-if="destination==='paused'">{{ t('До 64 пакетов останутся на диске. При заполнении буфера старые события теряются. Синхронизация правил продолжится.') }}</p>
+            <p v-else>{{ t('Мастер записывает события в общую базу. Реплике не нужны пароль и сетевой доступ к ClickHouse.') }}</p>
             <button type="button" class="primary" :disabled="busy || destination===state.info.destination || (destination==='direct' && !state.configured_database)" @click="command('route')">{{ t('Сохранить направление') }}</button>
           </template>
-          <p v-else>Направление меняет локальный администратор реплики с правом управления ClickHouse.</p>
+          <p v-else>{{ t('Направление меняет локальный администратор реплики с правом управления ClickHouse.') }}</p>
         </article>
         <article v-else>
           <h3>{{ t('Хранение событий') }}</h3>
-          <p>ClickHouse · {{ state.configured_database || 'не настроен' }}. <a v-if="state.can_route" href="/storage">{{ t('Настроить подключение') }}</a></p>
-          <p v-if="state.role==='master'">Направление записи каждой реплики выбирается в её панели в разделе «Узлы DNS».</p>
+          <p>ClickHouse · {{ state.configured_database || t('не настроен') }}. <a v-if="state.can_route" href="/storage">{{ t('Настроить подключение') }}</a></p>
+          <p v-if="state.role==='master'">{{ t('Направление записи каждой реплики выбирается в её панели в разделе «Узлы DNS».') }}</p>
         </article>
       </template>
       <fieldset :disabled="busy || !state.can_manage">
-        <label v-if="state.role === 'standalone'">Роль узла
+        <label v-if="state.role === 'standalone'">{{ t('Роль узла') }}
           <select v-model="mode">
             <option value="master">{{ t('Мастер') }}</option>
             <option value="replica">{{ t('Реплика') }}</option>
           </select>
         </label>
         <template v-if="state.role === 'replica'">
-          <p class="field-hint">Правила и учётные записи меняются на мастере. При потере связи DNS продолжит работу. Для проверки второго фактора нужен мастер.</p>
+          <p class="field-hint">{{ t('Правила и учётные записи меняются на мастере. При потере связи DNS продолжит работу. Для проверки второго фактора нужен мастер.') }}</p>
           <button type="button" @click="command('detach')">{{ t('Отключиться от мастера') }}</button>
           <button type="button" @click="command('promote')">{{ t('Повысить до мастера') }}</button>
         </template>
         <template v-else-if="state.role === 'master' || mode === 'master'">
           <template v-if="state.can_manage">
-          <p>Реплики подключаются к мастеру по TLS на порту 9443. Разрешите доступ только с адресов доверенных узлов.</p>
-          <p class="field-hint">Приглашение действует 10 минут и даёт доступ к правилам, хешам паролей и настройкам AD. Передайте его по защищённому каналу. Новое приглашение отменяет предыдущее.</p>
-          <label v-if="invitation">Одноразовое приглашение
+          <p>{{ t('Реплики подключаются к мастеру по TLS на порту 9443. Разрешите доступ только с адресов доверенных узлов.') }}</p>
+          <p class="field-hint">{{ t('Приглашение действует 10 минут и даёт доступ к правилам, хешам паролей и настройкам AD. Передайте его по защищённому каналу. Новое приглашение отменяет предыдущее.') }}</p>
+          <label v-if="invitation">{{ t('Одноразовое приглашение') }}
             <textarea readonly rows="3" :value="invitation" spellcheck="false" @focus="($event.target as HTMLTextAreaElement).select()"></textarea>
           </label>
           <div class="form-footer">
@@ -193,14 +193,14 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
 
         </template>
         <template v-else>
-          <label>Приглашение мастера
+          <label>{{ t('Приглашение мастера') }}
             <textarea v-model="pasted" rows="4" autocomplete="off" spellcheck="false" @input="preview = undefined"></textarea>
           </label>
           <template v-if="preview">
-            <h3>Мастер {{ preview.address }} · порт 9443</h3>
+            <h3>{{ t('Мастер') }} {{ preview.address }} {{ t('· порт 9443') }}</h3>
             <p>{{ t('Отпечаток центра сертификации SHA-256') }}</p>
             <code>{{ preview.fingerprint }}</code>
-            <p>После подключения правила и учётные записи будут управляться мастером. Пакеты DNS-событий из очереди отправятся на мастер. Локальные сеансы завершатся.</p>
+            <p>{{ t('После подключения правила и учётные записи будут управляться мастером. Пакеты DNS-событий из очереди отправятся на мастер. Локальные сеансы завершатся.') }}</p>
             <button type="button" class="primary" @click="command('join')">{{ t('Подключить реплику') }}</button>
           </template>
           <button v-else type="button" class="primary" :disabled="!pasted.trim()" @click="command('preview')">{{ t('Проверить приглашение') }}</button>
@@ -208,18 +208,18 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
       </fieldset>
       <details>
         <summary>{{ t('Установка и обновление') }}</summary>
-        <p>При установке выберите локальную базу, внешний ClickHouse, реплику без базы или работу без аналитики. Для подключения реплики создайте приглашение на мастере.</p>
-        <p>Обновляйте по одному серверу. Сначала реплику, затем мастер. Перед каждым шагом проверьте второй DNS с клиентской машины и сохраните резервную копию.</p>
-        <p>После обновления проверьте версию, связь, применение настроек и доставку событий. При сбое верните предыдущую совместимую сборку. ClickHouse обновляется отдельно.</p>
+        <p>{{ t('При установке выберите локальную базу, внешний ClickHouse, реплику без базы или работу без аналитики. Для подключения реплики создайте приглашение на мастере.') }}</p>
+        <p>{{ t('Обновляйте по одному серверу. Сначала реплику, затем мастер. Перед каждым шагом проверьте второй DNS с клиентской машины и сохраните резервную копию.') }}</p>
+        <p>{{ t('После обновления проверьте версию, связь, применение настроек и доставку событий. При сбое верните предыдущую совместимую сборку. ClickHouse обновляется отдельно.') }}</p>
       </details>
       <article v-if="state.expires">
-        <h3>Сертификаты канала</h3>
-        <p>Сертификат узла до {{ date(state.expires) }}. Автопродление за 30 дней.</p>
-        <p>Центр сертификации до {{ date(state.ca_expires) }}.</p>
+        <h3>{{ t('Сертификаты канала') }}</h3>
+        <p>{{ t('Сертификат узла до') }} {{ date(state.expires) }}{{ t('. Автопродление за 30 дней.') }}</p>
+        <p>{{ t('Центр сертификации до') }} {{ date(state.ca_expires) }}.</p>
         <code>{{ state.fingerprint }}</code>
       </article>
     </template>
-    <p role="status">{{ busy ? 'Выполняем операцию…' : message }}</p>
+    <p role="status">{{ busy ? t('Выполняем операцию…') : message }}</p>
   </section>
 </template>
 <style scoped>

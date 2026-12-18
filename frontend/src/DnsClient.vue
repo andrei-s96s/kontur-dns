@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { ref } from 'vue'
 
 interface Record { name: string; type: string; content: string; ttl: number }
@@ -47,34 +48,34 @@ const edeLabels: { [code: number]: string } = { 22: 'Авторитетный с
 <template>
   <div class="dns-client">
     <form class="panel" @submit.prevent="query" :aria-busy="busy">
-      <h2>Проверить DNS-ответ</h2>
-      <p>Запрос выполняется через локальный PowerDNS Recursor с действующей политикой и кэшем.</p>
+      <h2>{{ t('Проверить DNS-ответ') }}</h2>
+      <p>{{ t('Запрос выполняется через локальный PowerDNS Recursor с действующей политикой и кэшем.') }}</p>
       <fieldset :disabled="busy" class="query-fields">
-        <label class="query-name">Имя<input v-model.trim="name" required maxlength="253" placeholder="example.org" autocomplete="off" spellcheck="false"></label>
-        <label>Тип записи<select v-model="qtype"><option v-for="type in ['A','AAAA','CNAME','MX','NS','PTR','SOA','SRV','TXT','HTTPS','SVCB']" :key="type">{{ type }}</option></select></label>
-        <label>Транспорт<select v-model="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select></label>
-        <label>Узел<select aria-label="Узел DNS" disabled><option>Локальный резолвер</option></select></label>
-        <label class="query-dnssec"><input v-model="dnssec" type="checkbox">Запросить проверку DNSSEC</label>
-        <button type="submit" class="primary">{{ busy ? 'Ожидаем DNS-ответ…' : 'Выполнить запрос' }}</button>
+        <label class="query-name">{{ t('Имя') }}<input v-model.trim="name" required maxlength="253" placeholder="example.org" autocomplete="off" spellcheck="false"></label>
+        <label>{{ t('Тип записи') }}<select v-model="qtype"><option v-for="type in ['A','AAAA','CNAME','MX','NS','PTR','SOA','SRV','TXT','HTTPS','SVCB']" :key="type">{{ type }}</option></select></label>
+        <label>{{ t('Транспорт') }}<select v-model="transport"><option value="udp">UDP</option><option value="tcp">TCP</option></select></label>
+        <label>{{ t('Узел') }}<select :aria-label="t('Узел DNS')" disabled><option>{{ t('Локальный резолвер') }}</option></select></label>
+        <label class="query-dnssec"><input v-model="dnssec" type="checkbox">{{ t('Запросить проверку DNSSEC') }}</label>
+        <button type="submit" class="primary">{{ busy ? t('Ожидаем DNS-ответ…') : t('Выполнить запрос') }}</button>
       </fieldset>
-      <p class="field-hint">Для PTR укажите обратное имя, например 1.2.0.192.in-addr.arpa. При усечённом UDP-ответе используется TCP.</p>
+      <p class="field-hint">{{ t('Для PTR укажите обратное имя, например 1.2.0.192.in-addr.arpa. При усечённом UDP-ответе используется TCP.') }}</p>
     </form>
-    <p v-if="error" class="panel error" role="alert">{{ error }}</p>
+    <p v-if="error" class="panel error" role="alert">{{ t(error) }}</p>
     <section v-if="result" class="panel lookup-result" aria-labelledby="lookup-result-heading" aria-live="polite">
       <div class="panel-heading"><h2 id="lookup-result-heading">{{ result.query.name }} · {{ result.query.qtype }}</h2><strong :class="result.rcode === 'NOERROR' ? 'lookup-ok' : 'lookup-code'">{{ result.rcode }}</strong></div>
-      <dl class="result-summary"><div><dt>Задержка</dt><dd>{{ result.latency_ms.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) }} мс</dd></div><div><dt>Резолвер</dt><dd>{{ result.resolver }}</dd></div><div><dt>Транспорт</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? 'Подтверждён резолвером' : result.query.dnssec ? 'Не подтверждён' : 'Не запрошен' }}</dd></div></dl>
-      <p v-if="result.truncated" class="field-hint">Ответ усечён. Полученный набор записей может быть неполным.</p>
-      <ul v-if="result.extended_errors?.length" class="extended-errors" aria-label="Расширенные ошибки DNS">
+      <dl class="result-summary"><div><dt>{{ t('Задержка') }}</dt><dd>{{ result.latency_ms.toLocaleString(locale(), { maximumFractionDigits: 2 }) }} {{ t('мс') }}</dd></div><div><dt>{{ t('Резолвер') }}</dt><dd>{{ result.resolver }}</dd></div><div><dt>{{ t('Транспорт') }}</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? t('Подтверждён резолвером') : result.query.dnssec ? t('Не подтверждён') : t('Не запрошен') }}</dd></div></dl>
+      <p v-if="result.truncated" class="field-hint">{{ t('Ответ усечён. Полученный набор записей может быть неполным.') }}</p>
+      <ul v-if="result.extended_errors?.length" class="extended-errors" :aria-label="t('Расширенные ошибки DNS')">
         <li v-for="(item, index) in result.extended_errors" :key="index">
           <strong>EDE {{ item.code }}<template v-if="edeLabels[item.code]"> · {{ edeLabels[item.code] }}</template></strong>
           <span v-if="item.text"> · {{ item.text }}</span>
         </li>
       </ul>
-      <p class="field-hint">AA: {{ result.authoritative ? 'да' : 'нет' }} · Рекурсия доступна: {{ result.recursion_available ? 'да' : 'нет' }}</p>
+      <p class="field-hint">AA: {{ result.authoritative ? t('да') : t('нет') }} {{ t('· Рекурсия доступна:') }} {{ result.recursion_available ? t('да') : t('нет') }}</p>
       <section v-for="section in sections" :key="section" class="record-section">
         <h3>{{ labels[section] }}</h3>
-        <p v-if="!result[section]?.length" class="field-hint">Записей нет.</p>
-        <div v-else class="record-table-wrap"><table><thead><tr><th>Имя</th><th>Тип</th><th>TTL, с</th><th>Содержимое</th></tr></thead><tbody><tr v-for="(record, index) in result[section]" :key="index"><td><code>{{ record.name }}</code></td><td>{{ record.type }}</td><td>{{ record.ttl }}</td><td><code>{{ record.content }}</code></td></tr></tbody></table></div>
+        <p v-if="!result[section]?.length" class="field-hint">{{ t('Записей нет.') }}</p>
+        <div v-else class="record-table-wrap"><table><thead><tr><th>{{ t('Имя') }}</th><th>{{ t('Тип') }}</th><th>{{ t('TTL, с') }}</th><th>{{ t('Содержимое') }}</th></tr></thead><tbody><tr v-for="(record, index) in result[section]" :key="index"><td><code>{{ record.name }}</code></td><td>{{ record.type }}</td><td>{{ record.ttl }}</td><td><code>{{ record.content }}</code></td></tr></tbody></table></div>
       </section>
     </section>
   </div>

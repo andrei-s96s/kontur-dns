@@ -29,5 +29,5 @@ async function signOut() {
   <button type="button" class="theme-switch" :disabled="submitting" @click="signOut">
     {{ submitting ? t('Выходим…') : t('Выйти') }}
   </button>
-  <span v-if="error" class="error" role="alert">{{ error }}</span>
+  <span v-if="error" class="error" role="alert">{{ t(error) }}</span>
 </template>

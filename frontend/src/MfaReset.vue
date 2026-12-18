@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { nextTick, onUnmounted, ref } from 'vue'
 
 const props = defineProps<{ user: { id: string; username: string }; allowed: boolean }>()
@@ -45,17 +46,17 @@ onUnmounted(clear)
 </script>
 <template>
   <div class="mfa-reset">
-    <button type="button" class="quiet danger" :disabled="!allowed" @click="open">Сбросить 2FA</button>
-    <p v-if="message" class="field-hint" role="status">{{ message }}</p>
-    <dialog ref="dialog" class="reset-dialog" :aria-label="'Сброс 2FA: ' + user.username" @cancel="busy && $event.preventDefault()" @close="clear">
+    <button type="button" class="quiet danger" :disabled="!allowed" @click="open">{{ t('Сбросить 2FA') }}</button>
+    <p v-if="message" class="field-hint" role="status">{{ t(message) }}</p>
+    <dialog ref="dialog" class="reset-dialog" :aria-label="t('Сброс 2FA: ') + user.username" @cancel="busy && $event.preventDefault()" @close="clear">
       <form @submit.prevent="reset">
-        <h2>Сбросить 2FA пользователя {{ user.username }}?</h2>
-        <p>Текущий ключ и резервные коды перестанут действовать, все сессии пользователя завершатся. Если 2FA обязательна, при следующем входе понадобится подключить её заново.</p>
-        <label>Ваш текущий пароль<input ref="passwordInput" v-model="password" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
-        <label>Ваш код 2FA или резервный код<input v-model="code" autocomplete="one-time-code" maxlength="128" :disabled="busy"><small>Введите код, если 2FA включена у вашей учётной записи.</small></label>
-        <label class="reset-confirm"><input v-model="confirmed" type="checkbox" required :disabled="busy">Подтверждаю сброс защиты этой учётной записи</label>
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <div class="controls"><button type="button" :disabled="busy" @click="dialog?.close()">Отмена</button><button type="submit" class="primary" :disabled="busy || !confirmed">{{ busy ? 'Сбрасываем…' : 'Сбросить защиту' }}</button></div>
+        <h2>{{ t('Сбросить 2FA пользователя') }} {{ user.username }}?</h2>
+        <p>{{ t('Текущий ключ и резервные коды перестанут действовать, все сессии пользователя завершатся. Если 2FA обязательна, при следующем входе понадобится подключить её заново.') }}</p>
+        <label>{{ t('Ваш текущий пароль') }}<input ref="passwordInput" v-model="password" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
+        <label>{{ t('Ваш код 2FA или резервный код') }}<input v-model="code" autocomplete="one-time-code" maxlength="128" :disabled="busy"><small>{{ t('Введите код, если 2FA включена у вашей учётной записи.') }}</small></label>
+        <label class="reset-confirm"><input v-model="confirmed" type="checkbox" required :disabled="busy">{{ t('Подтверждаю сброс защиты этой учётной записи') }}</label>
+        <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
+        <div class="controls"><button type="button" :disabled="busy" @click="dialog?.close()">{{ t('Отмена') }}</button><button type="submit" class="primary" :disabled="busy || !confirmed">{{ busy ? t('Сбрасываем…') : t('Сбросить защиту') }}</button></div>
       </form>
     </dialog>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from './locale'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 
 interface Server { address: string; port: number }
@@ -56,19 +57,19 @@ onBeforeUnmount(() => request?.abort())
 </script>
 
 <template>
-  <section class="forward-check" aria-label="Проверка пересылки">
+  <section class="forward-check" :aria-label="t('Проверка пересылки')">
     <div class="forward-check-controls">
-      <label v-if="reverse">IP для PTR
-        <input v-model="address" type="text" maxlength="64" placeholder="Необязательно" spellcheck="false">
+      <label v-if="reverse">{{ t('IP для PTR') }}
+        <input v-model="address" type="text" maxlength="64" :placeholder="t('Необязательно')" spellcheck="false">
       </label>
       <button type="button" :disabled="busy || !rule.zone.trim() || rule.servers.some(server => !server.address.trim())" @click="run">
-        {{ busy ? 'Проверяем…' : 'Проверить пересылку' }}
+        {{ busy ? t('Проверяем…') : t('Проверить пересылку') }}
       </button>
     </div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <ul v-if="results.length" class="forward-results" aria-label="Ответы серверов">
+    <p v-if="error" class="error" role="alert">{{ t(error) }}</p>
+    <ul v-if="results.length" class="forward-results" :aria-label="t('Ответы серверов')">
       <li v-for="(result, index) in results" :key="index">
-        <strong>{{ result.server.address }} · порт {{ result.server.port }}</strong>
+        <strong>{{ result.server.address }} {{ t('· порт') }} {{ result.server.port }}</strong>
         <p>SOA · {{ resultStatus(result.soa) }}</p>
         <p v-if="result.ptr">PTR · {{ resultStatus(result.ptr) }}<code v-if="result.ptr.records.length"> · {{ result.ptr.records.join(', ') }}</code></p>
       </li>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = defineProps<{ canWrite: boolean }>()
@@ -18,7 +19,7 @@ const message = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 const showContent = ref(false)
 const backupContent = computed(() => showContent.value && prepared.value ? JSON.stringify(prepared.value.settings, null, 2) : '')
-const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+const date = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(value) }
 const errors: Record<string, string> = {
   invalid_dns_backup: 'Не удалось прочитать копию. Выберите JSON-файл, экспортированный из «Контур DNS».',
   backup_checksum_mismatch: 'Контрольная сумма не совпадает. Файл повреждён или изменён.',
@@ -97,7 +98,7 @@ async function selectRevision(row: Revision) {
   if (!props.canWrite || busy.value) return
   error.value = message.value = ''
   busy.value = true
-  try { await prepare(await (await request('revisions/' + encodeURIComponent(row.revision))).json(), 'Версия от ' + date.format(new Date(row.saved_at))) }
+  try { await prepare(await (await request('revisions/' + encodeURIComponent(row.revision))).json(), t('Версия от ') + date.format(new Date(row.saved_at))) }
   catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось проверить версию.' }
   finally { busy.value = false }
 }
@@ -142,50 +143,50 @@ onMounted(refresh)
 
 <template>
   <div class="backups">
-    <p v-if="error" class="panel error" role="alert">{{ error }}</p>
-    <p v-if="message" class="panel success" role="status">{{ message }}</p>
+    <p v-if="error" class="panel error" role="alert">{{ t(error) }}</p>
+    <p v-if="message" class="panel success" role="status">{{ t(message) }}</p>
     <section class="panel backup-export">
       <div>
-        <h2>Копия настроек DNS</h2>
-        <p>Правила, зоны, локальные записи, категории, адреса внешних списков и параметры резолвера.</p>
-        <p class="field-hint">Загруженное содержимое внешних списков, пользователи, пароли и журналы в эту копию не входят.</p>
+        <h2>{{ t('Копия настроек DNS') }}</h2>
+        <p>{{ t('Правила, зоны, локальные записи, категории, адреса внешних списков и параметры резолвера.') }}</p>
+        <p class="field-hint">{{ t('Загруженное содержимое внешних списков, пользователи, пароли и журналы в эту копию не входят.') }}</p>
       </div>
       <div class="controls">
-        <button type="button" class="primary" :disabled="busy" @click="download">Скачать копию</button>
-        <button v-if="canWrite" type="button" :disabled="busy" @click="fileInput?.click()">Выбрать файл</button>
-        <input ref="fileInput" hidden type="file" accept=".json,application/json" tabindex="-1" aria-label="Копия настроек DNS" @change="selectFile">
+        <button type="button" class="primary" :disabled="busy" @click="download">{{ t('Скачать копию') }}</button>
+        <button v-if="canWrite" type="button" :disabled="busy" @click="fileInput?.click()">{{ t('Выбрать файл') }}</button>
+        <input ref="fileInput" hidden type="file" accept=".json,application/json" tabindex="-1" :aria-label="t('Копия настроек DNS')" @change="selectFile">
       </div>
     </section>
 
     <section v-if="preview" class="panel backup-preview" aria-labelledby="backup-preview-title">
-      <div class="panel-heading"><div><h2 id="backup-preview-title">Проверка перед восстановлением</h2><p>{{ sourceName }}</p></div><button type="button" :disabled="busy" @click="preview = prepared = null">Закрыть</button></div>
-      <p class="field-hint">{{ preview.changes.length ? 'Изменения относительно сохранённых настроек:' : 'Копия совпадает с сохранёнными настройками.' }}</p>
+      <div class="panel-heading"><div><h2 id="backup-preview-title">{{ t('Проверка перед восстановлением') }}</h2><p>{{ sourceName }}</p></div><button type="button" :disabled="busy" @click="preview = prepared = null">{{ t('Закрыть') }}</button></div>
+      <p class="field-hint">{{ preview.changes.length ? t('Изменения относительно сохранённых настроек:') : t('Копия совпадает с сохранёнными настройками.') }}</p>
       <div v-if="preview.changes.length" class="backup-table-wrap">
-        <table class="backup-table"><thead><tr><th>Раздел</th><th>Сейчас</th><th>В копии</th></tr></thead>
-          <tbody><tr v-for="change in preview.changes" :key="change.key"><th scope="row">{{ change.label }}</th><td>{{ change.before }}</td><td>{{ change.after }}<small v-if="change.contents_changed">Содержимое изменено</small></td></tr></tbody>
+        <table class="backup-table"><thead><tr><th>{{ t('Раздел') }}</th><th>{{ t('Сейчас') }}</th><th>{{ t('В копии') }}</th></tr></thead>
+          <tbody><tr v-for="change in preview.changes" :key="change.key"><th scope="row">{{ t(change.label) }}</th><td>{{ change.before }}</td><td>{{ change.after }}<small v-if="change.contents_changed">{{ t('Содержимое изменено') }}</small></td></tr></tbody>
         </table>
       </div>
       <details class="backup-content" @toggle="showContent = ($event.target as HTMLDetailsElement).open">
-        <summary>Посмотреть настройки из копии</summary><pre v-if="showContent">{{ backupContent }}</pre>
+        <summary>{{ t('Посмотреть настройки из копии') }}</summary><pre v-if="showContent">{{ backupContent }}</pre>
       </details>
-      <p class="field-hint">Восстановление заменит настройки во всех разделах DNS. Резолвер перезапустится; кэш заполнится заново. Для зон с изменениями серийный номер SOA увеличится автоматически.</p>
-      <div class="form-footer"><button type="button" class="primary" :disabled="busy || !canWrite || !preview.changes.length" @click="restore">{{ busy ? 'Восстанавливаем…' : 'Восстановить настройки' }}</button></div>
+      <p class="field-hint">{{ t('Восстановление заменит настройки во всех разделах DNS. Резолвер перезапустится; кэш заполнится заново. Для зон с изменениями серийный номер SOA увеличится автоматически.') }}</p>
+      <div class="form-footer"><button type="button" class="primary" :disabled="busy || !canWrite || !preview.changes.length" @click="restore">{{ busy ? t('Восстанавливаем…') : t('Восстановить настройки') }}</button></div>
     </section>
 
     <section class="panel backup-history">
-      <div class="panel-heading"><div><h2>История настроек</h2><p class="field-hint">{{ history ? 'До ' + history.limit + ' версий, включая последнюю рабочую. Восстановление создаёт новую версию.' : 'Сохранение и восстановление создают новую версию.' }}</p></div><button type="button" :disabled="loading || busy" @click="refresh">Обновить</button></div>
-      <p v-if="loading" role="status">Загружаем историю…</p>
+      <div class="panel-heading"><div><h2>{{ t('История настроек') }}</h2><p class="field-hint">{{ history ? t('До ') + history.limit + t(' версий, включая последнюю рабочую. Восстановление создаёт новую версию.') : t('Сохранение и восстановление создают новую версию.') }}</p></div><button type="button" :disabled="loading || busy" @click="refresh">{{ t('Обновить') }}</button></div>
+      <p v-if="loading" role="status">{{ t('Загружаем историю…') }}</p>
       <div v-if="history?.revisions.length" class="backup-table-wrap">
-        <table class="backup-table history-table"><thead><tr><th>Дата</th><th>Автор</th><th>Изменение</th><th>Состояние</th><th aria-label="Действие"></th></tr></thead>
+        <table class="backup-table history-table"><thead><tr><th>{{ t('Дата') }}</th><th>{{ t('Автор') }}</th><th>{{ t('Изменение') }}</th><th>{{ t('Состояние') }}</th><th :aria-label="t('Действие')"></th></tr></thead>
           <tbody><tr v-for="row in history.revisions" :key="row.revision">
             <td><time :datetime="row.saved_at">{{ date.format(new Date(row.saved_at)) }}</time><small :title="row.revision">{{ row.revision.slice(0, 12) }}</small></td>
-            <td>{{ row.actor }}</td><td>{{ row.source === 'restore' ? 'Восстановление' : row.source === 'baseline' ? 'Исходные настройки' : 'Сохранение' }}</td>
-            <td><span :class="{ 'revision-applied': row.revision === history.applied_revision }">{{ state(row) }}</span></td>
-            <td><button v-if="canWrite" type="button" :disabled="busy || row.revision === history.desired_revision" :aria-label="'Проверить версию от ' + date.format(new Date(row.saved_at))" @click="selectRevision(row)">Проверить</button></td>
+            <td>{{ row.actor === 'Система' ? t('Система') : row.actor.startsWith('Мастер ') ? t('Мастер ') + row.actor.slice('Мастер '.length) : row.actor }}</td><td>{{ row.source === 'restore' ? t('Восстановление') : row.source === 'baseline' ? t('Исходные настройки') : t('Сохранение') }}</td>
+            <td><span :class="{ 'revision-applied': row.revision === history.applied_revision }">{{ t(state(row)) }}</span></td>
+            <td><button v-if="canWrite" type="button" :disabled="busy || row.revision === history.desired_revision" :aria-label="t('Проверить версию от ') + date.format(new Date(row.saved_at))" @click="selectRevision(row)">{{ t('Проверить') }}</button></td>
           </tr></tbody>
         </table>
       </div>
-      <p v-else-if="!loading && !error" class="empty-state">Сохранённых версий пока нет.</p>
+      <p v-else-if="!loading && !error" class="empty-state">{{ t('Сохранённых версий пока нет.') }}</p>
     </section>
   </div>
 </template>

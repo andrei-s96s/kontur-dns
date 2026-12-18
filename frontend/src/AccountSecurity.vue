@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { addNavigationGuard } from './navigation'
 
@@ -23,7 +24,7 @@ const loading = ref(true)
 const error = ref('')
 const message = ref('')
 const revokeTarget = ref('')
-const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' })
+const date = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'short', timeStyle: 'short' }).format(value) }
 const errors: Record<string, string> = {
   current_password_invalid: 'Текущий пароль неверен. Проверьте его и повторите попытку.',
   mfa_code_invalid: 'Код недействителен или уже использован. Дождитесь следующего кода или используйте резервный.',
@@ -155,58 +156,58 @@ onUnmounted(() => { removeNavigationGuard(); window.removeEventListener('beforeu
 <template>
   <section class="account-security" aria-labelledby="account-security-heading" :aria-busy="loading || busy">
     <header class="security-header">
-      <div><h3 id="account-security-heading">Безопасность входа</h3><p>Второй фактор и доступ с ваших устройств.</p></div>
-      <button type="button" :disabled="loading || busy" @click="refresh">Обновить</button>
+      <div><h3 id="account-security-heading">{{ t('Безопасность входа') }}</h3><p>{{ t('Второй фактор и доступ с ваших устройств.') }}</p></div>
+      <button type="button" :disabled="loading || busy" @click="refresh">{{ t('Обновить') }}</button>
     </header>
-    <p v-if="error" class="security-error" role="alert">{{ error }}</p>
-    <p v-if="message" class="security-message" role="status">{{ message }}</p>
-    <p v-if="enrollmentOnly || state?.enrollment_required" class="security-required" role="status">Для доступа к панели подключите двухфакторную защиту. Эта сессия действует только для настройки 2FA и завершится через 10 минут.</p>
-    <p v-else-if="state?.required" class="security-required">Двухфакторная защита обязательна по политике организации.</p>
-    <div v-if="loading && !state" class="security-loading" aria-label="Загрузка настроек безопасности"><span></span><span></span></div>
+    <p v-if="error" class="security-error" role="alert">{{ t(error) }}</p>
+    <p v-if="message" class="security-message" role="status">{{ t(message) }}</p>
+    <p v-if="enrollmentOnly || state?.enrollment_required" class="security-required" role="status">{{ t('Для доступа к панели подключите двухфакторную защиту. Эта сессия действует только для настройки 2FA и завершится через 10 минут.') }}</p>
+    <p v-else-if="state?.required" class="security-required">{{ t('Двухфакторная защита обязательна по политике организации.') }}</p>
+    <div v-if="loading && !state" class="security-loading" :aria-label="t('Загрузка настроек безопасности')"><span></span><span></span></div>
     <template v-if="state">
       <section class="security-section" aria-labelledby="totp-heading">
         <div class="security-row">
-          <div><h4 id="totp-heading">Двухфакторная защита <span class="security-status" :class="{ enabled: state.enabled }">{{ state.enabled ? 'Включена' : 'Не включена' }}</span></h4>
-            <p>{{ state.enabled ? `Осталось резервных кодов: ${state.recovery_codes_remaining}.` : 'Приложение аутентификации добавит одноразовый код к паролю.' }}</p>
+          <div><h4 id="totp-heading">{{ t('Двухфакторная защита') }} <span class="security-status" :class="{ enabled: state.enabled }">{{ state.enabled ? t('Включена') : t('Не включена') }}</span></h4>
+            <p>{{ state.enabled ? `Осталось резервных кодов: ${state.recovery_codes_remaining}.` : t('Приложение аутентификации добавит одноразовый код к паролю.') }}</p>
           </div>
-          <button v-if="!state.enabled && !setup && !action && !codes.length" type="button" :disabled="busy" @click="selectAction('setup')">Подключить</button>
+          <button v-if="!state.enabled && !setup && !action && !codes.length" type="button" :disabled="busy" @click="selectAction('setup')">{{ t('Подключить') }}</button>
         </div>
-        <p v-if="state.recovery_codes_need_regeneration && !codes.length" class="security-error">Резервные коды отсутствуют. Создайте новые, чтобы сохранить доступ при потере приложения.</p>
+        <p v-if="state.recovery_codes_need_regeneration && !codes.length" class="security-error">{{ t('Резервные коды отсутствуют. Создайте новые, чтобы сохранить доступ при потере приложения.') }}</p>
         <div v-if="state.enabled && !action && !codes.length" class="security-actions">
-          <button type="button" :disabled="busy" @click="selectAction('regenerate')">Заменить резервные коды</button>
-          <button v-if="!state.required" type="button" class="security-danger" :disabled="busy" @click="selectAction('disable')">Отключить защиту</button>
+          <button type="button" :disabled="busy" @click="selectAction('regenerate')">{{ t('Заменить резервные коды') }}</button>
+          <button v-if="!state.required" type="button" class="security-danger" :disabled="busy" @click="selectAction('disable')">{{ t('Отключить защиту') }}</button>
         </div>
         <form v-if="action" class="security-proof" @submit.prevent="submitAction">
-          <p>{{ action === 'setup' ? 'Подтвердите текущий пароль, чтобы получить QR-код.' : action === 'disable' ? 'Для отключения введите пароль и код. Остальные сессии будут завершены.' : 'Старые резервные коды перестанут работать. Остальные сессии будут завершены.' }}</p>
-          <label for="security-password">Текущий пароль</label>
+          <p>{{ action === 'setup' ? t('Подтвердите текущий пароль, чтобы получить QR-код.') : action === 'disable' ? t('Для отключения введите пароль и код. Остальные сессии будут завершены.') : t('Старые резервные коды перестанут работать. Остальные сессии будут завершены.') }}</p>
+          <label for="security-password">{{ t('Текущий пароль') }}</label>
           <input id="security-password" v-model="password" type="password" autocomplete="current-password" required maxlength="1024" :disabled="busy">
           <template v-if="state.enabled">
-            <label for="security-factor">Код из приложения или резервный код</label>
+            <label for="security-factor">{{ t('Код из приложения или резервный код') }}</label>
             <input id="security-factor" v-model="factor" autocomplete="one-time-code" required maxlength="32" :disabled="busy">
-            <small>Если код уже использовался, дождитесь следующего.</small>
+            <small>{{ t('Если код уже использовался, дождитесь следующего.') }}</small>
           </template>
-          <div class="security-actions"><button type="submit" class="primary" :disabled="busy">{{ busy ? 'Проверяем…' : action === 'setup' ? 'Продолжить' : 'Подтвердить' }}</button><button type="button" :disabled="busy" @click="cancelAction">Отмена</button></div>
+          <div class="security-actions"><button type="submit" class="primary" :disabled="busy">{{ busy ? t('Проверяем…') : action === 'setup' ? t('Продолжить') : t('Подтвердить') }}</button><button type="button" :disabled="busy" @click="cancelAction">{{ t('Отмена') }}</button></div>
         </form>
         <div v-if="setup" class="security-setup">
-          <div><h4>Добавьте учётную запись в приложение</h4><p>Отсканируйте QR-код или введите ключ вручную. Затем подтвердите шестизначный код. Настройка действует 5 минут.</p>
-            <label for="security-secret">Ключ настройки</label><input id="security-secret" :value="setup.secret" readonly class="security-secret" autocomplete="off" @focus="($event.target as HTMLInputElement).select()">
+          <div><h4>{{ t('Добавьте учётную запись в приложение') }}</h4><p>{{ t('Отсканируйте QR-код или введите ключ вручную. Затем подтвердите шестизначный код. Настройка действует 5 минут.') }}</p>
+            <label for="security-secret">{{ t('Ключ настройки') }}</label><input id="security-secret" :value="setup.secret" readonly class="security-secret" autocomplete="off" @focus="($event.target as HTMLInputElement).select()">
           </div>
-          <img :src="setup.qr_image" width="192" height="192" alt="QR-код для добавления учётной записи в приложение аутентификации">
-          <form class="security-confirm" @submit.prevent="confirmSetup"><label for="security-confirm-code">Код из приложения</label><input id="security-confirm-code" v-model="confirmationCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" :disabled="busy"><div class="security-actions"><button type="submit" class="primary" :disabled="busy">{{ busy ? 'Подключаем…' : 'Включить защиту' }}</button><button type="button" :disabled="busy" @click="cancelAction">Отмена</button></div></form>
+          <img :src="setup.qr_image" width="192" height="192" :alt="t('QR-код для добавления учётной записи в приложение аутентификации')">
+          <form class="security-confirm" @submit.prevent="confirmSetup"><label for="security-confirm-code">{{ t('Код из приложения') }}</label><input id="security-confirm-code" v-model="confirmationCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required placeholder="000000" :disabled="busy"><div class="security-actions"><button type="submit" class="primary" :disabled="busy">{{ busy ? t('Подключаем…') : t('Включить защиту') }}</button><button type="button" :disabled="busy" @click="cancelAction">{{ t('Отмена') }}</button></div></form>
         </div>
         <div v-if="codes.length" class="security-recovery" aria-labelledby="recovery-heading">
-          <h4 id="recovery-heading">Сохраните резервные коды</h4><p>Они помогут войти при потере приложения. Каждый код действует один раз. После закрытия этого блока посмотреть коды снова нельзя.</p>
+          <h4 id="recovery-heading">{{ t('Сохраните резервные коды') }}</h4><p>{{ t('Они помогут войти при потере приложения. Каждый код действует один раз. После закрытия этого блока посмотреть коды снова нельзя.') }}</p>
           <ul class="recovery-codes"><li v-for="code in codes" :key="code"><code>{{ code }}</code></li></ul>
-          <div class="security-actions"><button type="button" @click="downloadCodes">Скачать коды</button></div>
-          <label class="security-check"><input v-model="savedCodes" type="checkbox">Я сохранил коды отдельно от пароля</label>
-          <button type="button" class="primary" :disabled="!savedCodes" @click="codes = []; savedCodes = false">Закрыть коды</button>
+          <div class="security-actions"><button type="button" @click="downloadCodes">{{ t('Скачать коды') }}</button></div>
+          <label class="security-check"><input v-model="savedCodes" type="checkbox">{{ t('Я сохранил коды отдельно от пароля') }}</label>
+          <button type="button" class="primary" :disabled="!savedCodes" @click="codes = []; savedCodes = false">{{ t('Закрыть коды') }}</button>
         </div>
       </section>
       <section v-if="!enrollmentOnly" class="security-section" aria-labelledby="sessions-heading">
-        <div class="security-row"><div><h4 id="sessions-heading">Активные сессии</h4><p>Завершите доступ с устройств, которыми больше не пользуетесь.</p></div><button v-if="sessions.some(row => !row.current)" type="button" :disabled="busy" @click="revokeTarget = 'others'">Завершить остальные</button></div>
-        <div v-if="revokeTarget" class="security-revoke-confirm"><p>{{ revokeTarget === 'others' ? 'Все сессии, кроме этой, будут завершены.' : sessions.find(row => row.id === revokeTarget)?.current ? 'Эта сессия завершится. Понадобится войти снова.' : 'Устройство потеряет доступ к панели.' }}</p><div class="security-actions"><button type="button" class="security-danger" :disabled="busy" @click="revoke(revokeTarget)">{{ busy ? 'Завершаем…' : 'Завершить доступ' }}</button><button type="button" :disabled="busy" @click="revokeTarget = ''">Отмена</button></div></div>
-        <p v-if="!sessions.length" class="security-empty">Активные сессии не найдены. Обновите список или войдите снова.</p>
-        <ul class="security-sessions"><li v-for="session in sessions" :key="session.id"><div class="session-info"><strong>{{ session.current ? 'Текущая сессия' : session.ip || 'Адрес неизвестен' }}</strong><span v-if="session.current && session.ip">{{ session.ip }}</span><span class="session-agent">{{ session.user_agent || 'Данные браузера недоступны' }}</span><span class="session-dates">Вход: {{ formatTime(session.created_at) }} · Активность: {{ formatTime(session.last_seen_at) }}</span></div><button type="button" :disabled="busy" :aria-label="session.current ? 'Завершить текущую сессию' : `Завершить сессию ${session.ip || session.id}`" @click="revokeTarget = session.id">Завершить</button></li></ul>
+        <div class="security-row"><div><h4 id="sessions-heading">{{ t('Активные сессии') }}</h4><p>{{ t('Завершите доступ с устройств, которыми больше не пользуетесь.') }}</p></div><button v-if="sessions.some(row => !row.current)" type="button" :disabled="busy" @click="revokeTarget = 'others'">{{ t('Завершить остальные') }}</button></div>
+        <div v-if="revokeTarget" class="security-revoke-confirm"><p>{{ revokeTarget === 'others' ? t('Все сессии, кроме этой, будут завершены.') : sessions.find(row => row.id === revokeTarget)?.current ? t('Эта сессия завершится. Понадобится войти снова.') : t('Устройство потеряет доступ к панели.') }}</p><div class="security-actions"><button type="button" class="security-danger" :disabled="busy" @click="revoke(revokeTarget)">{{ busy ? t('Завершаем…') : t('Завершить доступ') }}</button><button type="button" :disabled="busy" @click="revokeTarget = ''">{{ t('Отмена') }}</button></div></div>
+        <p v-if="!sessions.length" class="security-empty">{{ t('Активные сессии не найдены. Обновите список или войдите снова.') }}</p>
+        <ul class="security-sessions"><li v-for="session in sessions" :key="session.id"><div class="session-info"><strong>{{ session.current ? t('Текущая сессия') : session.ip || t('Адрес неизвестен') }}</strong><span v-if="session.current && session.ip">{{ session.ip }}</span><span class="session-agent">{{ session.user_agent || t('Данные браузера недоступны') }}</span><span class="session-dates">{{ t('Вход:') }} {{ formatTime(session.created_at) }} {{ t('· Активность:') }} {{ formatTime(session.last_seen_at) }}</span></div><button type="button" :disabled="busy" :aria-label="session.current ? t('Завершить текущую сессию') : `Завершить сессию ${session.ip || session.id}`" @click="revokeTarget = session.id">{{ t('Завершить') }}</button></li></ul>
       </section>
     </template>
   </section>

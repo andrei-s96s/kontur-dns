@@ -93,9 +93,9 @@ const latencyGt = computed(() => {
 const historyFilters = computed(() => {
   const params = rangeParams.value
   const filters: string[] = []
-  if (params.get('client')) filters.push('Клиент: ' + params.get('client'))
-  if (params.get('domain')) filters.push('Домен: ' + params.get('domain'))
-  if (params.get('qtype')) filters.push('Тип: ' + params.get('qtype'))
+  if (params.get('client')) filters.push(t('Клиент: ') + params.get('client'))
+  if (params.get('domain')) filters.push(t('Домен: ') + params.get('domain'))
+  if (params.get('qtype')) filters.push(t('Тип: ') + params.get('qtype'))
   if (params.get('rcode')) filters.push(t('Код ответа: ') + params.get('rcode'))
   if (latencyGt.value != null) filters.push(t('Задержка') + ' > ' + latencyGt.value + t(' мс'))
   if (params.get('upstream')) filters.push('Upstream: ' + params.get('upstream'))
@@ -103,8 +103,8 @@ const historyFilters = computed(() => {
     'packet-cache': 'Пакетный кэш', 'dns-cache': 'DNS-кэш или локальный ответ',
     upstream: 'Внешний DNS', policy: 'Блокировка политикой',
   }
-  if (params.get('source')) filters.push('Источник: ' + (sourceNames[params.get('source')!] ?? params.get('source')))
-  if (params.get('blocked') === 'true') filters.push('Только блокировки')
+  if (params.get('source')) filters.push(t('Источник: ') + t(sourceNames[params.get('source')!] ?? params.get('source') ?? ''))
+  if (params.get('blocked') === 'true') filters.push(t('Только блокировки'))
   return filters
 })
 const filterFields = computed(() => props.kind === 'queries' ? [
@@ -129,10 +129,17 @@ function addCondition() {
   conditions.value.push({ id: nextCondition++, field: filterFields.value[0][0], operator: 'contains', value: '' })
 }
 
+function auditActionLabel(action: string) {
+  for (const prefix of ['Отзыв доступа реплики DNS ', 'Доставка DNS-событий реплики · ']) {
+    if (action.startsWith(prefix)) return t(prefix) + action.slice(prefix.length)
+  }
+  return t(action)
+}
+
 function matchesCondition(row: Entry, condition: Condition) {
   const term = condition.value.trim().toLocaleLowerCase('ru-RU')
   const values: Record<string, unknown> = {
-    name: row.name, client: row.client, sensor: row.sensor, client_group: clientGroup(row), qtype: row.qtype, rcode: row.rcode, action: row.action,
+    name: row.name, client: row.client, sensor: row.sensor, client_group: clientGroup(row), qtype: row.qtype, rcode: row.rcode, action: props.kind === 'audit' && row.action ? [row.action, auditActionLabel(row.action)] : row.action,
     rule: verdict(row), category: categories(row), upstream: row.upstream_servers,
     source: responseSource(row), transport: row.transport, answer: row.answers?.map(answer => answer.data),
     latency: row.latency_ms, actor: row.actor, status: row.status, date: auditTimestamp(row.time),
@@ -155,7 +162,8 @@ const lines = computed(() => {
   if (isHistory.value) return entries.value
   const term = search.value.trim().toLowerCase()
   return entries.value.filter(row =>
-    (!term || JSON.stringify(row).toLowerCase().includes(term)) &&
+    (!term || JSON.stringify(row).toLowerCase().includes(term) ||
+      (props.kind === 'audit' && auditActionLabel(row.action || '').toLowerCase().includes(term))) &&
     activeConditions.value.every(condition => matchesCondition(row, condition)),
   )
 })
@@ -434,10 +442,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="panel" aria-label="Журнал">
+  <section class="panel" :aria-label="t('Журнал')">
     <div v-if="range" class="panel-heading journal-period">
       <div>
-        <h2>{{ t(rangeParams.get('blocked') === 'true' ? 'Блокировки за интервал' : 'Запросы за интервал') }}</h2>
+        <h2>{{ t(rangeParams.get('blocked') === 'true' ? t('Блокировки за интервал') : t('Запросы за интервал')) }}</h2>
         <p>{{ historyInterval }}</p>
         <div v-if="historyFilters.length" class="active-filter-list" :aria-label="t('Активные фильтры')">
           <span v-for="filter in historyFilters" :key="filter">{{ filter }}</span>
@@ -448,35 +456,35 @@ onUnmounted(() => {
         <a href="/queries">{{ t('Последние запросы') }}</a>
       </div>
     </div>
-    <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
+    <p v-if="!canRead" class="empty-state">{{ t('Для просмотра журнала нужно соответствующее разрешение роли.') }}</p>
     <template v-else>
       <label class="journal-search">{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
       <div class="journal-toolbar">
-        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : 'действий' }}{{ isHistory ? ' на странице' : '' }}</span></p>
+        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : t('действий') }}{{ isHistory ? t(' на странице') : '' }}</span></p>
         <div class="controls">
           <template v-if="kind === 'queries' && !range">
             <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">{{ t('Последние') }}</button>
             <button type="button" :aria-pressed="isHistory" @click="setMode('history')">{{ t('История') }}</button>
           </template>
-          <label v-if="isHistory && !range" class="journal-select">Период
+          <label v-if="isHistory && !range" class="journal-select">{{ t('Период') }}
             <select v-model.number="historyDays">
               <option :value="1">{{ t('24 часа') }}</option><option :value="7">{{ t('7 дней') }}</option>
               <option :value="30">{{ t('30 дней') }}</option><option :value="90">{{ t('Весь доступный период') }}</option>
             </select>
           </label>
-          <label v-if="isHistory" class="journal-select">На странице
+          <label v-if="isHistory" class="journal-select">{{ t('На странице') }}
             <select v-model.number="pageSize"><option :value="20">20</option><option :value="50">50</option><option :value="100">100</option></select>
           </label>
           <details class="journal-filter-menu">
             <summary>{{ t('Фильтры') }}<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
             <div class="journal-filter-popover">
               <div v-for="(condition, index) in conditions" :key="condition.id" class="journal-condition">
-                <label>Поле
+                <label>{{ t('Поле') }}
                   <select v-model="condition.field" @change="condition.operator = 'contains'">
-                    <option v-for="[key, label] in filterFields" :key="key" :value="key">{{ label }}</option>
+                    <option v-for="[key, label] in filterFields" :key="key" :value="key">{{ t(label) }}</option>
                   </select>
                 </label>
-                <label>Условие
+                <label>{{ t('Условие') }}
                   <select v-model="condition.operator">
                     <option value="contains">{{ t('Содержит') }}</option>
                     <option value="not-contains">{{ t('Не содержит') }}</option>
@@ -487,17 +495,17 @@ onUnmounted(() => {
                   </select>
                 </label>
                 <label>{{ t('Значение') }}<input v-model="condition.value" type="text" maxlength="253" :aria-invalid="invalidNumericCondition(condition)">
-                  <small v-if="invalidNumericCondition(condition)" class="field-hint">Введите число для применения условия.</small>
+                  <small v-if="invalidNumericCondition(condition)" class="field-hint">{{ t('Введите число для применения условия.') }}</small>
                 </label>
-                <button type="button" class="quiet" :aria-label="'Удалить условие ' + (index + 1)" @click="conditions.splice(index, 1)">Удалить</button>
+                <button type="button" class="quiet" :aria-label="t('Удалить условие ') + (index + 1)" @click="conditions.splice(index, 1)">{{ t('Удалить') }}</button>
               </div>
               <div class="journal-condition-actions">
                 <button type="button" :disabled="conditions.length >= (latencyGt == null ? 8 : 7)" @click="addCondition">{{ t('Добавить условие') }}</button>
                 <button v-if="search || conditions.length" type="button" class="quiet" @click="search = ''; conditions = []">{{ t('Сбросить') }}</button>
               </div>
-              <p v-if="isHistory" class="field-hint">Условия применяются к сохранённой истории. Данные ответа и транспорт доступны в оперативном журнале.</p>
-              <p v-else-if="kind === 'queries'" class="field-hint">Поиск в последних запросах охватывает текущую выборку. Для поиска за период откройте историю.</p>
-              <p v-else-if="conditions.length" class="field-hint">Условия применяются к загруженным событиям.</p>
+              <p v-if="isHistory" class="field-hint">{{ t('Условия применяются к сохранённой истории. Данные ответа и транспорт доступны в оперативном журнале.') }}</p>
+              <p v-else-if="kind === 'queries'" class="field-hint">{{ t('Поиск в последних запросах охватывает текущую выборку. Для поиска за период откройте историю.') }}</p>
+              <p v-else-if="conditions.length" class="field-hint">{{ t('Условия применяются к загруженным событиям.') }}</p>
             </div>
           </details>
           <button v-if="kind === 'queries'" type="button" :disabled="failed || loading || !enabled || !lines.length" @click="exportQueries">{{ isHistory ? t('CSV этой страницы') : t('Скачать CSV') }}</button>
@@ -506,8 +514,8 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="journal-meta" :class="{ 'journal-meta-stable': kind === 'queries' }">
-      <p v-if="updatedAt" class="field-hint">Обновлено {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)">{{ t(' · Автообновление приостановлено') }}</template></p>
-      <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
+      <p v-if="updatedAt" class="field-hint">{{ t('Обновлено') }} {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)">{{ t(' · Автообновление приостановлено') }}</template></p>
+      <p v-if="truncated && !failed" class="field-hint" role="status">{{ t('Показаны последние') }} {{ entries.length }} {{ t('записей интервала. Поиск и CSV работают по этой выборке.') }}</p>
       </div>
       <template v-if="kind !== 'queries'">
       <p v-if="failed" class="empty-state" role="status">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse.') : t('Не удалось загрузить журнал.') }}</p>
@@ -558,11 +566,11 @@ onUnmounted(() => {
                 <span v-if="!categories(row).length && !verdict(row)" class="muted">{{ t('Без совпадений') }}</span>
               </td>
               <td><strong>{{ row.rcode }}</strong><small v-if="row.answers?.length" class="journal-subline answer-preview"><code>{{ row.answers[0].data }}</code><span v-if="row.answers.length > 1"> +{{ row.answers.length - 1 }}</span></small></td>
-              <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ t(responseSource(row)) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
+              <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ t(responseSource(row)) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} {{ t('сервера') }}</small></td>
               <td>{{ latency(row) }}</td>
             </template><template v-else>
               <td><time :datetime="typeof row.time === 'string' ? row.time : undefined">{{ auditTimestamp(row.time) }}</time></td>
-              <td>{{ row.actor }}</td><td>{{ row.action }}</td><td>{{ row.status }}</td>
+              <td>{{ row.actor }}</td><td>{{ auditActionLabel(row.action || '') }}</td><td>{{ row.status }}</td>
             </template>
           </tr></template></tbody>
         </table>
@@ -577,7 +585,7 @@ onUnmounted(() => {
       <template v-if="clientRow">
         <header class="query-detail-heading">
           <div class="query-detail-title-block">
-            <h2 id="client-detail-title">Клиент {{ clientRow.client }}</h2>
+            <h2 id="client-detail-title">{{ t('Клиент') }} {{ clientRow.client }}</h2>
             <p v-if="clientGroup(clientRow)" class="detail-client">{{ t('Группа в выбранном запросе: ') }}{{ clientGroup(clientRow) }}</p>
           </div>
           <button class="detail-close" type="button" :aria-label="t('Закрыть карточку клиента')" autofocus @click="clientDialog?.close()">×</button>

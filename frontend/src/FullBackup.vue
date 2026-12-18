@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { computed, onBeforeUnmount, ref } from 'vue'
 
 const props = defineProps<{ canManage: boolean }>()
@@ -31,7 +32,7 @@ const error = ref('')
 const message = ref('')
 const completed = ref(false)
 const selectedName = ref('')
-const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
+const date = { format: (value: Date) => new Intl.DateTimeFormat(locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(value) }
 const previewSettings = computed(() => preview.value ? JSON.stringify({ dns: preview.value.dns,
   roles: preview.value.roles, security_policy: preview.value.security_policy,
   clickhouse: preview.value.clickhouse, integrations: preview.value.integrations }, null, 2) : '')
@@ -155,51 +156,51 @@ onBeforeUnmount(() => { passphrase.value = repeatPassphrase.value = ''; clearPro
 <template>
   <section class="panel full-backup" aria-labelledby="full-backup-title" :aria-busy="busy">
     <div class="panel-heading">
-      <div><h2 id="full-backup-title">Полная зашифрованная копия</h2>
-        <p>Настройки DNS, пользователи, роли, политика безопасности, двухфакторная защита и подключения.</p>
+      <div><h2 id="full-backup-title">{{ t('Полная зашифрованная копия') }}</h2>
+        <p>{{ t('Настройки DNS, пользователи, роли, политика безопасности, двухфакторная защита и подключения.') }}</p>
       </div><span class="encryption-label">AES-256-GCM</span>
     </div>
-    <p class="field-hint">Копия содержит секреты подключений и защищена отдельным паролем. Журналы, активные сеансы и ключи сервера в неё не входят.</p>
-    <p v-if="!canManage" class="field-hint">Для работы с полной копией нужны права управления пользователями, ролями и безопасностью.</p>
-    <p v-if="error" class="backup-feedback error" role="alert">{{ error }}</p>
-    <p v-if="message" class="backup-feedback success" role="status">{{ message }}</p>
-    <a v-if="completed" class="login-link" href="/login">Войти в панель</a>
+    <p class="field-hint">{{ t('Копия содержит секреты подключений и защищена отдельным паролем. Журналы, активные сеансы и ключи сервера в неё не входят.') }}</p>
+    <p v-if="!canManage" class="field-hint">{{ t('Для работы с полной копией нужны права управления пользователями, ролями и безопасностью.') }}</p>
+    <p v-if="error" class="backup-feedback error" role="alert">{{ t(error) }}</p>
+    <p v-if="message" class="backup-feedback success" role="status">{{ t(message) }}</p>
+    <a v-if="completed" class="login-link" href="/login">{{ t('Войти в панель') }}</a>
     <template v-else-if="canManage">
-      <div class="backup-modes" role="group" aria-label="Действие с полной копией">
-        <button type="button" :aria-pressed="mode === 'export'" :disabled="busy" @click="reset('export')">Создать копию</button>
-        <button type="button" :aria-pressed="mode === 'restore'" :disabled="busy" @click="reset('restore')">Восстановить из файла</button>
+      <div class="backup-modes" role="group" :aria-label="t('Действие с полной копией')">
+        <button type="button" :aria-pressed="mode === 'export'" :disabled="busy" @click="reset('export')">{{ t('Создать копию') }}</button>
+        <button type="button" :aria-pressed="mode === 'restore'" :disabled="busy" @click="reset('restore')">{{ t('Восстановить из файла') }}</button>
       </div>
       <form v-if="mode === 'export'" @submit.prevent="download">
         <div class="backup-fields">
-          <label>Пароль новой копии<input v-model="passphrase" aria-label="Пароль новой копии" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required :disabled="busy"><small>Не менее 12 символов. Этот пароль понадобится при восстановлении.</small></label>
-          <label>Повторите пароль копии<input v-model="repeatPassphrase" aria-label="Повторите пароль копии" type="password" autocomplete="new-password" maxlength="1024" required :disabled="busy"><small v-if="repeatPassphrase && repeatPassphrase !== passphrase" class="error">Пароли не совпадают.</small></label>
-          <label>Текущий пароль учётной записи<input v-model="currentPassword" aria-label="Текущий пароль учётной записи" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
-          <label>Код 2FA или код восстановления<input v-model="code" aria-label="Код 2FA или код восстановления" type="text" autocomplete="one-time-code" maxlength="128" spellcheck="false" :disabled="busy"><small>Заполните, если у вашей учётной записи включена 2FA.</small></label>
+          <label>{{ t('Пароль новой копии') }}<input v-model="passphrase" :aria-label="t('Пароль новой копии')" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required :disabled="busy"><small>{{ t('Не менее 12 символов. Этот пароль понадобится при восстановлении.') }}</small></label>
+          <label>{{ t('Повторите пароль копии') }}<input v-model="repeatPassphrase" :aria-label="t('Повторите пароль копии')" type="password" autocomplete="new-password" maxlength="1024" required :disabled="busy"><small v-if="repeatPassphrase && repeatPassphrase !== passphrase" class="error">{{ t('Пароли не совпадают.') }}</small></label>
+          <label>{{ t('Текущий пароль учётной записи') }}<input v-model="currentPassword" :aria-label="t('Текущий пароль учётной записи')" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
+          <label>{{ t('Код 2FA или код восстановления') }}<input v-model="code" :aria-label="t('Код 2FA или код восстановления')" type="text" autocomplete="one-time-code" maxlength="128" spellcheck="false" :disabled="busy"><small>{{ t('Заполните, если у вашей учётной записи включена 2FA.') }}</small></label>
         </div>
-        <div class="form-footer"><button class="primary" type="submit" :disabled="!exportReady">{{ busy ? 'Создаём копию…' : 'Скачать зашифрованную копию' }}</button></div>
+        <div class="form-footer"><button class="primary" type="submit" :disabled="!exportReady">{{ busy ? t('Создаём копию…') : t('Скачать зашифрованную копию') }}</button></div>
       </form>
       <form v-else @submit.prevent="preview ? restore() : validate()">
         <div class="backup-fields">
-          <label>Зашифрованная копия<input aria-label="Зашифрованная копия" type="file" accept=".json,application/json" :disabled="busy" @change="selectFile"><small>{{ selectedName || 'Файл .encrypted.json, до 64 МБ.' }}</small></label>
-          <label>Пароль копии<input v-model="passphrase" aria-label="Пароль копии" type="password" autocomplete="off" maxlength="1024" required :disabled="busy" @input="clearPreview"><small>Пароль, заданный при создании этой копии.</small></label>
+          <label>{{ t('Зашифрованная копия') }}<input :aria-label="t('Зашифрованная копия')" type="file" accept=".json,application/json" :disabled="busy" @change="selectFile"><small>{{ selectedName || t('Файл .encrypted.json, до 64 МБ.') }}</small></label>
+          <label>{{ t('Пароль копии') }}<input v-model="passphrase" :aria-label="t('Пароль копии')" type="password" autocomplete="off" maxlength="1024" required :disabled="busy" @input="clearPreview"><small>{{ t('Пароль, заданный при создании этой копии.') }}</small></label>
         </div>
-        <div v-if="!preview" class="form-footer"><button type="submit" :disabled="busy || !file || !passphrase">{{ busy ? 'Проверяем копию…' : 'Проверить содержимое' }}</button></div>
+        <div v-if="!preview" class="form-footer"><button type="submit" :disabled="busy || !file || !passphrase">{{ busy ? t('Проверяем копию…') : t('Проверить содержимое') }}</button></div>
         <div v-else class="full-preview">
-          <h3>Проверка перед восстановлением</h3>
-          <p>Копия от {{ date.format(new Date(preview.created_at)) }}. Она заменит текущую конфигурацию.</p>
-          <dl class="backup-summary"><div><dt>Локальных пользователей</dt><dd>{{ preview.summary.users }}</dd></div><div><dt>Учётных записей каталога</dt><dd>{{ preview.summary.directory_users }}</dd></div><div><dt>Своих ролей</dt><dd>{{ preview.summary.custom_roles }}</dd></div><div><dt>Учётных записей с 2FA</dt><dd>{{ preview.summary.mfa_accounts }}</dd></div></dl>
-          <div v-if="preview.dns_changes.length" class="backup-table-wrap"><table><thead><tr><th>Настройки DNS</th><th>Сейчас</th><th>В копии</th></tr></thead><tbody><tr v-for="change in preview.dns_changes" :key="change.key"><th scope="row">{{ change.label }}</th><td>{{ change.before }}</td><td>{{ change.after }}</td></tr></tbody></table></div>
-          <p v-else class="field-hint">Настройки DNS совпадают с текущими.</p>
-          <details><summary>Пользователи в копии</summary><ul class="preview-users"><li v-for="user in preview.users" :key="user.username"><strong>{{ user.username }}</strong><span>{{ user.role }} · {{ user.active ? 'Активен' : 'Отключён' }}</span></li></ul></details>
-          <details><summary>Посмотреть настройки из копии</summary><pre>{{ previewSettings }}</pre></details>
-          <p class="field-hint">После применения DNS все сеансы завершатся. Понадобится пароль пользователя и его 2FA из копии. При ошибке применения прежняя конфигурация будет возвращена.</p>
-          <p v-if="preview.summary.mfa_accounts" class="field-hint">Коды восстановления 2FA из копии будут сброшены. После входа создайте новые коды в настройках своего профиля.</p>
+          <h3>{{ t('Проверка перед восстановлением') }}</h3>
+          <p>{{ t('Копия от') }} {{ date.format(new Date(preview.created_at)) }}{{ t('. Она заменит текущую конфигурацию.') }}</p>
+          <dl class="backup-summary"><div><dt>{{ t('Локальных пользователей') }}</dt><dd>{{ preview.summary.users }}</dd></div><div><dt>{{ t('Учётных записей каталога') }}</dt><dd>{{ preview.summary.directory_users }}</dd></div><div><dt>{{ t('Своих ролей') }}</dt><dd>{{ preview.summary.custom_roles }}</dd></div><div><dt>{{ t('Учётных записей с 2FA') }}</dt><dd>{{ preview.summary.mfa_accounts }}</dd></div></dl>
+          <div v-if="preview.dns_changes.length" class="backup-table-wrap"><table><thead><tr><th>{{ t('Настройки DNS') }}</th><th>{{ t('Сейчас') }}</th><th>{{ t('В копии') }}</th></tr></thead><tbody><tr v-for="change in preview.dns_changes" :key="change.key"><th scope="row">{{ t(change.label) }}</th><td>{{ change.before }}</td><td>{{ change.after }}</td></tr></tbody></table></div>
+          <p v-else class="field-hint">{{ t('Настройки DNS совпадают с текущими.') }}</p>
+          <details><summary>{{ t('Пользователи в копии') }}</summary><ul class="preview-users"><li v-for="user in preview.users" :key="user.username"><strong>{{ user.username }}</strong><span>{{ user.role }} · {{ user.active ? t('Активен') : t('Отключён') }}</span></li></ul></details>
+          <details><summary>{{ t('Посмотреть настройки из копии') }}</summary><pre>{{ previewSettings }}</pre></details>
+          <p class="field-hint">{{ t('После применения DNS все сеансы завершатся. Понадобится пароль пользователя и его 2FA из копии. При ошибке применения прежняя конфигурация будет возвращена.') }}</p>
+          <p v-if="preview.summary.mfa_accounts" class="field-hint">{{ t('Коды восстановления 2FA из копии будут сброшены. После входа создайте новые коды в настройках своего профиля.') }}</p>
           <div class="backup-fields proof-fields">
-            <label>Текущий пароль учётной записи<input v-model="currentPassword" aria-label="Текущий пароль учётной записи" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
-            <label>Код 2FA или код восстановления<input v-model="code" aria-label="Код 2FA или код восстановления" type="text" autocomplete="one-time-code" maxlength="128" spellcheck="false" :disabled="busy"><small>Заполните, если у вашей учётной записи включена 2FA.</small></label>
+            <label>{{ t('Текущий пароль учётной записи') }}<input v-model="currentPassword" :aria-label="t('Текущий пароль учётной записи')" type="password" autocomplete="current-password" maxlength="1024" required :disabled="busy"></label>
+            <label>{{ t('Код 2FA или код восстановления') }}<input v-model="code" :aria-label="t('Код 2FA или код восстановления')" type="text" autocomplete="one-time-code" maxlength="128" spellcheck="false" :disabled="busy"><small>{{ t('Заполните, если у вашей учётной записи включена 2FA.') }}</small></label>
           </div>
-          <label class="backup-confirm"><input v-model="confirmed" type="checkbox" :disabled="busy" required><span>Подтверждаю замену настроек и учётных записей содержимым копии.</span></label>
-          <div class="form-footer"><button type="button" :disabled="busy" @click="clearPreview">Отменить</button><button type="submit" class="primary" :disabled="busy || !confirmed || !currentPassword">{{ busy ? 'Восстанавливаем и проверяем DNS…' : 'Восстановить полную копию' }}</button></div>
+          <label class="backup-confirm"><input v-model="confirmed" type="checkbox" :disabled="busy" required><span>{{ t('Подтверждаю замену настроек и учётных записей содержимым копии.') }}</span></label>
+          <div class="form-footer"><button type="button" :disabled="busy" @click="clearPreview">{{ t('Отменить') }}</button><button type="submit" class="primary" :disabled="busy || !confirmed || !currentPassword">{{ busy ? t('Восстанавливаем и проверяем DNS…') : t('Восстановить полную копию') }}</button></div>
         </div>
       </form>
     </template>

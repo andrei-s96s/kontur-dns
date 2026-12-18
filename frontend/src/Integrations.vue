@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, locale } from './locale'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 defineProps<{ canWrite: boolean }>()
@@ -125,7 +126,7 @@ function changeTransport() {
   if (!config.value) return
   if ([514, 6514].includes(config.value.siem.port)) config.value.siem.port = config.value.siem.transport === 'tls' ? 6514 : 514
 }
-function formattedDate(value?: string) { return value ? new Date(value).toLocaleString('ru-RU') : 'Ещё не было' }
+function formattedDate(value?: string) { return value ? new Date(value).toLocaleString(locale()) : t('Ещё не было') }
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 onMounted(async () => { await load(); if (active) timer = setInterval(() => { if (!document.hidden) void loadStatus() }, 10000) })
@@ -134,84 +135,84 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
 
 <template>
   <div class="integrations">
-    <p v-if="error" class="panel notice error" role="alert">{{ error }}</p>
-    <p v-if="message" class="panel notice success" role="status">{{ message }}</p>
-    <p v-if="loading" class="panel" role="status">Загружаем интеграции…</p>
+    <p v-if="error" class="panel notice error" role="alert">{{ t(error) }}</p>
+    <p v-if="message" class="panel notice success" role="status">{{ t(message) }}</p>
+    <p v-if="loading" class="panel" role="status">{{ t('Загружаем интеграции…') }}</p>
     <form v-if="config" @submit.prevent="save">
       <section class="panel integration-section" aria-labelledby="directory-title">
-        <div class="panel-heading"><div><h2 id="directory-title">Active Directory / LDAP</h2><p>Вход с учётной записью каталога. Доступ определяется первой подходящей группой в таблице.</p></div><span class="integration-state" :class="{ enabled: config.ldap.enabled }">{{ config.ldap.enabled ? 'Включён' : 'Отключён' }}</span></div>
+        <div class="panel-heading"><div><h2 id="directory-title">Active Directory / LDAP</h2><p>{{ t('Вход с учётной записью каталога. Доступ определяется первой подходящей группой в таблице.') }}</p></div><span class="integration-state" :class="{ enabled: config.ldap.enabled }">{{ config.ldap.enabled ? t('Включён') : t('Отключён') }}</span></div>
         <fieldset :disabled="busy || !canWrite">
-          <label class="check"><input v-model="config.ldap.enabled" type="checkbox">Разрешить вход через каталог</label>
+          <label class="check"><input v-model="config.ldap.enabled" type="checkbox">{{ t('Разрешить вход через каталог') }}</label>
           <div class="integration-grid">
-            <label>Тип каталога<select v-model="config.ldap.directory_type" @change="directoryType"><option value="active_directory">Active Directory</option><option value="ldap">LDAP</option></select></label>
-            <label>Сервер каталога<input v-model.trim="config.ldap.host" autocomplete="off" maxlength="253" placeholder="dc.corp.example" :required="config.ldap.enabled"></label>
-            <label>Защита соединения<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option></select></label>
-            <label>Порт<input v-model.number="config.ldap.port" type="number" min="1" max="65535" required></label>
-            <label>Базовый DN<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
-            <label>DN сервисной учётной записи<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
-            <div class="secret-field"><label>Пароль сервисной учётной записи<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">Удалить сохранённый пароль</label><small v-if="config.ldap.password_set">Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.</small></div>
-            <div class="secret-field"><label>Атрибут имени пользователя<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9-]{0,63}" required></label><small>Например, sAMAccountName для AD или uid для LDAP.</small></div>
-            <label class="wide">Фильтр поиска пользователя<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.</small></label>
+            <label>{{ t('Тип каталога') }}<select v-model="config.ldap.directory_type" @change="directoryType"><option value="active_directory">Active Directory</option><option value="ldap">LDAP</option></select></label>
+            <label>{{ t('Сервер каталога') }}<input v-model.trim="config.ldap.host" autocomplete="off" maxlength="253" placeholder="dc.corp.example" :required="config.ldap.enabled"></label>
+            <label>{{ t('Защита соединения') }}<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option></select></label>
+            <label>{{ t('Порт') }}<input v-model.number="config.ldap.port" type="number" min="1" max="65535" required></label>
+            <label>{{ t('Базовый DN') }}<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
+            <label>{{ t('DN сервисной учётной записи') }}<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
+            <div class="secret-field"><label>{{ t('Пароль сервисной учётной записи') }}<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">{{ t('Удалить сохранённый пароль') }}</label><small v-if="config.ldap.password_set">{{ t('Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.') }}</small></div>
+            <div class="secret-field"><label>{{ t('Атрибут имени пользователя') }}<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9-]{0,63}" required></label><small>{{ t('Например, sAMAccountName для AD или uid для LDAP.') }}</small></div>
+            <label class="wide">{{ t('Фильтр поиска пользователя') }}<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>{{ t('Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.') }}</small></label>
           </div>
-          <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">Учитывать вложенные группы Active Directory</label>
-          <details class="certificate"><summary>Сертификат центра сертификации LDAP</summary><label>CA в формате PEM<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.</p></details>
-          <div class="mapping-heading"><h3>Группы и роли</h3><button v-if="canWrite" type="button" :disabled="config.ldap.groups.length >= 64" @click="config.ldap.groups.push({ group_dn: '', role: roles[roles.length - 1]?.id ?? 'read-only' })">Добавить группу</button></div>
-          <div v-if="config.ldap.groups.length" class="integration-table-wrap"><table class="integration-table mapping-table"><thead><tr><th>DN группы · сверху вниз</th><th>Роль в панели</th><th aria-label="Действие"></th></tr></thead><tbody><tr v-for="(group, index) in config.ldap.groups" :key="index"><td><input v-model.trim="group.group_dn" :aria-label="'DN группы ' + (index + 1)" maxlength="1024" required></td><td><select v-model="group.role" :aria-label="'Роль группы ' + (index + 1)"><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></select></td><td><div class="row-actions"><button v-if="canWrite" type="button" :disabled="index === 0" :aria-label="'Поднять группу ' + (index + 1)" @click="config.ldap.groups.splice(index - 1, 0, config.ldap.groups.splice(index, 1)[0]!)">Выше</button><button v-if="canWrite" type="button" class="quiet" :aria-label="'Удалить группу ' + (index + 1)" @click="config.ldap.groups.splice(index, 1)">Удалить</button></div></td></tr></tbody></table></div>
-          <p v-else class="empty-state">Группы не добавлены. Для входа через каталог нужна хотя бы одна группа с ролью.</p>
-          <p>Пользователь без подходящей группы не получает доступ. Локальные учётные записи и резервный администратор проверяются отдельно.</p>
-          <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">Проверить подключение к каталогу</button><small>Проверка использует введённые параметры без сохранения.</small></div>
+          <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">{{ t('Учитывать вложенные группы Active Directory') }}</label>
+          <details class="certificate"><summary>{{ t('Сертификат центра сертификации LDAP') }}</summary><label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>{{ t('При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.') }}</p></details>
+          <div class="mapping-heading"><h3>{{ t('Группы и роли') }}</h3><button v-if="canWrite" type="button" :disabled="config.ldap.groups.length >= 64" @click="config.ldap.groups.push({ group_dn: '', role: roles[roles.length - 1]?.id ?? 'read-only' })">{{ t('Добавить группу') }}</button></div>
+          <div v-if="config.ldap.groups.length" class="integration-table-wrap"><table class="integration-table mapping-table"><thead><tr><th>{{ t('DN группы · сверху вниз') }}</th><th>{{ t('Роль в панели') }}</th><th :aria-label="t('Действие')"></th></tr></thead><tbody><tr v-for="(group, index) in config.ldap.groups" :key="index"><td><input v-model.trim="group.group_dn" :aria-label="t('DN группы ') + (index + 1)" maxlength="1024" required></td><td><select v-model="group.role" :aria-label="t('Роль группы ') + (index + 1)"><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></select></td><td><div class="row-actions"><button v-if="canWrite" type="button" :disabled="index === 0" :aria-label="t('Поднять группу ') + (index + 1)" @click="config.ldap.groups.splice(index - 1, 0, config.ldap.groups.splice(index, 1)[0]!)">{{ t('Выше') }}</button><button v-if="canWrite" type="button" class="quiet" :aria-label="t('Удалить группу ') + (index + 1)" @click="config.ldap.groups.splice(index, 1)">{{ t('Удалить') }}</button></div></td></tr></tbody></table></div>
+          <p v-else class="empty-state">{{ t('Группы не добавлены. Для входа через каталог нужна хотя бы одна группа с ролью.') }}</p>
+          <p>{{ t('Пользователь без подходящей группы не получает доступ. Локальные учётные записи и резервный администратор проверяются отдельно.') }}</p>
+          <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">{{ t('Проверить подключение к каталогу') }}</button><small>{{ t('Проверка использует введённые параметры без сохранения.') }}</small></div>
         </fieldset>
       </section>
 
       <section class="panel integration-section" aria-labelledby="siem-title">
-        <div class="panel-heading"><div><h2 id="siem-title">SIEM / Syslog</h2><p>События DNS, журнал действий и переходы состояния оповещений в RFC 5424 с JSON-содержимым.</p></div><span class="integration-state" :class="{ enabled: config.siem.enabled }">{{ config.siem.enabled ? 'Включён' : 'Отключён' }}</span></div>
+        <div class="panel-heading"><div><h2 id="siem-title">SIEM / Syslog</h2><p>{{ t('События DNS, журнал действий и переходы состояния оповещений в RFC 5424 с JSON-содержимым.') }}</p></div><span class="integration-state" :class="{ enabled: config.siem.enabled }">{{ config.siem.enabled ? t('Включён') : t('Отключён') }}</span></div>
         <fieldset :disabled="busy || !canWrite">
-          <label class="check"><input v-model="config.siem.enabled" type="checkbox">Отправлять события во внешнюю систему</label>
-          <div class="integration-grid siem-grid"><label>Получатель<input v-model.trim="config.siem.host" maxlength="253" autocomplete="off" placeholder="siem.corp.example" :required="config.siem.enabled"></label><label>Транспорт<select v-model="config.siem.transport" @change="changeTransport"><option value="tls">TLS</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label><label>Порт<input v-model.number="config.siem.port" type="number" min="1" max="65535" required></label></div>
-          <div class="event-options"><label class="check"><input v-model="config.siem.dns_events" type="checkbox">DNS-запросы</label><label class="check"><input v-model="config.siem.audit_events" type="checkbox">Действия пользователей</label><label class="check"><input v-model="config.siem.alert_events" type="checkbox">Оповещения</label></div>
-          <details v-if="config.siem.transport === 'tls'" class="certificate"><summary>Сертификат центра сертификации SIEM</summary><label>CA в формате PEM<textarea v-model.trim="config.siem.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>При пустом поле используются системные доверенные CA. Имя получателя и сертификат проверяются всегда.</p></details>
-          <p v-if="config.siem.transport !== 'tls'" class="transport-note">{{ config.siem.transport === 'udp' ? 'UDP не шифрует события и не подтверждает доставку.' : 'TCP передаёт события без шифрования.' }} Для защищённой передачи выберите TLS.</p>
-          <p>TCP и TLS используют framing по длине сообщения. При сетевой ошибке очередь повторяет отправку; получатель может увидеть повтор с тем же event_id.</p>
-          <div class="section-actions"><button v-if="canWrite" type="button" :disabled="!config.siem.host" @click="test('siem')">Отправить тестовое событие</button><small>Только тест отправляется сразу, даже если экспорт ещё отключён.</small></div>
+          <label class="check"><input v-model="config.siem.enabled" type="checkbox">{{ t('Отправлять события во внешнюю систему') }}</label>
+          <div class="integration-grid siem-grid"><label>{{ t('Получатель') }}<input v-model.trim="config.siem.host" maxlength="253" autocomplete="off" placeholder="siem.corp.example" :required="config.siem.enabled"></label><label>{{ t('Транспорт') }}<select v-model="config.siem.transport" @change="changeTransport"><option value="tls">TLS</option><option value="tcp">TCP</option><option value="udp">UDP</option></select></label><label>{{ t('Порт') }}<input v-model.number="config.siem.port" type="number" min="1" max="65535" required></label></div>
+          <div class="event-options"><label class="check"><input v-model="config.siem.dns_events" type="checkbox">{{ t('DNS-запросы') }}</label><label class="check"><input v-model="config.siem.audit_events" type="checkbox">{{ t('Действия пользователей') }}</label><label class="check"><input v-model="config.siem.alert_events" type="checkbox">{{ t('Оповещения') }}</label></div>
+          <details v-if="config.siem.transport === 'tls'" class="certificate"><summary>{{ t('Сертификат центра сертификации SIEM') }}</summary><label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.siem.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>{{ t('При пустом поле используются системные доверенные CA. Имя получателя и сертификат проверяются всегда.') }}</p></details>
+          <p v-if="config.siem.transport !== 'tls'" class="transport-note">{{ config.siem.transport === 'udp' ? t('UDP не шифрует события и не подтверждает доставку.') : t('TCP передаёт события без шифрования.') }} {{ t('Для защищённой передачи выберите TLS.') }}</p>
+          <p>{{ t('TCP и TLS используют framing по длине сообщения. При сетевой ошибке очередь повторяет отправку; получатель может увидеть повтор с тем же event_id.') }}</p>
+          <div class="section-actions"><button v-if="canWrite" type="button" :disabled="!config.siem.host" @click="test('siem')">{{ t('Отправить тестовое событие') }}</button><small>{{ t('Только тест отправляется сразу, даже если экспорт ещё отключён.') }}</small></div>
         </fieldset>
       </section>
       <section v-if="config.webhook" class="panel integration-section" aria-labelledby="webhook-title">
         <div class="panel-heading">
-          <div><h2 id="webhook-title">Вебхуки</h2><p>Подписанные HTTPS-уведомления о действиях пользователей и изменении состояния оповещений.</p></div>
-          <span class="integration-state" :class="{ enabled: config.webhook.enabled }">{{ config.webhook.enabled ? 'Включены' : 'Отключены' }}</span>
+          <div><h2 id="webhook-title">{{ t('Вебхуки') }}</h2><p>{{ t('Подписанные HTTPS-уведомления о действиях пользователей и изменении состояния оповещений.') }}</p></div>
+          <span class="integration-state" :class="{ enabled: config.webhook.enabled }">{{ config.webhook.enabled ? t('Включены') : t('Отключены') }}</span>
         </div>
         <fieldset :disabled="busy || !canWrite">
-          <label class="check"><input v-model="config.webhook.enabled" type="checkbox">Отправлять вебхуки</label>
+          <label class="check"><input v-model="config.webhook.enabled" type="checkbox">{{ t('Отправлять вебхуки') }}</label>
           <div class="integration-grid">
-            <label>HTTPS-адрес получателя<input v-model.trim="config.webhook.url" type="url" maxlength="2048" :required="config.webhook.enabled" placeholder="https://hooks.corp.example/dns" spellcheck="false"></label>
+            <label>{{ t('HTTPS-адрес получателя') }}<input v-model.trim="config.webhook.url" type="url" maxlength="2048" :required="config.webhook.enabled" placeholder="https://hooks.corp.example/dns" spellcheck="false"></label>
             <div class="secret-field">
-              <label>Секрет подписи<input v-model="webhookSecret" type="password" minlength="16" maxlength="256" autocomplete="new-password" :disabled="clearWebhookSecret" :placeholder="config.webhook.secret_set ? 'Секрет сохранён' : 'Минимум 16 символов'"></label>
-              <label v-if="config.webhook.secret_set" class="check"><input v-model="clearWebhookSecret" type="checkbox" @change="webhookSecret = ''">Удалить сохранённый секрет</label>
+              <label>{{ t('Секрет подписи') }}<input v-model="webhookSecret" type="password" minlength="16" maxlength="256" autocomplete="new-password" :disabled="clearWebhookSecret" :placeholder="config.webhook.secret_set ? t('Секрет сохранён') : t('Минимум 16 символов')"></label>
+              <label v-if="config.webhook.secret_set" class="check"><input v-model="clearWebhookSecret" type="checkbox" @change="webhookSecret = ''">{{ t('Удалить сохранённый секрет') }}</label>
             </div>
           </div>
           <div class="event-options">
-            <label class="check"><input v-model="config.webhook.audit_events" type="checkbox">Действия пользователей</label>
-            <label class="check"><input v-model="config.webhook.alert_events" type="checkbox">Оповещения</label>
+            <label class="check"><input v-model="config.webhook.audit_events" type="checkbox">{{ t('Действия пользователей') }}</label>
+            <label class="check"><input v-model="config.webhook.alert_events" type="checkbox">{{ t('Оповещения') }}</label>
           </div>
-          <label class="check"><input v-model="config.webhook.allow_private_networks" type="checkbox">Разрешить получателя во внутренней сети</label>
+          <label class="check"><input v-model="config.webhook.allow_private_networks" type="checkbox">{{ t('Разрешить получателя во внутренней сети') }}</label>
           <details class="certificate">
-            <summary>Сертификат центра сертификации получателя</summary>
-            <label>CA в формате PEM<textarea v-model.trim="config.webhook.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
+            <summary>{{ t('Сертификат центра сертификации получателя') }}</summary>
+            <label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.webhook.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
           </details>
         </fieldset>
         <dl v-if="status?.webhook" class="delivery-status">
-          <div><dt>В очереди</dt><dd>{{ status.webhook.queued }}</dd></div>
-          <div><dt>Получено подтверждение</dt><dd>{{ status.webhook.sent }}</dd></div>
-          <div><dt>Пропущено</dt><dd>{{ status.webhook.dropped }}</dd></div>
-          <div><dt>Последняя доставка</dt><dd>{{ formattedDate(status.webhook.last_sent_at) }}</dd></div>
+          <div><dt>{{ t('В очереди') }}</dt><dd>{{ status.webhook.queued }}</dd></div>
+          <div><dt>{{ t('Получено подтверждение') }}</dt><dd>{{ status.webhook.sent }}</dd></div>
+          <div><dt>{{ t('Пропущено') }}</dt><dd>{{ status.webhook.dropped }}</dd></div>
+          <div><dt>{{ t('Последняя доставка') }}</dt><dd>{{ formattedDate(status.webhook.last_sent_at) }}</dd></div>
         </dl>
-        <p v-if="status?.webhook?.error" class="error" role="status">Доставка не удалась. События в очереди будут отправлены повторно.</p>
-        <p v-if="status?.webhook?.last_drop_reason">{{ status.webhook.last_drop_reason === 'destination_changed' ? 'Настройки получателя изменились. События для прежнего получателя пропущены.' : 'Очередь вебхуков заполнена. Часть событий пропущена.' }}</p>
+        <p v-if="status?.webhook?.error" class="error" role="status">{{ t('Доставка не удалась. События в очереди будут отправлены повторно.') }}</p>
+        <p v-if="status?.webhook?.last_drop_reason">{{ status.webhook.last_drop_reason === 'destination_changed' ? t('Настройки получателя изменились. События для прежнего получателя пропущены.') : t('Очередь вебхуков заполнена. Часть событий пропущена.') }}</p>
       </section>
-      <div v-if="canWrite" class="save-actions"><button type="button" :disabled="busy || loading" @click="load">Загрузить сохранённые</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? 'Выполняем…' : 'Сохранить интеграции' }}</button></div>
+      <div v-if="canWrite" class="save-actions"><button type="button" :disabled="busy || loading" @click="load">{{ t('Загрузить сохранённые') }}</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? t('Выполняем…') : t('Сохранить интеграции') }}</button></div>
     </form>
 
-    <section v-if="status" class="panel integration-section" aria-labelledby="delivery-title"><div class="panel-heading"><div><h2 id="delivery-title">Доставка событий</h2><p>Очередь ограничена 128 пакетами и 20 МБ. При переполнении новые события учитываются как пропущенные.</p></div><button type="button" :disabled="busy" @click="loadStatus">Обновить состояние</button></div><dl class="delivery-status"><div><dt>В очереди</dt><dd>{{ status.queue_batches }} пакетов · {{ (status.queue_bytes / 1024).toLocaleString('ru-RU', { maximumFractionDigits: 1 }) }} КБ</dd></div><div><dt>Передано в транспорт</dt><dd>{{ status.sent.toLocaleString('ru-RU') }}</dd></div><div><dt>Пропущено</dt><dd :class="{ error: status.dropped > 0 }">{{ status.dropped.toLocaleString('ru-RU') }}</dd></div><div><dt>Последняя отправка</dt><dd>{{ formattedDate(status.siem?.last_sent_at) }}</dd></div></dl><p v-if="status.siem?.error" class="error" role="status">Получатель недоступен или отклонил соединение. Пакеты остаются в очереди до следующей попытки.</p><p v-if="status.last_drop_reason">Последний пропуск: {{ status.last_drop_reason === 'destination_changed' ? 'изменился получатель; старые пакеты не направляются на новый адрес' : 'очередь заполнена' }}.</p><p v-if="status.capture?.capture_failures" class="error" role="status">Сбоев записи очереди: {{ status.capture.capture_failures }}; событий в затронутых пакетах: {{ status.capture.capture_failed_events }}. Передача в ClickHouse продолжалась. Автоматическая доставка этих событий в SIEM не гарантируется.</p></section>
+    <section v-if="status" class="panel integration-section" aria-labelledby="delivery-title"><div class="panel-heading"><div><h2 id="delivery-title">{{ t('Доставка событий') }}</h2><p>{{ t('Очередь ограничена 128 пакетами и 20 МБ. При переполнении новые события учитываются как пропущенные.') }}</p></div><button type="button" :disabled="busy" @click="loadStatus">{{ t('Обновить состояние') }}</button></div><dl class="delivery-status"><div><dt>{{ t('В очереди') }}</dt><dd>{{ status.queue_batches }} {{ t('пакетов ·') }} {{ (status.queue_bytes / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 }) }} {{ t('КБ') }}</dd></div><div><dt>{{ t('Передано в транспорт') }}</dt><dd>{{ status.sent.toLocaleString(locale()) }}</dd></div><div><dt>{{ t('Пропущено') }}</dt><dd :class="{ error: status.dropped > 0 }">{{ status.dropped.toLocaleString(locale()) }}</dd></div><div><dt>{{ t('Последняя отправка') }}</dt><dd>{{ formattedDate(status.siem?.last_sent_at) }}</dd></div></dl><p v-if="status.siem?.error" class="error" role="status">{{ t('Получатель недоступен или отклонил соединение. Пакеты остаются в очереди до следующей попытки.') }}</p><p v-if="status.last_drop_reason">{{ t('Последний пропуск:') }} {{ status.last_drop_reason === 'destination_changed' ? t('изменился получатель; старые пакеты не направляются на новый адрес') : t('очередь заполнена') }}.</p><p v-if="status.capture?.capture_failures" class="error" role="status">{{ t('Сбоев записи очереди:') }} {{ status.capture.capture_failures }}{{ t('; событий в затронутых пакетах:') }} {{ status.capture.capture_failed_events }}{{ t('. Передача в ClickHouse продолжалась. Автоматическая доставка этих событий в SIEM не гарантируется.') }}</p></section>
   </div>
 </template>
 

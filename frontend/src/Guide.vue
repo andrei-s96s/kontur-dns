@@ -1,9 +1,27 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
 import { t } from './locale'
+
+const guide = ref<HTMLElement>()
+
+function revealTopic() {
+  const hash = window.location.hash
+  if (!hash.startsWith('#guide-')) return
+  const heading = document.getElementById(hash.slice(1))
+  if (!heading || !guide.value?.contains(heading)) return
+  heading.scrollIntoView()
+  heading.focus({ preventScroll: true })
+}
+
+onMounted(() => {
+  window.addEventListener('hashchange', revealTopic)
+  revealTopic()
+})
+onUnmounted(() => window.removeEventListener('hashchange', revealTopic))
 </script>
 
 <template>
-  <div class="guide">
+  <div ref="guide" class="guide">
     <nav class="panel guide-panel guide-toc" :aria-label="t('Содержание руководства')">
       <strong>{{ t('Перейти к разделу') }}</strong>
       <ul>
