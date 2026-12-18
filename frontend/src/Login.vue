@@ -89,38 +89,8 @@ async function signIn() {
       <div class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></div>
     </header>
 
-    <div class="login-art" aria-hidden="true">
-      <svg class="iris" viewBox="-320 -320 640 640" fill="none">
-        <defs>
-          <linearGradient id="contour" x1="0" y1="0" x2="1" y2="1">
-            <stop stop-color="#a799ff" />
-            <stop offset=".38" stop-color="#6056ef" />
-            <stop offset=".72" stop-color="#67eaff" />
-            <stop offset="1" stop-color="#7786ff" />
-          </linearGradient>
-          <path id="orbit" d="M-276 0a276 276 0 1 1 552 0a276 276 0 1 1-552 0" pathLength="100" />
-        </defs>
-        <g stroke="#9dacf3">
-          <use href="#orbit" opacity=".28" />
-          <circle r="286" stroke-dasharray="1 9" stroke-width="5" opacity=".38" />
-          <circle r="263" stroke-dasharray="2 7" opacity=".4" />
-          <path d="M-300 0h32m536 0h32M0 -300v32m0 536v32" />
-        </g>
-        <g class="signal" stroke="#8eefff" stroke-width="3" stroke-linecap="round">
-          <use href="#orbit" stroke-dasharray=".15 12 3 27 .15 36 1 20.7" />
-        </g>
-        <g class="weave" stroke="url(#contour)" opacity=".88">
-          <ellipse v-for="n in 84" :key="n" :transform="'rotate(' + n * 360 / 84 + ')'"
-                   cx="60" cy="0" rx="154" ry="104" />
-        </g>
-        <circle r="75" fill="#101634" stroke="#52569b" />
-        <circle r="68" stroke="#333c70" />
-        <g stroke-linecap="round" stroke-linejoin="round">
-          <path d="M0 -38 31 -27v22Q31 23 0 39Q-31 23 -31 -5V-27Z" stroke="url(#contour)" stroke-width="3" />
-          <path d="M-13 -13h26M-13 -1H3M-13 11h26" stroke="#e6ebff" stroke-width="5" />
-          <circle cx="13" cy="-1" r="2.5" fill="#78efff" />
-        </g>
-      </svg>
+    <div class="login-art">
+      <p>{{ t('Управление DNS-сервером') }}</p>
       <div class="route">
         <span>{{ t('Клиенты') }}</span><i></i><span>{{ t('Резолвер') }}</span><i></i><span>{{ t('Апстримы') }}</span>
       </div>
@@ -129,12 +99,12 @@ async function signIn() {
     <section class="login-card" aria-labelledby="login-heading">
       <div class="login-inner">
         <h1 id="login-heading">{{ challenge ? t('Подтверждение входа') : t('Вход в панель') }}</h1>
-        <p class="login-caption">{{ challenge ? (recoveryMode ? t('Введите один из сохранённых резервных кодов. Каждый код работает один раз.') : t('Введите шестизначный код из приложения аутентификации.')) : t('Управление DNS-сервером') }}</p>
+        <p v-if="challenge" class="login-caption">{{ challenge ? (recoveryMode ? t('Введите один из сохранённых резервных кодов. Каждый код работает один раз.') : t('Введите шестизначный код из приложения аутентификации.')) : '' }}</p>
         <form class="login-form" :aria-busy="submitting" @submit.prevent="signIn">
           <template v-if="!challenge">
           <label for="login-username">{{ t('Имя пользователя') }}</label>
           <input id="login-username" v-model="username" name="username" autocomplete="username"
-                 placeholder="admin" autocapitalize="none" spellcheck="false" required :disabled="submitting">
+                 autocapitalize="none" spellcheck="false" required :disabled="submitting">
 
           <label for="login-password">{{ t('Пароль') }}</label>
           <div class="login-password">
@@ -205,61 +175,20 @@ async function signIn() {
   display: flex;
   gap: 12px;
   align-items: center;
-  color: #f4f6ff;
+  color: var(--text);
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -.04em;
 }
 
 .login-art {
-  grid-area: 1 / 1 / -1 / 2;
-  position: relative;
-  overflow: hidden;
-  display: grid;
-  place-items: center;
-  background: radial-gradient(ellipse closest-side, #191f55 15%, #101740 70%, transparent 130%), #080d20;
-  border-right: 1px solid #232943;
+  grid-area: 2 / 1;
+  align-self: center;
+  padding: 0 var(--inset) max(42px, 11vh);
 }
-
-.login-art::before {
-  position: absolute;
-  content: "";
-  inset: 0;
-  background-image: radial-gradient(#93acff52 1px, transparent 1px);
-  background-size: 22px 22px;
-  background-position: center;
-  mask-image: radial-gradient(ellipse, transparent 12%, black 55%, transparent);
-}
-
-.iris { position: absolute; width: min(98%, 76vh, 880px); }
-.weave { filter: drop-shadow(0 0 8px #7a70ffb3); }
-.signal { filter: drop-shadow(0 0 5px #35ddff); }
-
-.route {
-  position: absolute;
-  bottom: 7%;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: min(82%, 420px);
-  color: #c6d0f2;
-  font: 13px/1.5 var(--mono);
-}
-.route i {
-  height: 1px;
-  flex: 1;
-  background: linear-gradient(90deg, #545f99, #8ae3ff);
-}
-.route i::after {
-  content: "";
-  display: block;
-  margin: -2px 0 0 auto;
-  width: 5px;
-  height: 5px;
-  background: #8ae3ff;
-  border-radius: 50%;
-  box-shadow: 0 0 9px #62c7ff;
-}
+.login-art p { max-width: 14ch; margin: 0 0 24px; font-size: clamp(34px, 4.6vw, 64px); font-weight: 700; line-height: 1.07; letter-spacing: -.03em; }
+.route { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 360px; color: var(--muted); }
+.route i { flex: 1; min-width: 12px; border-top: 1px solid var(--line-strong); }
 
 .login-card {
   grid-area: 2 / 2;
@@ -327,7 +256,6 @@ async function signIn() {
   min-height: 52px;
   font-size: 16px;
   border-radius: 12px;
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 13%, transparent);
 }
 .login-alternative {
   min-height: 44px;
@@ -342,11 +270,9 @@ async function signIn() {
 
 @media (max-width: 800px) {
   .login-screen { grid-template-columns: minmax(0, 1fr); }
-  .login-header { background: linear-gradient(90deg, #080d20 32%, transparent 90%); }
   .login-brand { font-size: 18px; gap: 8px; }
-  .login-art { grid-area: 1 / 1; border: none; }
-  .route { display: none; }
-  .iris { width: 310px; right: -45px; opacity: .72; }
+  .login-art { display: none; }
+
   .login-card { grid-area: 2 / 1; padding-block: 40px; }
 }
 @media (max-width: 460px) {
@@ -355,14 +281,13 @@ async function signIn() {
 }
 @media (prefers-reduced-motion: no-preference) {
   .login-inner { animation: enter .4s ease-out; }
-  .signal { animation: orbit 4.8s cubic-bezier(.2,.5,.45,1) both; }
-  .weave { animation: unfurl 2.6s ease-out; }
+
+
   .login-submit svg { transition: transform .2s ease; }
   .login-submit:hover svg { transform: translateX(4px); }
 }
 @keyframes enter { from { opacity: 0; transform: translateY(8px); } }
-@keyframes orbit { from { transform: rotate(-300deg); } }
-@keyframes unfurl { from { transform: scale(.91) rotate(-22deg); opacity: .25; } }
+
 </style>
 
 <style scoped>

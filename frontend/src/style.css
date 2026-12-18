@@ -703,11 +703,6 @@ button, select { min-height: 38px; }
 }
 .metric-blocked dd { color: var(--error); }
 .overview-metrics dd small { font-size: .42em; letter-spacing: 0; }
-.metric-spark { display: block; width: 100%; height: 26px; margin-top: 9px; opacity: .86; overflow: visible; }
-.metric-spark path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
-.metric-latency .metric-spark path { stroke: var(--latency); }
-.metric-blocked .metric-spark path { stroke: var(--error); }
-.metric-cache .metric-spark path { stroke: var(--chart-4); }
 .metric-latency dd { color: var(--latency); }
 .overview-grid { display: grid; gap: 16px; align-items: start; margin-top: 20px; }
 .overview-traffic, .overview-grid .resolver-overview { min-width: 0; }
@@ -879,7 +874,6 @@ button, select { min-height: 38px; }
 .console .overview-metrics dd { color: var(--text); letter-spacing: -.035em; font-size: clamp(26px,2.25vw,40px); margin-bottom: 4px; max-width: 100%; }
 .console .overview-metrics dd small { font-size: .55em; color: var(--tone); }
 .console .overview-metrics .field-hint { font-size: 12px; margin: 0; }
-.console .metric-spark { margin-top: auto; padding-top: 8px; height: 39px; }
 .console .overview-grid { margin-top: 16px; }
 .console .overview-grid.single { grid-template-columns: minmax(0,1fr); }
 .console .chart { container-type: inline-size; }
@@ -945,14 +939,8 @@ button, select { min-height: 38px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   .console .page-heading, .console .sidebar-menu.is-open, .console dialog[open], .console .theme-menu { animation: ink-rise .25s ease-out; }
-  .console .overview-metrics > div { animation: ink-rise .38s backwards; }
-  .console .overview-metrics > div:nth-child(2) { animation-delay: 50ms; }
-  .console .overview-metrics > div:nth-child(3) { animation-delay: 100ms; }
-  .console .overview-metrics > div:nth-child(4) { animation-delay: 150ms; }
-  .console .traffic-lines, .console .latency-lines, .console .metric-spark, .console .resolver-load-line { animation: ink-trace .8s cubic-bezier(.2,.7,.3,1) backwards; }
   .console .latency-lines { animation-delay: .14s; }
   .console .sidebar nav a, .console button, .console .nav-heading svg, .console .overview-metrics > div { transition: background-color .16s, color .16s, border-color .16s, transform .18s; }
-  .console .overview-metrics > div:hover { border-color: color-mix(in srgb,var(--tone) 45%,var(--line)); transform: translateY(-2px); }
   .console button:active:enabled { transform: translateY(1px); }
   .console .spinning { animation: ink-spin 1s linear infinite; }
 }
@@ -964,7 +952,6 @@ button, select { min-height: 38px; }
 }
 @media (forced-colors:active) {
   .console .sidebar nav a[aria-current], .console button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .console :is(.traffic-total,.traffic-blocked,.latency-line,.metric-spark path) { stroke: CanvasText; }
 }
 
 .kontur-symbol { display: block; flex: 0 0 34px; width: 34px; height: 34px; }
@@ -1074,8 +1061,6 @@ button, select { min-height: 38px; }
   .console .monitor-wide .overview-metrics > div + div { border-left: 1px solid var(--line); }
   .console .monitor-wide .overview-metrics dt { font-size: clamp(12px,.82vw,14px); gap: 6px; }
   .console .monitor-wide .overview-metrics dd { font-size: clamp(25px,1.72vw,36px); margin: 5px 0 0; line-height: 1.08; }
-  .console .monitor-wide .metric-spark { padding: 0; height: 21px; width: 100%; margin-top: 8px; }
-  .console .monitor-wide .overview-metrics .metric-latency .metric-spark { display: none; }
   .console .monitor-wide .metric-latency .field-hint { margin-top: auto; line-height: 1.25; }
   .console .monitor-wide .overview-traffic { grid-area: traffic; display: grid; min-width: 0; }
   .console .monitor-wide .chart { padding: 16px clamp(16px,1.25vw,28px); border-radius: 0 0 16px 16px; box-shadow: none; display: flex; flex-direction: column; }
@@ -1135,4 +1120,20 @@ button, select { min-height: 38px; }
 .replica-notice strong { color: var(--accent); }
 @media (max-width: 740px) {
   .console .replica-notice { flex-direction: column; padding: 12px 14px; margin-bottom: 16px; }
+}
+
+.access-layout.enrollment-only { grid-template-columns: minmax(0, 1fr); }
+.access-layout.enrollment-only > .panel { grid-column: 1; }
+.console .overview-metrics,
+.console .monitor-wide .overview-metrics { gap: 0; border-block: 1px solid var(--line); }
+.console .overview-metrics > div,
+.console .monitor-wide .overview-metrics > div { background: transparent; border: 0; border-radius: 0; }
+.console .overview-metrics > div + div { border-inline-start: 1px solid var(--line); }
+.console .overview-metrics .metric-latency dd { color: var(--latency); }
+.console .overview-metrics .metric-blocked dd { color: var(--error); }
+.console .overview-metrics :is(.metric-blocked, .metric-cache) dd { font-size: clamp(23px, 1.55vw, 31px); }
+.overview-breakdowns > .breakdown-card { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; min-height: 0; }
+@media (max-width: 640px) {
+  .console .overview-metrics > div:nth-child(3) { border-inline-start: 0; }
+  .console .overview-metrics > div:nth-child(n+3) { border-top: 1px solid var(--line); }
 }

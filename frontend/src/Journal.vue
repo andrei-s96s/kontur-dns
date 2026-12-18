@@ -450,6 +450,7 @@ onUnmounted(() => {
     </div>
     <p v-if="!canRead" class="empty-state">Для просмотра журнала нужно соответствующее разрешение роли.</p>
     <template v-else>
+      <label class="journal-search">{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
       <div class="journal-toolbar">
         <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : 'действий' }}{{ isHistory ? ' на странице' : '' }}</span></p>
         <div class="controls">
@@ -469,7 +470,6 @@ onUnmounted(() => {
           <details class="journal-filter-menu">
             <summary>{{ t('Фильтры') }}<span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span></summary>
             <div class="journal-filter-popover">
-              <label>{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
               <div v-for="(condition, index) in conditions" :key="condition.id" class="journal-condition">
                 <label>Поле
                   <select v-model="condition.field" @change="condition.operator = 'contains'">
@@ -510,15 +510,15 @@ onUnmounted(() => {
       <p v-if="truncated && !failed" class="field-hint" role="status">Показаны последние {{ entries.length }} записей интервала. Поиск и CSV работают по этой выборке.</p>
       </div>
       <template v-if="kind !== 'queries'">
-      <p v-if="failed" class="empty-state" role="status">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.') : t('Не удалось загрузить журнал.') }}</p>
+      <p v-if="failed" class="empty-state" role="status">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse.') : t('Не удалось загрузить журнал.') }}</p>
       <p v-else-if="enabled === null" class="empty-state" role="status">{{ t('Загружаем журнал…') }}</p>
       <p v-else-if="enabled === false" class="empty-state">{{ t('Сбор запросов выключен.') }} <a href="/logs">{{ t('Открыть настройки журналирования') }}</a></p>
-      <p v-else-if="!visible.length" class="empty-state">{{ t('Нет записей для отображения.') }}</p>
+      <p v-else-if="!visible.length" class="empty-state">{{ activeFilterCount ? t('По этому запросу или фильтрам ничего не найдено.') : t('Нет записей для отображения.') }}</p>
       </template>
       <div v-if="kind === 'queries' || (!failed && enabled && visible.length)" class="journal-scroll"
           :class="{ 'journal-scroll-stable': kind === 'queries' }" tabindex="0"
           role="region" :aria-label="kind === 'queries' ? t('Таблица DNS-запросов') : t('Таблица действий пользователей')">
-        <table class="journal-table">
+        <table class="journal-table" :class="{ 'dns-table': kind === 'queries' }">
           <colgroup v-if="kind === 'queries'">
             <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
             <col class="col-answer"><col class="col-source"><col class="col-latency">
@@ -533,10 +533,14 @@ onUnmounted(() => {
           <tbody>
           <tr v-if="kind === 'queries' && (failed || enabled !== true || !visible.length)" class="journal-status-row">
             <td colspan="7"><div class="journal-table-state" role="status">
-              <p v-if="failed">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse. Можно открыть последние запросы.') : t('Не удалось загрузить журнал.') }}</p>
-              <p v-else-if="enabled === null">{{ t('Загружаем журнал…') }}</p>
-              <p v-else-if="!enabled">{{ t('Сбор запросов выключен.') }} <a href="/logs">{{ t('Открыть настройки журналирования') }}</a></p>
-              <p v-else>{{ t('Нет записей для отображения.') }}</p>
+              <p v-if="failed">{{ isHistory ? t('Не удалось загрузить историю из ClickHouse.') : t('Не удалось загрузить журнал.') }}</p>
+              <p v-if="failed && isHistory">
+                <button v-if="!range" type="button" @click="setMode('live')">{{ t('Последние запросы') }}</button>
+                <a v-else href="/queries">{{ t('Последние запросы') }}</a>
+              </p>
+              <p v-else-if="!failed && enabled === null">{{ t('Загружаем журнал…') }}</p>
+              <p v-else-if="!failed && !enabled">{{ t('Сбор запросов выключен.') }} <a href="/logs">{{ t('Открыть настройки журналирования') }}</a></p>
+              <p v-else-if="!failed">{{ activeFilterCount ? t('По этому запросу или фильтрам ничего не найдено.') : t('Нет записей для отображения.') }}</p>
             </div></td>
           </tr>
           <template v-else>
@@ -545,13 +549,15 @@ onUnmounted(() => {
             <template v-if="kind === 'queries'">
               <td><time>{{ timestamp(row.time).toLocaleTimeString(locale()) }}</time></td>
               <td><button v-if="row.client" type="button" class="query-link client-link" aria-haspopup="dialog" @click.stop="openClient(row)"><code>{{ row.client }}</code></button><span v-else>—</span><small v-if="clientGroup(row)" class="journal-subline">{{ clientGroup(row) }}</small></td>
-              <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code :title="row.name">{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span></td>
+              <td><button type="button" class="query-link" aria-haspopup="dialog" @click.stop="openDetails(row)"><code :title="row.name">{{ row.name }}</code></button><span class="qtype-label">{{ row.qtype }}</span><small class="compact-query-meta"><time>{{ timestamp(row.time).toLocaleTimeString(locale()) }}</time>
+                <button v-if="row.client" type="button" class="query-link client-link" aria-haspopup="dialog" @click.stop="openClient(row)"><code>{{ row.client }}</code></button>
+              </small></td>
               <td class="policy-cell">
                 <div v-if="categories(row).length" class="category-labels"><span>{{ t('Категория') }}</span>{{ categories(row).join(' · ') }}</div>
                 <div v-if="verdict(row)" class="policy-label"><span>{{ t('Политика') }}</span>{{ verdict(row) }}</div>
                 <span v-if="!categories(row).length && !verdict(row)" class="muted">{{ t('Без совпадений') }}</span>
               </td>
-              <td><strong>{{ row.rcode }}</strong><small v-if="row.answers?.length" class="journal-subline"><code>{{ row.answers[0].data }}</code><span v-if="row.answers.length > 1"> +{{ row.answers.length - 1 }}</span></small></td>
+              <td><strong>{{ row.rcode }}</strong><small v-if="row.answers?.length" class="journal-subline answer-preview"><code>{{ row.answers[0].data }}</code><span v-if="row.answers.length > 1"> +{{ row.answers.length - 1 }}</span></small></td>
               <td><span class="source-label" :class="{ 'source-cache': row.cache_hit === true || row.cache_hit === 1 }">{{ t(responseSource(row)) }}</span><small v-if="(row.upstream_servers?.length ?? 0) > 1" class="journal-subline">{{ row.upstream_servers?.length }} сервера</small></td>
               <td>{{ latency(row) }}</td>
             </template><template v-else>
@@ -689,7 +695,10 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.journal-scroll { overflow: auto; margin-bottom: 12px; }
+.journal-scroll { container-type: inline-size; overflow: auto; margin-bottom: 12px; }
+.journal-search { display: grid; gap: 5px; width: min(100%, 440px); margin-bottom: 16px; }
+.journal-search input { width: 100%; }
+.journal-search small { color: var(--muted); }
 .journal-toolbar { position: relative; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .journal-select { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .journal-select select { min-height: 38px; }
@@ -715,7 +724,7 @@ onUnmounted(() => {
   max-width: 100%; overscroll-behavior-inline: contain;
 }
 .journal-scroll-stable th { position: sticky; top: 0; z-index: 1; }
-.journal-scroll-stable .journal-table { min-width: 1060px; border-collapse: separate; border-spacing: 0; }
+.journal-scroll-stable .journal-table { border-collapse: separate; border-spacing: 0; }
 .journal-status-row td { padding: 0; }
 .journal-table-state { position: sticky; left: 0; width: fit-content; max-width: min(420px, calc(100vw - 76px)); white-space: normal; padding: 18px 12px; }
 .journal-scroll-stable .query-row td { height: 74px; padding-block: 9px; }
@@ -727,7 +736,7 @@ onUnmounted(() => {
 .journal-scroll-stable :is(.category-labels,.policy-label) span { margin-right: 6px; }
 .journal-scroll-stable .query-row { font-variant-numeric: tabular-nums; }
 .journal-scroll-stable .query-row:nth-child(even):not(:hover,:focus-within) { background: color-mix(in srgb,var(--input) 44%,transparent); }
-.journal-table { width: 100%; min-width: 1120px; table-layout: fixed; border-collapse: collapse; font-size: 13px; text-align: left; }
+.journal-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: left; }
 .col-audit-time,.col-audit-actor { width: 24%; }
 .col-audit-action { width: 34%; }
 .col-audit-status { width: 18%; }
@@ -750,7 +759,23 @@ onUnmounted(() => {
 .source-cache { color: var(--ok); }
 .muted { color: var(--muted); }
 .journal-table code { overflow-wrap: anywhere; }
-.journal-table td:first-child, .journal-table td:last-child { white-space: nowrap; }
+@container (max-width: 800px) {
+  .dns-table col { width: auto; }
+  .dns-table col:nth-child(4), .dns-table col:nth-child(6),
+  .dns-table :is(thead tr, .query-row) > :is(th, td):is(:nth-child(4), :nth-child(6)) { display: none; }
+  .dns-table .col-query { width: 36%; }
+}
+.compact-query-meta { display: none; }
+@container (max-width: 460px) {
+  .journal-table th, .journal-table td { padding-inline: 4px; }
+  .dns-table col:nth-child(1), .dns-table col:nth-child(2),
+  .dns-table :is(thead tr, .query-row) > :is(th, td):is(:nth-child(1), :nth-child(2)) { display: none; }
+  .dns-table .answer-preview { display: none; }
+  .compact-query-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; color: var(--muted); }
+  .dns-table .col-query { width: 52%; }
+  .dns-table .col-latency { width: 24%; }
+}
+
 .query-row { cursor: pointer; }
 .query-row:hover, .query-row:focus-within { background: var(--hover); }
 .query-link { display: inline-flex; align-items: baseline; gap: 6px; min-height: 30px; padding: 0 3px; border: 0; background: transparent; color: var(--accent); text-align: left; font: 500 14px/1.4 var(--sans); }
@@ -767,8 +792,8 @@ onUnmounted(() => {
 .client-recent li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: start; gap: 10px; padding-block: 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .client-recent code, .client-recent small { display: block; overflow-wrap: anywhere; }
 .client-recent small, .client-recent time { color: var(--muted); }
-.query-detail { position: fixed; width: min(760px, calc(100% - 32px)); max-width: 760px; max-height: min(88dvh, 860px); margin: auto; padding: 0 0 22px; overflow: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--panel); color: var(--text); box-shadow: 0 28px 90px rgb(0 0 0 / .35); }
-.query-detail::backdrop { background: rgb(5 10 7 / .62); backdrop-filter: blur(4px); }
+.query-detail { position: fixed; width: min(760px, calc(100% - 32px)); max-width: 760px; max-height: min(88dvh, 860px); margin: auto; padding: 0 0 22px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); box-shadow: 0 28px 90px rgb(0 0 0 / .35); }
+.query-detail::backdrop { background: rgb(5 10 7 / .62); }
 .query-detail-heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 24px 26px 18px; }
 .query-detail-title-block { min-width: 0; }
 .query-detail-heading h2 { margin: 10px 0 7px; font-size: clamp(20px, 3vw, 27px); letter-spacing: -.025em; overflow-wrap: anywhere; }

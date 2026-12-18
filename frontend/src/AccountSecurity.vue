@@ -160,7 +160,7 @@ onUnmounted(() => { removeNavigationGuard(); window.removeEventListener('beforeu
     </header>
     <p v-if="error" class="security-error" role="alert">{{ error }}</p>
     <p v-if="message" class="security-message" role="status">{{ message }}</p>
-    <p v-if="enrollmentOnly || state?.enrollment_required" class="security-required" role="status">Для доступа к панели подключите двухфакторную защиту. Этот сеанс действует только для настройки 2FA и завершится через 10 минут.</p>
+    <p v-if="enrollmentOnly || state?.enrollment_required" class="security-required" role="status">Для доступа к панели подключите двухфакторную защиту. Эта сессия действует только для настройки 2FA и завершится через 10 минут.</p>
     <p v-else-if="state?.required" class="security-required">Двухфакторная защита обязательна по политике организации.</p>
     <div v-if="loading && !state" class="security-loading" aria-label="Загрузка настроек безопасности"><span></span><span></span></div>
     <template v-if="state">

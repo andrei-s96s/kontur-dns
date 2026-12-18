@@ -16,6 +16,7 @@ const metric = ref<Metric>('qps')
 const minutes = ref(15)
 const selected = ref('')
 const hover = ref<number>()
+const inspectedAt = ref<number>()
 const labels:Record<Metric,string> = {qps:'Запросы/с', errors:'SERVFAIL/с', cpu:'CPU, %', memory:'Память, %'}
 const metrics = Object.keys(labels) as Metric[]
 const endpoint = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/cluster/monitor'
@@ -34,7 +35,7 @@ const format = (v?:number, digits=2) => v == null ? '—' : v.toLocaleString('ru
 const time = (v?:number) => v ? new Date(v*1000).toLocaleTimeString('ru-RU') : '—'
 const date = (v?:number) => v ? new Date(v*1000).toLocaleString('ru-RU') : '—'
 const ago = (v?:number) => !v ? 'нет данных' : now.value-v < 60 ? Math.max(0,now.value-v)+' с назад' : date(v)
-const route = (n:NodeInfo) => n.destination === 'master' ? 'Через мастер ' + (master.value?.ip || '') + ' → ' + (master.value?.database || 'ClickHouse не настроен') : n.destination === 'paused' ? 'Доставка приостановлена' : n.destination === 'disabled' ? 'Без аналитики' : n.database ? 'Напрямую → '+n.database : 'База не подключена'
+const route = (n:NodeInfo) => n.destination === 'master' ? 'Через мастер ' + (master.value?.ip || '') + ', база ' + (master.value?.database || 'ClickHouse не настроен') : n.destination === 'paused' ? 'Доставка приостановлена' : n.destination === 'disabled' ? 'Без аналитики' : n.database ? 'Напрямую в '+n.database : 'База не подключена'
 const total = computed(() => nodes.value.reduce((sum,n)=>sum+(current(n)?.qps??0),0))
 const reporting = computed(() => nodes.value.filter(n=>current(n)?.qps != null).length)
 const active = computed(() => nodes.value.filter(n=>current(n)?.running).length)
@@ -67,7 +68,26 @@ function line(points:Sample[]) {
   }
   return path
 }
-const cursor = computed(()=>hover.value == null ? now.value : Math.round(start.value+hover.value*minutes.value*60))
+const sampleTimes = computed(() => [...new Set(series.value.flatMap(({ points }) =>
+  points.filter(point => point[metric.value] != null).map(point => point.at),
+))].sort((a, b) => a - b))
+const sampleIndex = computed(() => {
+  const index = sampleTimes.value.indexOf(inspectedAt.value ?? 0)
+  return index >= 0 ? index : Math.max(0, sampleTimes.value.length - 1)
+})
+const cursor = computed(() => hover.value != null
+  ? Math.round(start.value + hover.value * minutes.value * 60)
+  : inspectedAt.value != null ? sampleTimes.value[sampleIndex.value] ?? now.value : now.value)
+const sampleDescription = computed(() => [
+  time(cursor.value),
+  ...series.value.map(({ node, points }) => title(node) + ': ' + format(valueAt(points))),
+].join(', '))
+
+function inspectSample(event: Event) {
+  const input = event.currentTarget as HTMLInputElement
+  hover.value = undefined
+  inspectedAt.value = sampleTimes.value[input.valueAsNumber]
+}
 function valueAt(points:Sample[]) {
   const closest=points.reduce<Sample|undefined>((best,p)=>!best || Math.abs(p.at-cursor.value)<Math.abs(best.at-cursor.value)?p:best, undefined)
   return closest && Math.abs(closest.at-cursor.value)<22 ? closest[metric.value] : undefined
@@ -119,14 +139,18 @@ defineExpose({refresh})
           <svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" :aria-label="labels[metric]+' за '+minutes+' мин.'">
             <path v-for="s in series" :key="s.node.id" :d="line(s.points)" :stroke="color(s.node)" fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
           </svg>
-          <div v-if="hover!=null" class="cursor" :style="{left:hover*100+'%'}"></div>
+          <div v-if="hover != null || inspectedAt != null" class="cursor" :style="{left: x(cursor) / 10 + '%'}"></div>
           <small v-if="!series.some(s=>s.points.some(p=>p[metric]!=null))" class="empty">Нет измерений за этот период</small>
         </div>
         <div class="axis"><small>{{ time(start) }}</small><small>{{ time((start+now)/2) }}</small><small>{{ time(now) }}</small></div>
+        <label v-if="sampleTimes.length > 1" class="sample-control">Время измерения
+          <input type="range" min="0" :max="sampleTimes.length - 1" :value="sampleIndex"
+            :aria-valuetext="sampleDescription" @input="inspectSample">
+        </label>
         <footer><small>{{ time(cursor) }}</small><span v-for="s in series" :key="s.node.id"><i :style="{background:color(s.node)}"></i>{{ title(s.node) }} <b>{{ format(valueAt(s.points)) }}</b></span></footer>
       </section>
       <section class="panel servers">
-        <header><h2>Состояние узлов</h2><small>Обновлено в {{ time(now) }} · каждые 10 с</small></header>
+        <header><h2>Состояние узлов</h2><small>Обновлено в {{ time(now) }}</small></header>
         <article v-for="n in nodes" :key="n.id">
           <header>
             <h3><i :style="{background:color(n)}"></i>{{ title(n) }} <small v-if="n.name">{{ n.ip }}</small></h3>
@@ -140,7 +164,7 @@ defineExpose({refresh})
             <div><dt>Память</dt><dd>{{format(current(n)?.memory,1)}} %</dd></div>
             <div><dt>Диск данных</dt><dd>{{format(current(n)?.disk,1)}} %</dd></div>
             <div><dt>SERVFAIL</dt><dd>{{format(current(n)?.servfail)}}</dd></div>
-            <div><dt>Потери событий с запуска</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
+            <div><dt>Потери</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
           </dl>
           <p class="path">{{ route(n) }}</p>
           <p :class="{warn:(n.queued??0)>=48 || n.destination==='paused'}">Очередь на диске · {{ n.queued ?? '—' }} из 64 пакетов <template v-if="n.destination==='master'">· последняя доставка {{ ago(n.delivery) }}</template></p>
@@ -172,6 +196,8 @@ small,dt,p {color:var(--muted);font-size:13px;line-height:1.55}
 select {max-width:100%;width:auto;min-height:34px}
 .totals,dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}
 strong {display:block;font-size:clamp(22px,2.1vw,32px);line-height:1.3}
+.sample-control { display: grid; gap: 4px; margin: 12px 0; color: var(--muted); font-size: 13px; }
+.sample-control input { width: 100%; accent-color: var(--accent); }
 .switches {gap:4px;border-bottom:1px solid var(--line);margin-top:10px}
 .switches button {background:none;color:var(--muted);padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:13px}
 .switches button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}

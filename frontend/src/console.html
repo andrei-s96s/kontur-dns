@@ -84,8 +84,8 @@
           <select id="period" v-model="hours" :disabled="loading" @change="load">
             <option value="6">{{ t('6 часов') }}</option><option value="24">{{ t('24 часа') }}</option><option value="168">{{ t('7 дней') }}</option>
           </select>
-          <button type="button" :disabled="loading" :aria-busy="loading" @click="load"><svg viewBox="0 0 24 24" aria-hidden="true" :class="{ spinning: loading }"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>{{ t('Обновить') }}</button>
-          <button type="button" class="primary" :disabled="loading || !report || !!message" @click="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>{{ t('Скачать CSV') }}</button>
+          <button type="button" class="primary" :disabled="loading" :aria-busy="loading" @click="load"><svg viewBox="0 0 24 24" aria-hidden="true" :class="{ spinning: loading }"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>{{ t('Обновить') }}</button>
+          <button type="button" :disabled="loading || !report || !!message" @click="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>{{ t('Скачать CSV') }}</button>
         </div>
       </section>
 
@@ -134,10 +134,10 @@
           </section>
         </section>
         <dl v-if="report && !message" class="metrics overview-metrics">
-          <div><dt><NavIcon name="queries" />{{ t('Запросы') }}</dt><dd>{{ number(totals.queries) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.queries"/></svg></div>
-          <div class="metric-latency"><dt><NavIcon name="dns-client" />{{ t('Задержка p95') }}</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">{{ t('мс') }}</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }}{{ t(' мс') }}</span><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.latency"/></svg></div>
-          <div class="metric-blocked"><dt><NavIcon name="dga" />{{ t('Блокировки') }}</dt><dd>{{ number(totals.blocked) }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.blocked"/></svg></div>
-          <div class="metric-cache"><dt><NavIcon name="cache" />{{ t('Попадания в кэш') }}</dt><dd>{{ totals.cacheKnown ? number(totals.cacheHits) : '—' }}</dd><svg class="metric-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><path :d="sparkPaths.cache"/></svg></div>
+          <div><dt><NavIcon name="queries" />{{ t('Запросы') }}</dt><dd>{{ number(totals.queries) }}</dd></div>
+          <div class="metric-latency"><dt><NavIcon name="dns-client" />{{ t('Задержка p95') }}</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">{{ t('мс') }}</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }}{{ t(' мс') }}</span></div>
+          <div class="metric-blocked"><dt><NavIcon name="dga" />{{ t('Блокировки') }}</dt><dd>{{ number(totals.blocked) }}</dd></div>
+          <div class="metric-cache"><dt><NavIcon name="cache" />{{ t('Попадания в кэш') }}</dt><dd>{{ totals.cacheKnown ? number(totals.cacheHits) : '—' }}</dd></div>
         </dl>
         <div class="overview-grid" :class="{ single: !canReadAnalytics || !canReadDns }">
           <div v-if="canReadAnalytics" class="overview-traffic">
@@ -249,10 +249,10 @@
           </section>
         </div>
         </div>
-        <p v-if="dashboardError" class="panel notice" role="status">{{ dashboardStats ? t('Сводка не обновилась. Показаны предыдущие данные за выбранный период.') : t('Не удалось загрузить разрезы DNS-аналитики.') }}</p>
+        <p v-if="dashboardError" class="panel notice" role="status">{{ dashboardStats ? t('Сводка не обновилась. Показаны предыдущие данные за выбранный период.') : t('Не удалось загрузить разрезы DNS-аналитики.') }} <button type="button" :disabled="loading" @click="load">{{ t('Повторить') }}</button></p>
         <section v-if="dashboardStats" class="overview-breakdowns" :aria-label="t('Разрезы DNS-трафика')">
           <section class="panel breakdown-card">
-            <div class="panel-heading"><h2>{{ t('Типы DNS-запросов') }}</h2><span>{{ t('по выбранному периоду') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Типы DNS-запросов') }}</h2></div>
             <div v-if="dashboardStats.query_types.length" class="donut-layout">
               <div class="donut" :style="donutStyle('query_types')" role="img" :aria-label="'Распределение по типам: ' + number(donutTotal('query_types')) + t(' запросов')"><span>{{ number(donutTotal('query_types')) }}</span></div>
               <ul class="donut-legend">
@@ -265,7 +265,7 @@
           </section>
 
           <section class="panel breakdown-card">
-            <div class="panel-heading"><h2>{{ t('Источник ответа') }}</h2><span>{{ t('по журналу DNS') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Источник ответа') }}</h2></div>
             <div v-if="dashboardStats.sources.length" class="donut-layout">
               <div class="donut" :style="donutStyle('sources')" role="img" :aria-label="'Распределение источников ответов: ' + number(donutTotal('sources'))"><span>{{ number(donutTotal('sources')) }}</span></div>
               <ul class="donut-legend">
@@ -278,7 +278,7 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>{{ t('Клиенты по запросам') }}</h2><span>{{ t('топ за период') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Клиенты по запросам') }}</h2></div>
             <ol v-if="dashboardStats.clients.length" class="rank-list">
               <li v-for="row in dashboardStats.clients" :key="row.name"><a :href="clientLink(row.name)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.queries) }}</strong><span class="rank-track"><i :style="{ width: (row.queries / maxClientRank * 100) + '%' }"></i></span></a></li>
             </ol>
@@ -286,7 +286,7 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>{{ t('Чаще запрашивают') }}</h2><span>{{ t('домены') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Чаще запрашивают') }}</h2></div>
             <ol v-if="dashboardStats.domains.length" class="rank-list">
               <li v-for="row in dashboardStats.domains" :key="row.name"><a :href="domainLink(row.name)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.queries) }}</strong><span class="rank-track"><i :style="{ width: (row.queries / maxDomainRank * 100) + '%' }"></i></span></a></li>
             </ol>
@@ -294,7 +294,7 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>{{ t('Чаще блокируются') }}</h2><span>{{ t('домены') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Чаще блокируются') }}</h2></div>
             <ol v-if="dashboardStats.blocked_domains.length" class="rank-list">
               <li v-for="row in dashboardStats.blocked_domains" :key="row.name"><a :href="domainLink(row.name, true)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.blocked) }}</strong><span class="rank-track"><i class="rank-blocked" :style="{ width: (row.blocked / maxBlockedDomainRank * 100) + '%' }"></i></span></a></li>
             </ol>
@@ -302,15 +302,15 @@
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>{{ t('Клиенты с блокировками') }}</h2><span>{{ t('топ за период') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Клиенты с блокировками') }}</h2></div>
             <ol v-if="dashboardStats.blocked_clients.length" class="rank-list">
               <li v-for="row in dashboardStats.blocked_clients" :key="row.name"><a :href="clientLink(row.name, true)"><span class="rank-name">{{ row.name }}</span><strong>{{ number(row.blocked) }}</strong><span class="rank-track"><i class="rank-blocked" :style="{ width: (row.blocked / maxBlockedClientRank * 100) + '%' }"></i></span></a></li>
             </ol>
-            <p v-else class="empty-state">{{ t('Блокировок клиентов за период нет.') }}</p>
+            <p v-else class="empty-state">{{ t('За этот период DNS-запросы клиентов не блокировались.') }}</p>
           </section>
 
           <section class="panel breakdown-card ranking-card">
-            <div class="panel-heading"><h2>{{ t('Коды DNS-ответов') }}</h2><span>{{ t('успешность и ошибки') }}</span></div>
+            <div class="panel-heading"><h2>{{ t('Коды DNS-ответов') }}</h2></div>
             <ol v-if="dashboardStats.response_codes.length" class="rank-list">
               <li v-for="row in dashboardStats.response_codes" :key="row.name"><a :href="responseCodeLink(row.name)"><span class="rank-name"><span class="rcode-indicator" :class="responseCodeTone(row.name)"></span>{{ row.name }}</span><strong>{{ number(row.count) }}</strong><span class="rank-track"><i :class="responseCodeTone(row.name)" :style="{ width: (row.count / maxResponseCodeRank * 100) + '%' }"></i></span></a></li>
             </ol>
@@ -963,8 +963,8 @@
       <Alerts v-if="section === 'alerts' && accessCapabilities" :can-write="canWrite" :can-configure="canManageSecurityPolicy" :can-read="accessCapabilities.capabilities.dns_read === true" />
 
       <template v-if="section === 'access'">
-        <div class="access-layout">
-          <nav class="access-tabs" aria-label="Настройки доступа">
+        <div class="access-layout" :class="{ 'enrollment-only': enrollmentOnly }">
+          <nav v-if="!enrollmentOnly" class="access-tabs" aria-label="Настройки доступа">
             <button v-for="tab in visibleAccessTabs" :key="tab.id" type="button" :aria-current="accessTab === tab.id ? 'page' : null" @click="selectAccessTab(tab.id)">{{ tab.title }}</button>
           </nav>
           <p v-if="accessLoading" class="panel notice" role="status">Загружаем настройки доступа…</p>

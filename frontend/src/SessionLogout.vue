@@ -16,7 +16,7 @@ async function signOut() {
       window.location.assign('/login')
       return
     }
-    error.value = 'Не удалось завершить сеанс.'
+    error.value = 'Не удалось завершить сессию.'
   } catch {
     error.value = 'Не удалось связаться с сервером.'
   } finally {

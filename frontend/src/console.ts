@@ -517,20 +517,6 @@ export default defineComponent({
     latencyPeak() {
       return Math.ceil(Math.max(1, ...this.report?.buckets.map(row => row.latency_p95_ms ?? 0) ?? []))
     },
-    sparkPaths() {
-      const buckets = this.report?.buckets ?? []
-      const pathFor = (values: (number | null)[]) => {
-        const numbers = values.filter((value): value is number => value != null)
-        const peak = Math.max(1, ...numbers)
-        return trace(values, peak, 100, 28, 4).line
-      }
-      return {
-        queries: pathFor(buckets.map(row => row.queries)),
-        latency: pathFor(buckets.map(row => row.latency_p95_ms)),
-        blocked: pathFor(buckets.map(row => row.blocked)),
-        cache: pathFor(buckets.map(row => row.cache_known ? row.cache_hits : null)),
-      }
-    },
     maxClientRank(): number {
       return Math.max(1, ...this.dashboardStats?.clients.map(row => row.queries) ?? [])
     },
@@ -1261,7 +1247,7 @@ export default defineComponent({
       document.querySelector('.role-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
     async deleteRole(role: AccessRole) {
-      if (!this.canManageRoles || role.system || this.accessSaving || !window.confirm(`Удалить роль «${role.name}»?`)) return
+      if (!this.canManageRoles || role.system || this.accessSaving || !window.confirm(`Удалить роль «${role.name}»? Её больше нельзя будет назначить пользователям.`)) return
       this.accessError = ''
       this.accessSaving = true
       try {
@@ -1369,7 +1355,7 @@ export default defineComponent({
       await this.patchUser(user, { ...draft })
     },
     async deleteUser(user: { id: string; username: string; role: string; bootstrap?: boolean }) {
-      if (!this.canEditUser(user) || this.usersSaving || user.bootstrap || !window.confirm(`Удалить пользователя «${user.username}»?`)) return
+      if (!this.canEditUser(user) || this.usersSaving || user.bootstrap || !window.confirm(`Удалить пользователя «${user.username}»? Эта учётная запись потеряет доступ к панели.`)) return
       this.userError = ''
       this.userMessage = ''
       this.usersSaving = true
