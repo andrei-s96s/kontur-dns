@@ -1,0 +1,55 @@
+name: Verify isolated DNS load
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published release tag
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [cold, outage]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      PHASE: ${{ matrix.phase }}
+    steps:
+      - name: Validate release tag
+        run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]'
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.version }}
+          persist-credentials: false
+      - name: Verify release manifest and pull the DNS image
+        run: |
+          bundle="kontur-dns-$VERSION-linux-amd64"
+          cd "$RUNNER_TEMP"
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS -p "$bundle.tar.gz"
+          awk -v file="$bundle.tar.gz" '$2 == file { print; found++ } END { exit found != 1 }' SHA256SUMS |
+            sha256sum --check --strict -
+          image=$(tar -xOzf "$bundle.tar.gz" "$bundle/release-manifest.json" | jq -er '.images["dns-recursor"]')
+          docker pull --platform linux/amd64 "$image"
+          echo "DNS_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Exercise UDP traffic in a container without external networking
+        run: |
+          docker run --rm --network none --read-only --cpus=2 --memory=512m \
+            --pids-limit=256 --cap-drop ALL --tmpfs /tmp:rw,mode=1777 \
+            --mount type=bind,src="$GITHUB_WORKSPACE/deploy",dst=/checks,readonly \
+            --entrypoint python3 "$DNS_IMAGE" /checks/dns-benchmark.py \
+            --qps 370 --seconds 10 --mode parallel --protocol UDP --phase "$PHASE" \
+            2>&1 | tee "$RUNNER_TEMP/dns-$PHASE.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dns-${{ matrix.phase }}
+          path: ${{ runner.temp }}/dns-${{ matrix.phase }}.log
