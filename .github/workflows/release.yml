@@ -34,6 +34,8 @@ jobs:
             echo "Invalid release tag: $VERSION"
             exit 1
           fi
+      - name: Package corresponding PowerDNS source
+        run: bash deploy/package-powerdns-source.sh release
       - name: Publish container images
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
@@ -77,7 +79,7 @@ jobs:
           cp deploy/bootstrap.sh release/install.sh
           bash -n deploy/update-production.sh
           cp deploy/update-production.sh release/Update.sh
-          (cd release && sha256sum Update.sh >> SHA256SUMS)
+          (cd release && sha256sum Update.sh pdns-recursor-*-corresponding-source.tar.gz >> SHA256SUMS)
           (cd release && sha256sum -c SHA256SUMS)
           tar -xzf "release/kontur-dns-$VERSION-linux-amd64.tar.gz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/kontur-dns-$VERSION-linux-amd64"
@@ -91,5 +93,6 @@ jobs:
           printf '## Установка на Ubuntu или Debian (amd64)\n\n```bash\ncurl -fsSL %s/%s/releases/download/%s/install.sh | bash -s -- %s\n```\n\nЗапустите команду в интерактивном терминале нового сервера. Установщик скачает образы из этого выпуска, проверит SHA-256 и спросит параметры установки.\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > "$notes"
           printf "\n## Обновление с v0.1.2\n\nПеред первым переходом на SQLite сохраните копию и используйте новый Update.sh из этого выпуска. [Порядок обновления и отката](https://github.com/%s/blob/%s/docs/RELEASE.md). Начните с реплики.\n" "$GITHUB_REPOSITORY" "$VERSION" >> "$notes"
+          printf '\n## Third-party source\n\nThe matching PowerDNS Recursor source archive, build recipe, and license notices are attached below.\n' >> "$notes"
           gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS release/install.sh release/Update.sh \
             --verify-tag --notes-file "$notes" "${args[@]}"
