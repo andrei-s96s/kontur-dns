@@ -152,7 +152,7 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
           <template v-if="state.can_route">
             <label>{{ t('Направление записи') }}<select v-model="destination" :disabled="busy"><option v-for="(label,key) in modes" :key="key" :value="key">{{ t(label) }}</option></select></label>
             <p v-if="destination==='direct'">{{ t('База реплики ·') }} {{ state.configured_database || t('не подключена') }}. <a href="/storage">{{ t('Настроить ClickHouse') }}</a>{{ t('. При отдельной базе история и отчёты разделятся, мастер не получит эти пакеты для SIEM.') }}</p>
-            <p v-else-if="destination==='paused'">{{ t('До 64 пакетов останутся на диске. При заполнении буфера старые события теряются. Синхронизация правил продолжится.') }}</p>
+            <p v-else-if="destination==='paused'">{{ t('При заполнении очереди новые события накапливаются в памяти. Когда буфер заполнится, самые старые события из него будут вытеснены. Синхронизация правил продолжится.') }}</p>
             <p v-else>{{ t('Мастер записывает события в общую базу. Реплике не нужны пароль и сетевой доступ к ClickHouse.') }}</p>
             <button type="button" class="primary" :disabled="busy || destination===state.info.destination || (destination==='direct' && !state.configured_database)" @click="command('route')">{{ t('Сохранить направление') }}</button>
           </template>

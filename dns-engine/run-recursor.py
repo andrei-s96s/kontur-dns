@@ -29,6 +29,7 @@ HEALTH_STATUS = STATUS.with_name("managed-records.json")
 QUERIES = STATUS.with_name("queries.json")
 SPOOL = STATUS.with_name("analytics-spool")
 SPOOL_BATCH_LIMIT = 64
+MAX_SPOOL_BATCH_LIMIT = 1024
 SPOOL_BATCH_SIZE = 256
 LAST_GOOD = STATUS.with_name("applied.json")
 CONTROL = ["rec_control", "--socket-dir=/tmp"]
@@ -642,8 +643,17 @@ def recover(journal):
     return INITIAL["revision"], activate(INITIAL, journal=journal)
 
 
+def spool_batch_limit():
+    try:
+        limit = int(os.getenv("DNS_SECURITY_ANALYTICS_SPOOL_BATCHES", SPOOL_BATCH_LIMIT))
+    except ValueError:
+        return SPOOL_BATCH_LIMIT
+    return min(MAX_SPOOL_BATCH_LIMIT, max(1, limit))
+
+
 def publish_queries(journal):
     snapshot = journal.snapshot() if journal else {"updated_at": time(), "enabled": False, "events": []}
+    snapshot["spool_limit"] = spool_batch_limit()
     try:
         write_json(QUERIES, snapshot)
     except OSError as failure:
@@ -659,7 +669,7 @@ def publish_analytics(journal, *, full_batches_only=False):
         if not events or (full_batches_only and len(events) < SPOOL_BATCH_SIZE):
             return
         SPOOL.mkdir(mode=0o700, exist_ok=True)
-        available = SPOOL_BATCH_LIMIT - sum(1 for _ in SPOOL.glob("*.json"))
+        available = spool_batch_limit() - sum(1 for _ in SPOOL.glob("*.json"))
         for index in range(available):
             if index:
                 events = journal.peek_pending(SPOOL_BATCH_SIZE)

@@ -57,6 +57,19 @@ def peer_info(raw):
     return result
 
 
+def spool_status():
+    from . import ingest
+    batches = sorted(ingest.SPOOL.glob("*.json"))
+    result = {"queued": len(batches)}
+    for batch in batches:
+        try:
+            result["oldest_batch"] = int(batch.stat().st_mtime)
+        except FileNotFoundError:
+            continue
+        break
+    return result
+
+
 def counters():
     runtime = dns_settings.read_status()
     stats = runtime.get("stats", {})
@@ -66,6 +79,8 @@ def counters():
         journal = json.loads((dns_settings.STATUS / "queries.json").read_bytes())
         if "dropped_events" in journal:
             row.update(dropped=journal["dropped_events"], pending=journal["pending_events"])
+        if "spool_limit" in journal:
+            row["spool_limit"] = journal["spool_limit"]
     except (OSError, ValueError, KeyError):
         pass
     try:
@@ -85,7 +100,7 @@ def counters():
 def sample(node, metrics, queued, now=None):
     now = int(time()) if now is None else now
     row = {key: max(0, int(metrics[key])) for key in
-           ("questions", "servfail", "running", "ticks", "idle", "free", "dropped", "pending") if key in metrics}
+           ("questions", "servfail", "running", "ticks", "idle", "free", "dropped", "pending", "spool_limit", "oldest_batch") if key in metrics}
     for key in ("disk", "memory"):
         if key in metrics:
             row[key] = min(100, max(0, round(float(metrics[key]), 1)))
@@ -130,9 +145,10 @@ def history(nodes):
 
 
 def local_sample():
-    from . import cluster, ingest
+    from . import cluster
     data = cluster.load()
-    sample(data.get("id", "local"), counters(), sum(1 for _ in ingest.SPOOL.glob("*.json")))
+    queue = spool_status()
+    sample(data.get("id", "local"), {**counters(), **queue}, queue["queued"])
 
 
 async def run():

@@ -212,8 +212,11 @@ def receive_events(data, node, body):
             raise ValueError()
         rows.extend(ingest.row_for(event, uuid5(batch_id, str(i)), UUID(hex=node))
                     for i, event in enumerate(batch["events"]))
-    storage.write_client().insert("dns_events", rows, column_names=ingest.COLUMNS,
-                                  settings={"insert_deduplication_token": node + token})
+    retry = peer.get("pending_delivery") == token
+    if not retry:
+        peer["pending_delivery"] = token
+        save(data)
+    ingest.insert_rows(rows, node + token, retry=retry)
     for batch in batches:
         try:
             integrations.capture_dns_batch(Path(node + "-" + UUID(hex=batch["id"]).hex + ".json"), batch["events"])
@@ -221,6 +224,7 @@ def receive_events(data, node, body):
             integrations.record_capture_failure(len(batch["events"]), error)
             log.warning("Could not spool replicated DNS events for SIEM (%s)", type(error).__name__)
     peer["receipts"] = (peer.get("receipts", []) + [token])[-32:]
+    peer.pop("pending_delivery", None)
     peer["delivery"] = stamp()
     save(data)
     return {"ack": token}
@@ -351,9 +355,10 @@ def sync():
         data = load()
         _recover_dns_sync(data)
     applied = dns_settings.applied_snapshot()
-    result = call(data, "sync", {"metrics": node_monitor.counters(), "info": node_monitor.info(data), "source": data["source"], "local": data["local"],
+    queue = node_monitor.spool_status()
+    result = call(data, "sync", {"metrics": {**node_monitor.counters(), **queue}, "info": node_monitor.info(data), "source": data["source"], "local": data["local"],
                                  "applied": applied.revision if applied else "",
-                                 "queued": sum(1 for _ in ingest.SPOOL.glob("*.json")),
+                                 "queued": queue["queued"],
                                  "directory": data.get("directory_revision"), "assets": fingerprints(), "ca": digest(data["ca"].encode()), "renew": tls.due(data["cert"])})
     with lock:
         current = load()
@@ -567,7 +572,7 @@ def status(response: Response, dns_console_session: str = Cookie(default="")):
                   inflight=(storage.STATE / "analytics-inflight.json").exists())
     result.update(metrics=metrics(), applied=snap.revision if snap else "", queued=sum(1 for _ in ingest.SPOOL.glob("*.json")),
                   now=stamp(), peers=[{"id": node, **{k: v for k, v in peer.items()
-                  if k not in {"public", "receipts"}}} for node, peer in data.get("peers", {}).items()])
+                  if k not in {"public", "receipts", "pending_delivery"}}} for node, peer in data.get("peers", {}).items()])
     if data.get("invitation", {}).get("expires", 0) > stamp():
         result["pending"] = True
     if "cert" in data:

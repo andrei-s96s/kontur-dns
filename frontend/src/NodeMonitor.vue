@@ -3,7 +3,7 @@ import { t, locale } from './locale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 type Metric = 'qps' | 'errors' | 'cpu' | 'memory'
-type Sample = {at:number; running?:number; queued:number; pending?:number; disk?:number; free?:number; dropped?:number; questions?:number; servfail?:number} & Partial<Record<Metric, number>>
+type Sample = {at:number; running?:number; queued:number; pending?:number; spool_limit?:number; oldest_batch?:number; disk?:number; free?:number; dropped?:number; questions?:number; servfail?:number} & Partial<Record<Metric, number>>
 interface NodeInfo {
   id:string; name?:string; role:string; ip?:string; version?:string; protocol?:number; seen?:number
   applied?:string; local?:string; source?:string; destination?:string; database?:string
@@ -36,6 +36,14 @@ const format = (v?:number, digits=2) => v == null ? '—' : v.toLocaleString(loc
 const time = (v?:number) => v ? new Date(v*1000).toLocaleTimeString(locale()) : '—'
 const date = (v?:number) => v ? new Date(v*1000).toLocaleString(locale()) : '—'
 const ago = (v?:number) => !v ? t('Нет данных') : now.value-v < 60 ? Math.max(0,now.value-v)+t(' с назад') : date(v)
+function batchAge(timestamp: number) {
+  const seconds = Math.max(0, now.value - timestamp)
+  const formatter = new Intl.RelativeTimeFormat(locale(), { numeric: 'always' })
+  if (seconds < 60) return formatter.format(-seconds, 'second')
+  if (seconds < 3600) return formatter.format(-Math.floor(seconds / 60), 'minute')
+  if (seconds < 86400) return formatter.format(-Math.floor(seconds / 3600), 'hour')
+  return formatter.format(-Math.floor(seconds / 86400), 'day')
+}
 const route = (n:NodeInfo) => n.destination === 'master' ? t('Через мастер ') + (master.value?.ip || '') + t(', база ') + (master.value?.database || t('ClickHouse не настроен')) : n.destination === 'paused' ? t('Доставка приостановлена') : n.destination === 'disabled' ? t('Без аналитики') : n.database ? t('Напрямую в ')+n.database : t('База не подключена')
 const total = computed(() => nodes.value.reduce((sum,n)=>sum+(current(n)?.qps??0),0))
 const reporting = computed(() => nodes.value.filter(n=>current(n)?.qps != null).length)
@@ -181,10 +189,15 @@ defineExpose({refresh})
             <div><dt>{{ t('Память') }}</dt><dd>{{format(current(n)?.memory,1)}} %</dd></div>
             <div><dt>{{ t('Диск данных') }}</dt><dd>{{format(current(n)?.disk,1)}} %</dd></div>
             <div><dt>SERVFAIL</dt><dd>{{format(current(n)?.servfail)}}</dd></div>
-            <div><dt>{{ t('Потери') }}</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
+            <div><dt>{{ t('Потери событий с запуска') }}</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
           </dl>
           <p class="path">{{ route(n) }}</p>
-          <p :class="{warn:(n.queued??0)>=48 || n.destination==='paused'}">{{ t('Очередь на диске ·') }} {{ n.queued ?? '—' }} {{ t('из 64 пакетов') }} <template v-if="n.destination==='master'">{{ t('· последняя доставка') }} {{ ago(n.delivery) }}</template></p>
+          <p :class="{warn:(current(n)?.queued ?? 0) >= (current(n)?.spool_limit ?? 64) * 0.75 || n.destination === 'paused'}">
+            {{ t('Пакетов на диске') }} · {{ format(current(n)?.queued, 0) }}
+            <template v-if="current(n)?.spool_limit"> / {{ format(current(n)?.spool_limit, 0) }}</template>
+          </p>
+          <p v-if="current(n)?.oldest_batch">{{ t('Старейший пакет записан') }} {{ batchAge(current(n)!.oldest_batch!) }}</p>
+          <p v-if="n.destination === 'master'">{{ t('Последняя доставка') }} · {{ ago(n.delivery) }}</p>
           <details>
             <summary>{{ t('Технические данные') }}</summary>
             <p>{{ t('Идентификатор узла ·') }} {{ n.id }}</p>

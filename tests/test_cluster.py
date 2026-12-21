@@ -164,3 +164,30 @@ class ClusterTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as denied:
                 cluster.status(Response(), "session")
             self.assertEqual(denied.exception.status_code, 403)
+
+
+def test_master_reconciles_delivery_after_lost_ack(tmp_path, monkeypatch):
+    from copy import deepcopy
+
+    monkeypatch.setattr(storage, "CONFIG", tmp_path / "clickhouse.json")
+    storage.CONFIG.touch()
+    node = uuid4().hex
+    token = uuid4().hex
+    data = {"peers": {node: {}}}
+    body = {"token": token, "batches": [{"id": uuid4().hex, "events": [{}]}]}
+    saved = []
+    with patch.object(cluster, "save", side_effect=lambda state: saved.append(deepcopy(state))), \
+         patch.object(ingest, "row_for"), \
+         patch.object(ingest, "insert_rows", side_effect=[TimeoutError, None]) as insert, \
+         patch.object(cluster.integrations, "capture_dns_batch"):
+        try:
+            cluster.receive_events(data, node, body)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("expected a delivery timeout")
+        assert saved[-1]["peers"][node]["pending_delivery"] == token
+        assert cluster.receive_events(saved[-1], node, body) == {"ack": token}
+        assert "pending_delivery" not in saved[-1]["peers"][node]
+        assert cluster.receive_events(saved[-1], node, body) == {"ack": token}
+    assert [call.kwargs["retry"] for call in insert.call_args_list] == [False, True]

@@ -5,6 +5,8 @@ services:
       context: ../dns-engine
       dockerfile: Containerfile
     network_mode: host
+    environment:
+      DNS_SECURITY_ANALYTICS_SPOOL_BATCHES: ${DNS_SECURITY_ANALYTICS_SPOOL_BATCHES:-64}
     command:
       - "--forward-zones-recurse=${DNS_FORWARD_ZONES_RECURSE:-}"
     volumes:

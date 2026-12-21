@@ -68,7 +68,9 @@ class RunnerTests(unittest.TestCase):
 
     def test_analytics_saturated_spool(self):
         journal = self.analytics_journal()
-        with patch.multiple(runner, SPOOL=self.root, SPOOL_BATCH_LIMIT=1):
+        with patch.object(runner, "SPOOL", self.root), patch.dict(
+            "os.environ", {"DNS_SECURITY_ANALYTICS_SPOOL_BATCHES": "1"},
+        ):
             for i in range(256):
                 journal.record({"time": i})
             runner.publish_analytics(journal, full_batches_only=True)

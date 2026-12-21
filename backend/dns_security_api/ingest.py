@@ -95,9 +95,11 @@ def _deliver():
     if destination in {"disabled", "paused"} or (destination == "direct" and not storage.CONFIG.exists()):
         return False
     receipt = storage.STATE / "analytics-inflight.json"
+    retry = True
     try:
         delivery = json.loads(receipt.read_bytes())
     except FileNotFoundError:
+        retry = False
         batches = sorted(SPOOL.glob("*.json"))[:MAX_SPOOL_FILES_PER_INSERT]
         if not batches:
             return False
@@ -119,7 +121,7 @@ def _deliver():
         if destination == "master":
             cluster.forward(batches, delivery["token"])
         else:
-            insert_delivery(batches, delivery["token"])
+            insert_delivery(batches, delivery["token"], retry=retry)
         delivery["committed"] = True
         storage.write_private(receipt, json.dumps(delivery))
     for batch in batches:
@@ -128,7 +130,7 @@ def _deliver():
     return True
 
 
-def insert_delivery(batches, token: str):
+def insert_delivery(batches, token: str, *, retry=False):
     try:
         node_id = UUID(NODE_ID.read_text().strip())
     except FileNotFoundError:
@@ -148,8 +150,34 @@ def insert_delivery(batches, token: str):
             integrations.record_capture_failure(len(events), error)
             LOG.warning("Could not spool DNS events for SIEM (%s)", type(error).__name__)
         rows.extend(row_for(event, uuid5(batch_id, str(index)), node_id) for index, event in enumerate(events))
-    client = storage.write_client()
-    client.insert("dns_events", rows, column_names=COLUMNS, settings={"insert_deduplication_token": token})
+    insert_rows(rows, token, retry=retry)
+
+
+def insert_rows(rows, token, *, retry=False):
+    if not rows:
+        return
+    if retry:
+        ids = [str(row[0]) for row in rows]
+        times = [round(row[1].timestamp() * 1000) for row in rows]
+        result = storage.client().query(
+            """SELECT toString(event_id) FROM dns_events
+            WHERE sensor_name = {sensor:String}
+              AND timestamp BETWEEN fromUnixTimestamp64Milli({start:Int64}, 'UTC')
+                                AND fromUnixTimestamp64Milli({end:Int64}, 'UTC')
+              AND event_id IN {ids:Array(UUID)}""",
+            parameters={"sensor": rows[0][3], "start": min(times) - 1, "end": max(times) + 1, "ids": ids},
+        )
+        existing = {record[0] for record in result.result_rows}
+        if existing:
+            rows = [row for row in rows if str(row[0]) not in existing]
+            if not rows:
+                return
+            # A ClickHouse token identifies a particular set of rows.
+            token += "-" + uuid5(UUID(hex=token[-32:]), ",".join(str(row[0]) for row in rows)).hex
+    storage.write_client().insert(
+        "dns_events", rows, column_names=COLUMNS,
+        settings={"insert_deduplication_token": token, "async_insert": 0},
+    )
 
 
 def send_registered_batch():

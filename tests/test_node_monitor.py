@@ -47,3 +47,19 @@ def test_replica_route_and_retry(tmp_path, monkeypatch):
         state["destination"] = "direct"
         assert ingest.send_batch()
         insert.assert_called_once()
+
+
+def test_spool_reports_oldest_legacy_batch_and_limit(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(ingest, "SPOOL", tmp_path)
+    monkeypatch.setattr(storage, "STATE", tmp_path)
+    oldest = tmp_path / "0001-legacy.json"
+    oldest.touch()
+    os.utime(oldest, (900, 900))
+    (tmp_path / "0002-new.json").touch()
+    (tmp_path / "0000-incomplete.tmp").touch()
+    queue = node_monitor.spool_status()
+    assert queue == {"queued": 2, "oldest_batch": 900}
+    row = node_monitor.sample("dns", {**queue, "spool_limit": 100}, queue["queued"], 1000)
+    assert (row["oldest_batch"], row["spool_limit"]) == (900, 100)

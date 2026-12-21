@@ -1,5 +1,6 @@
 """Ensure optional SIEM failures preserve analytics and restore drains delivery."""
 from contextlib import ExitStack
+from datetime import UTC, datetime
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 from time import time
+from uuid import UUID
 
 from dns_security_api import full_backup, ingest, integrations, storage
 
@@ -29,7 +31,14 @@ class IngestTests(unittest.TestCase):
         self.patches.enter_context(patch.multiple(storage, STATE=self.root, CONFIG=self.config))
         self.client = Mock()
         self.patches.enter_context(patch.object(storage, 'write_client', return_value=self.client))
-        self.patches.enter_context(patch.object(ingest, 'row_for', return_value=['fixture']))
+        self.reader = Mock()
+        self.reader.query.return_value.result_rows = []
+        self.patches.enter_context(patch.object(storage, 'client', return_value=self.reader))
+        self.patches.enter_context(patch.object(
+            ingest, 'row_for', side_effect=lambda event, event_id, node_id: (
+                event_id, datetime.fromisoformat(event['time']), node_id, 'powerdns-test',
+            ),
+        ))
 
     def age_batch(self):
         before = time() - ingest.MAX_INSERT_DELAY_SECONDS - 1
@@ -57,6 +66,20 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(first.args, retry.args)
         self.assertEqual(first.kwargs["settings"], retry.kwargs["settings"])
         self.assertEqual(len(retry.args[1]), 2)
+
+    def test_retry_inserts_only_rows_missing_from_clickhouse(self):
+        rows = [(UUID(int=i), datetime(2026, 12, 6, tzinfo=UTC), UUID(int=10), 'powerdns-test')
+                for i in (1, 2)]
+        token = UUID(int=3).hex
+        self.reader.query.return_value.result_rows = [(str(rows[0][0]),)]
+        ingest.insert_rows(rows, token, retry=True)
+        insert = self.client.insert.call_args
+        self.assertEqual(insert.args[1], rows[1:])
+        self.assertNotEqual(insert.kwargs['settings']['insert_deduplication_token'], token)
+
+        self.reader.query.return_value.result_rows.append((str(rows[1][0]),))
+        ingest.insert_rows(rows, token, retry=True)
+        self.client.insert.assert_called_once()
 
     def test_siem_capture_precedes_analytics_and_batch_removal(self):
         order = []
