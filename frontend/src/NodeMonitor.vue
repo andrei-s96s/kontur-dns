@@ -84,10 +84,23 @@ const sampleDescription = computed(() => [
   ...series.value.map(({ node, points }) => title(node) + ': ' + format(valueAt(points))),
 ].join(', '))
 
-function inspectSample(event: Event) {
-  const input = event.currentTarget as HTMLInputElement
+function inspectSample(event: KeyboardEvent) {
+  const last = sampleTimes.value.length - 1
+  if (last < 1) return
+  const index = sampleIndex.value
+  const targets: Record<string, number> = {
+    ArrowLeft: index - 1,
+    ArrowDown: index - 1,
+    ArrowRight: index + 1,
+    ArrowUp: index + 1,
+    Home: 0,
+    End: last,
+  }
+  const target = targets[event.key]
+  if (target == null) return
+  event.preventDefault()
   hover.value = undefined
-  inspectedAt.value = sampleTimes.value[input.valueAsNumber]
+  inspectedAt.value = sampleTimes.value[Math.max(0, Math.min(last, target))]
 }
 function valueAt(points:Sample[]) {
   const closest=points.reduce<Sample|undefined>((best,p)=>!best || Math.abs(p.at-cursor.value)<Math.abs(best.at-cursor.value)?p:best, undefined)
@@ -135,7 +148,14 @@ defineExpose({refresh})
         <div class="switches" :aria-label="t('Показатель')">
           <button v-for="m in metrics" :key="m" :aria-pressed="metric===m" @click="metric=m">{{ t(labels[m]) }}</button>
         </div>
-        <div class="node-plot" @pointermove="move" @pointerleave="hover=undefined">
+        <div class="node-plot"
+          :tabindex="sampleTimes.length > 1 ? 0 : undefined" :role="sampleTimes.length > 1 ? 'slider' : undefined"
+          :aria-label="sampleTimes.length > 1 ? t('Время измерения') : undefined"
+          :aria-valuemin="sampleTimes.length > 1 ? 0 : undefined"
+          :aria-valuemax="sampleTimes.length > 1 ? sampleTimes.length - 1 : undefined"
+          :aria-valuenow="sampleTimes.length > 1 ? sampleIndex : undefined"
+          :aria-valuetext="sampleTimes.length > 1 ? sampleDescription : undefined"
+          @keydown="inspectSample" @pointermove="move" @pointerleave="hover=undefined">
           <div v-for="v in ticks" :key="v" class="gridline" :style="{top:y(v)/160*100+'%'}"><span>{{ tickLabel(v) }}</span></div>
           <svg viewBox="0 0 1000 160" preserveAspectRatio="none" role="img" :aria-label="t(labels[metric])+t(' за ')+minutes+t(' мин.')">
             <path v-for="s in series" :key="s.node.id" :d="line(s.points)" :stroke="color(s.node)" fill="none" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
@@ -144,10 +164,6 @@ defineExpose({refresh})
           <small v-if="!series.some(s=>s.points.some(p=>p[metric]!=null))" class="empty">{{ t('Нет измерений за этот период') }}</small>
         </div>
         <div class="axis"><small>{{ time(start) }}</small><small>{{ time((start+now)/2) }}</small><small>{{ time(now) }}</small></div>
-        <label v-if="sampleTimes.length > 1" class="sample-control">{{ t('Время измерения') }}
-          <input type="range" min="0" :max="sampleTimes.length - 1" :value="sampleIndex"
-            :aria-valuetext="sampleDescription" @input="inspectSample">
-        </label>
         <footer><small>{{ time(cursor) }}</small><span v-for="s in series" :key="s.node.id"><i :style="{background:color(s.node)}"></i>{{ title(s.node) }} <b>{{ format(valueAt(s.points)) }}</b></span></footer>
       </section>
       <section class="panel servers">
@@ -197,12 +213,11 @@ small,dt,p {color:var(--muted);font-size:13px;line-height:1.55}
 select {max-width:100%;width:auto;min-height:34px}
 .totals,dl {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:20px 0}
 strong {display:block;font-size:clamp(22px,2.1vw,32px);line-height:1.3}
-.sample-control { display: grid; gap: 4px; margin: 12px 0; color: var(--muted); font-size: 13px; }
-.sample-control input { width: 100%; accent-color: var(--accent); }
 .switches {gap:4px;border-bottom:1px solid var(--line);margin-top:10px}
 .switches button {background:none;color:var(--muted);padding:8px 12px;border:0;border-bottom:2px solid transparent;border-radius:0;font-size:13px}
 .switches button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 .node-plot {height:195px;position:relative;margin:22px 6px 5px 54px}
+.node-plot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .node-plot svg,.cursor {position:absolute;inset:0;width:100%;height:100%}
 .cursor {width:1px;background:var(--line-strong);pointer-events:none}
 .gridline {position:absolute;width:100%;border-top:1px dashed var(--line)}
