@@ -1,5 +1,6 @@
 """Settings validation and worker restore safety, without live DNS state."""
 import asyncio
+import json
 from contextlib import nullcontext
 import unittest
 from unittest.mock import patch
@@ -33,6 +34,27 @@ class DnsReviewTests(unittest.TestCase):
         valid = dns_settings.Settings(authoritative_zones=[{"name": "corp.example", "records": [
             {"owner": "www", "kind": "CNAME", "content": "one.example"}]}])
         self.assertEqual(valid.authoritative_zones[0].records[0].owner, "www")
+
+    def test_oversized_feed_keeps_last_successful_snapshot(self):
+        url = "https://feed.example/list"
+        snapshot = dns_settings.Snapshot(revision="test", settings=dns_settings.Settings(
+            feeds=[{"name": "Fixture", "url": url}]))
+        previous = {"updated_at": 1, "count": 1, "error": None}
+        retained = {"sources": {url: ["old.example"]}}
+        with (
+            patch.object(dns_settings, "settings", return_value=snapshot),
+            patch.object(feeds, "MAX_DOMAINS", 2),
+            patch.object(feeds, "read_json", side_effect=[retained, {url: previous}, {url: previous}]),
+            patch.object(feeds, "download", return_value=b"one.example\ntwo.example\nthree.example\n"),
+            patch.object(dns_settings, "publish") as publish,
+            patch.object(storage, "write_private") as write,
+        ):
+            feeds.refresh({url}, update_geo=False)
+        publish.assert_not_called()
+        status = json.loads(write.call_args.args[1])[url]
+        self.assertEqual(status["updated_at"], previous["updated_at"])
+        self.assertEqual(status["count"], previous["count"])
+        self.assertEqual(status["error"], "list exceeds 2 unique domains")
 
     def test_feed_worker_skips_restore_and_balances_registration(self):
         with patch.object(full_backup, "begin_mutation", return_value=False), patch.object(full_backup, "end_mutation") as end, patch.object(feeds, "refresh") as refresh:

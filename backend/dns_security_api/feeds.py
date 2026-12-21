@@ -26,7 +26,7 @@ GEO_FILE = dns_settings.STATE / "geo-prefixes.json"
 GEO_STATE_FILE = storage.STATE / "geo-status.json"
 MAX_BYTES = 10_000_000
 GEO_MAX_BYTES = 8_000_000
-MAX_DOMAINS = 200_000
+MAX_DOMAINS = 250_000
 router = APIRouter(prefix="/api/v1/dns", tags=["Blocklists"])
 refresh_lock = Lock()
 
