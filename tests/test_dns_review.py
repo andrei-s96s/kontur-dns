@@ -56,6 +56,31 @@ class DnsReviewTests(unittest.TestCase):
         self.assertEqual(status["count"], previous["count"])
         self.assertEqual(status["error"], "list exceeds 2 unique domains")
 
+    def test_combined_feed_budget_keeps_previous_source_when_update_does_not_fit(self):
+        first = "https://feed.example/first"
+        second = "https://feed.example/second"
+        snapshot = dns_settings.Snapshot(revision="test", settings=dns_settings.Settings(feeds=[
+            {"name": "First", "url": first}, {"name": "Second", "url": second},
+        ]))
+        sources = {first: ["retained.example"], second: ["previous.example"]}
+        previous = {url: {"attempted_at": 1, "updated_at": 1, "count": 1} for url in sources}
+        budget = len(json.dumps(feeds.FeedDomains(sources=sources).model_dump_json()).encode())
+        with (
+            patch.object(dns_settings, "settings", return_value=snapshot),
+            patch.object(feeds, "FEED_WIRE_BUDGET", budget),
+            patch.object(feeds, "read_json", side_effect=[{"sources": sources}, previous, previous]),
+            patch.object(feeds, "download", return_value=b"much-longer-replacement.example\n"),
+            patch.object(feeds.time, "time", return_value=60),
+            patch.object(dns_settings, "publish") as publish,
+            patch.object(storage, "write_private") as write,
+        ):
+            feeds.refresh({second}, update_geo=False)
+        publish.assert_not_called()
+        status = json.loads(write.call_args.args[1])
+        self.assertEqual(status[first], previous[first])
+        self.assertEqual(status[second]["updated_at"], previous[second]["updated_at"])
+        self.assertIn("cluster budget", status[second]["error"])
+
     def test_feed_worker_skips_restore_and_balances_registration(self):
         with patch.object(full_backup, "begin_mutation", return_value=False), patch.object(full_backup, "end_mutation") as end, patch.object(feeds, "refresh") as refresh:
             self.assertFalse(feeds.refresh_registered())

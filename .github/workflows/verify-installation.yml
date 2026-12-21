@@ -1,12 +1,20 @@
 name: Verify released installer
 
 on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+      verify_restart:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       version:
         description: Published release tag
         required: true
-        default: v0.1.0-alpha.19
+        default: v0.1.5
 
 permissions:
   contents: read
@@ -17,6 +25,7 @@ jobs:
     timeout-minutes: 15
     env:
       VERSION: ${{ inputs.version }}
+      VERIFY_RESTART: ${{ inputs.verify_restart }}
     steps:
       - name: Install the public release
         shell: bash
@@ -40,6 +49,20 @@ jobs:
           fi
           printf '%s\n' "${answers[@]}" y |
             script -qec "bash -o pipefail -c 'curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/install.sh | sudo env DNS_FORWARD_ZONES_RECURSE=.=$resolver bash -s -- $VERSION'" /dev/null
+          # For the release gate, confirm the shipped services start again after an unexpected exit.
+          if [[ "$VERIFY_RESTART" == true ]]; then
+            container="$project-dns-recursor-1"
+            test "$(sudo docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$container")" = unless-stopped
+            pid=$(sudo docker inspect -f '{{.State.Pid}}' "$container")
+            test "$pid" -gt 1
+            sudo kill -KILL "$pid"
+            for attempt in {1..45}; do
+              read -r newpid health < <(sudo docker inspect -f '{{.State.Pid}} {{.State.Health.Status}}' "$container")
+              if [[ "$newpid" != "$pid" && "$newpid" -gt 1 && "$health" == healthy ]]; then break; fi
+              sleep 2
+            done
+            [[ "$newpid" != "$pid" && "$newpid" -gt 1 && "$health" == healthy ]]
+          fi
           sudo test -s "$private/install-state.json"
           sudo jq -e '.status == "ready"' "$private/install-state.json" > /dev/null
           sudo jq -e '.ready and ([.checks[].status] == ["ok","ok"])' "$private/dns-check.json" > /dev/null
@@ -163,3 +186,40 @@ jobs:
           wait_dns(restored["revision"])
           print("Verified encrypted export, validation, restore, session invalidation and renewed login.")
           PY
+
+  upgrade-and-rollback:
+    if: ${{ inputs.verify_restart }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+      BASELINE: v0.1.5
+    steps:
+      - name: Upgrade the installed baseline and roll back
+        shell: bash
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+([.-][a-z0-9]+)*)?$ ]]
+          address=192.168.253.19
+          private="$RUNNER_TEMP/kontur-private"
+          baseline="$RUNNER_TEMP/kontur-baseline"
+          sudo ip address add "$address/32" dev lo
+          trap 'sudo ip address del "$address/32" dev lo' EXIT
+          resolver=$(awk '$1 == "nameserver" && $2 ~ /^[0-9.]+$/ {print $2; exit}' /etc/resolv.conf)
+          test -n "$resolver"
+          printf '%s\n' "$address" 192.168.253.0/24 18741 "$baseline" "$private" kontur-upgrade-test local y |
+            script -qec "bash -o pipefail -c 'curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/download/$BASELINE/install.sh | sudo env DNS_FORWARD_ZONES_RECURSE=.=$resolver bash -s -- $BASELINE'" /dev/null
+          bundle=kontur-dns-$VERSION-linux-amd64
+          cd "$RUNNER_TEMP"
+          for file in SHA256SUMS "$bundle.tar.gz"; do
+            curl --fail --silent --show-error --location --retry 3 \
+              --output "$file" "https://github.com/$GITHUB_REPOSITORY/releases/download/$VERSION/$file"
+          done
+          awk -v file="$bundle.tar.gz" '$2 == file { print; found++ } END { exit found != 1 }' SHA256SUMS |
+            sha256sum --check --strict -
+          tar -xzf "$bundle.tar.gz"
+          updater="$RUNNER_TEMP/$bundle/deploy/update-production.sh"
+          sudo bash "$updater" --config "$private" "$VERSION"
+          test "$(sudo cat "$private/updates/current")" = "$private/updates/releases/$bundle"
+          sudo bash "$updater" --config "$private" --rollback
+          test "$(sudo cat "$private/updates/current")" = "$baseline"
+          sudo bash "$updater" --config "$private" --check

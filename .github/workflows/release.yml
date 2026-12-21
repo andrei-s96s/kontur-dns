@@ -15,6 +15,8 @@ jobs:
     uses: ./.github/workflows/ci.yml
   release:
     needs: test
+    outputs:
+      images: ${{ steps.images.outputs.references }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -37,12 +39,13 @@ jobs:
       - name: Package corresponding PowerDNS source
         run: bash deploy/package-powerdns-source.sh release
       - name: Publish container images
+        id: images
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           build() {
             local service="$1" context="$2" containerfile="$3"
-            docker buildx build --platform linux/amd64 --push \
+            docker buildx build --platform linux/amd64 --sbom=true --push \
               --metadata-file "$RUNNER_TEMP/$service.json" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \
@@ -59,6 +62,7 @@ jobs:
             --rawfile dns "$RUNNER_TEMP/dns-recursor.image" --arg clickhouse "clickhouse/clickhouse-server@$clickhouse" \
             '{api: ($api | rtrimstr("\n")), web: ($web | rtrimstr("\n")),
               "dns-recursor": ($dns | rtrimstr("\n")), clickhouse: $clickhouse}' > "$RUNNER_TEMP/images.json"
+          echo "references=$(jq -c . "$RUNNER_TEMP/images.json")" >> "$GITHUB_OUTPUT"
       - name: Assemble and check installer archive
         run: |
           mkdir -p release
@@ -87,12 +91,44 @@ jobs:
           python deploy/install.py --address 192.168.50.10 --network 192.168.50.0/24
       - name: Create GitHub Release
         run: |
-          args=()
-          if [[ "$VERSION" == *-* ]]; then args+=(--prerelease); fi
           notes="$RUNNER_TEMP/installation.md"
           printf '## Установка на Ubuntu или Debian (amd64)\n\n```bash\ncurl -fsSL %s/%s/releases/download/%s/install.sh | bash -s -- %s\n```\n\nЗапустите команду в интерактивном терминале нового сервера. Установщик скачает образы из этого выпуска, проверит SHA-256 и спросит параметры установки.\n' \
             "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$VERSION" "$VERSION" > "$notes"
           printf "\n## Обновление с v0.1.2\n\nПеред первым переходом на SQLite сохраните копию и используйте новый Update.sh из этого выпуска. [Порядок обновления и отката](https://github.com/%s/blob/%s/docs/RELEASE.md). Начните с реплики.\n" "$GITHUB_REPOSITORY" "$VERSION" >> "$notes"
           printf '\n## Third-party source\n\nThe matching PowerDNS Recursor source archive, build recipe, and license notices are attached below.\n' >> "$notes"
           gh release create "$VERSION" release/*.tar.gz release/SHA256SUMS release/install.sh release/Update.sh \
-            --verify-tag --notes-file "$notes" "${args[@]}"
+            --verify-tag --prerelease --notes-file "$notes"
+  verify:
+    needs: release
+    uses: ./.github/workflows/verify-installation.yml
+    with:
+      version: ${{ github.ref_name }}
+      verify_restart: true
+  scan:
+    needs: release
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api, web, dns-recursor, clickhouse]
+    steps:
+      - name: Scan the published image digest
+        uses: anchore/scan-action@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7
+        with:
+          image: ${{ fromJSON(needs.release.outputs.images)[matrix.service] }}
+          output-format: table
+          severity-cutoff: critical
+          only-fixed: true
+          fail-build: true
+  promote:
+    if: ${{ !contains(github.ref_name, '-') }}
+    needs: [verify, scan]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Mark tested stable release
+        run: gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest

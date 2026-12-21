@@ -974,11 +974,23 @@
 
           <form v-if="accessTab === 'profile'" class="panel settings users-panel" @submit.prevent="saveMyProfile">
             <h2>{{ t('Моя учётная запись') }}</h2>
-            <p class="field-hint">{{ currentUsername }} · {{ roleLabel(currentRole) }}</p>
-            <p v-if="profileDirectoryManaged" class="notice">{{ t('Учётная запись из каталога AD/LDAP. Контакты и пароль изменяются в каталоге организации.') }}</p>
+            <p class="field-hint profile-identity">
+              <strong>{{ currentUsername }}</strong><span>{{ roleLabel(currentRole) }}</span>
+              <span v-if="profileDirectoryManaged" class="profile-directory">AD/LDAP</span>
+            </p>
             <p v-if="!profileDirectoryManaged && !profileMfaKnown" class="notice" role="status">{{ t('Не удалось проверить состояние 2FA. Контакты можно сохранить; для изменения данных входа') }} <button type="button" :disabled="accessSaving" @click="fetchProfileSecurity">{{ t('повторите проверку') }}</button>.</p>
             <p v-if="currentUserId === 'bootstrap-admin'" class="notice">{{ t('Контакты встроенного администратора можно сохранить сразу. При сохранении нового пароля учётная запись перейдёт в список управляемых пользователей; вход через исходный секрет будет отключён.') }}</p>
-            <fieldset :disabled="accessSaving || profileDirectoryManaged">
+            <template v-if="profileDirectoryManaged">
+              <dl class="profile-contact-grid directory-contacts">
+                <div><dt>{{ t('ФИО') }}</dt><dd>{{ profileDraft.full_name || '—' }}</dd></div>
+                <div><dt>{{ t('Должность') }}</dt><dd>{{ profileDraft.position || '—' }}</dd></div>
+                <div><dt>{{ t('Телефон') }}</dt><dd>{{ profileDraft.phone || '—' }}</dd></div>
+                <div><dt>{{ t('Кабинет') }}</dt><dd>{{ profileDraft.office || '—' }}</dd></div>
+                <div><dt>{{ t('Почта') }}</dt><dd>{{ profileDraft.email || '—' }}</dd></div>
+              </dl>
+              <p class="field-hint">{{ t('Профиль и пароль изменяются в каталоге организации.') }}</p>
+            </template>
+            <fieldset v-else :disabled="accessSaving">
               <div class="fields">
                 <label>{{ t('Имя пользователя') }}<input v-model.trim="profileDraft.username" required minlength="2" maxlength="64" autocomplete="username"></label>
                 <label v-if="profilePasswordRequired">{{ t('Текущий пароль') }}<input v-model="profileDraft.current_password" required type="password" autocomplete="current-password"><span class="field-hint">{{ t('Подтверждение для изменения данных входа.') }}</span></label>

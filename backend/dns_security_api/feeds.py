@@ -27,6 +27,10 @@ GEO_STATE_FILE = storage.STATE / "geo-status.json"
 MAX_BYTES = 10_000_000
 GEO_MAX_BYTES = 8_000_000
 MAX_DOMAINS = 250_000
+# These assets travel as JSON strings in a single 48 MiB cluster response.
+# Leave 16 MiB for DNS settings, directory data, and the envelope.
+FEED_WIRE_BUDGET = 24 * 1024 * 1024
+GEO_WIRE_BUDGET = 8 * 1024 * 1024
 router = APIRouter(prefix="/api/v1/dns", tags=["Blocklists"])
 refresh_lock = Lock()
 
@@ -37,6 +41,12 @@ class FeedDomains(BaseModel):
 
 class GeoPrefixes(BaseModel):
     countries: dict[str, dict[str, list[str]]]
+
+
+def check_asset_budget(payload: BaseModel, budget: int, name: str) -> None:
+    encoded = json.dumps(payload.model_dump_json(), ensure_ascii=False).encode()
+    if len(encoded) > budget:
+        raise ValueError(f"{name} snapshot exceeds {budget // (1024 * 1024)} MiB cluster budget")
 
 
 def read_json(path: Path) -> dict:
@@ -191,6 +201,8 @@ def refresh_geo(now: float) -> None:
             ), 6)
             if not ipv4 and not ipv6:
                 raise ValueError("country lists contain no public IP prefixes")
+            candidate = GeoPrefixes(countries={**prefixes, code: {"ipv4": ipv4, "ipv6": ipv6}})
+            check_asset_budget(candidate, GEO_WIRE_BUDGET, "geolocation")
         except (OSError, ValueError, http.client.HTTPException) as error:
             status[code] = {**old, "attempted_at": now, "error": str(error)[:180]}
         else:
@@ -233,6 +245,8 @@ def _refresh(force_urls: set[str] | None = None, update_geo: bool = True, publis
             continue
         try:
             domains = parse(download(url))
+            candidate = FeedDomains(sources={**sources, url: domains})
+            check_asset_budget(candidate, FEED_WIRE_BUDGET, "external lists")
         except (OSError, ValueError, http.client.HTTPException) as error:
             status[url] = {**previous, "attempted_at": now, "error": str(error)[:180]}
         else:

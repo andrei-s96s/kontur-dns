@@ -94,11 +94,11 @@ compose() {
     docker compose -p "$project" --env-file "$private/host.env" "${files[@]}" "$@"
 }
 check_pair() {
-    local bundle=$1 candidate=$2 since=$3 protocol=none
+    local bundle=$1 candidate=$2 since=$3 pair=${4:-pair} protocol=none
     if [[ -f "$candidate/release-manifest.json" ]]; then
         protocol=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cluster_protocol"))' "$candidate/release-manifest.json") || return 1
     fi
-    compose "$bundle" exec -T api python - "$protocol" "$since" <<'PYTHON'
+    compose "$bundle" exec -T api python - "$protocol" "$since" "$pair" <<'PYTHON'
 import json, sys
 from dns_security_api import storage
 
@@ -107,6 +107,8 @@ if not path.exists() or json.loads(path.read_bytes())["role"] == "standalone":
     sys.exit(0)
 if sys.argv[1] != "1":
     sys.exit("Release does not declare compatible DNS cluster protocol 1")
+if sys.argv[3] == "local":
+    sys.exit(0)
 from dns_security_api import cluster
 
 state = cluster.load()
@@ -125,7 +127,7 @@ for node in nodes:
 PYTHON
 }
 verify() {
-    local bundle=$1 panel address pin
+    local bundle=$1 since=${2:-0} pair=${3:-pair} panel address pin
     address=$(sed -n 's/^DNS_SECURITY_LAN_IP=//p' "$private/host.env")
     panel=$(sed -n 's/^DNS_SECURITY_WEB_PORT=//p' "$private/host.env")
     if standard_https "$bundle"; then panel=443; fi
@@ -137,7 +139,7 @@ verify() {
             curl -kfsSL --pinnedpubkey "sha256//$pin" --max-time 5 "https://$address:$panel/" >/dev/null &&
             { [[ "$panel" != 443 ]] || [[ "$(curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 3 "http://$address/")" == "308 https://$address/" ]]; } &&
             python3 "$bundle/deploy/preflight.py" --resolver "$address" > "$state/preflight.json" &&
-            check_pair "$bundle" "$bundle" "${2:-0}" &&
+            check_pair "$bundle" "$bundle" "$since" "$pair" &&
             { [[ ! -x "$private/check-update" ]] || "$private/check-update" "$address"; }; then
             return 0
         fi
@@ -169,7 +171,7 @@ deploy() {
         compose "$from" stop -t 3 web || return 1
     fi
     compose "$bundle" up -d --no-build --pull never --no-deps --wait --wait-timeout 120 "${services[@]}" &&
-        verify "$bundle" "$(date +%s)"
+        verify "$bundle" "$(date +%s)" "${3:-pair}"
 }
 
 current=$(read_pointer current)
@@ -280,12 +282,20 @@ fi
 
 export DNS_SECURITY_CONTROL_SCHEMA=1
 compose "$next" config --quiet
-check_pair "$current" "$next" 0
-if [[ "$target" != --rollback ]] && ! verify "$current"; then
-    echo "Current installation failed preflight. No changes applied." >&2
-    exit 1
+verification=pair
+if [[ "$target" == --rollback ]]; then
+    # A failed peer must not prevent recovery of the local resolver.
+    verification=local
+    check_pair "$current" "$next" 0 local
+    echo "Rollback verifies the local node. Check cluster synchronization after recovery."
+else
+    check_pair "$current" "$next" 0
+    if ! verify "$current"; then
+        echo "Current installation failed preflight. No changes applied." >&2
+        exit 1
+    fi
 fi
-if deploy "$next" "$current"; then
+if deploy "$next" "$current" "$verification"; then
     if [[ $(control_schema "$next") == 1 ]] && ! grep -q '^DNS_SECURITY_CONTROL_SCHEMA=' "$private/host.env"; then
         printf '\nDNS_SECURITY_CONTROL_SCHEMA=1\n' >> "$private/host.env"
     fi
@@ -302,6 +312,6 @@ if deploy "$next" "$current"; then
     echo "Updated: $next"
 else
     echo "Update failed. Restoring: $current" >&2
-    deploy "$current" "$next" || { echo "Rollback failed. Check the Compose logs." >&2; exit 2; }
+    deploy "$current" "$next" local || { echo "Rollback failed. Check the Compose logs." >&2; exit 2; }
     exit 1
 fi

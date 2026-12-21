@@ -398,6 +398,12 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 .user-contact-details fieldset { padding: 0; border: 0; min-width: 0; }
 .user-contact-details .primary { min-height: 36px; }
 .user-contact-editor { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.profile-identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; }
+.profile-identity strong { color: var(--text); overflow-wrap: anywhere; }
+.profile-directory { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
+.profile-contact-grid.directory-contacts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); }
+.directory-contacts dt { color: var(--muted); font-size: 12px; }
+.directory-contacts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 .profile-contact-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin: 14px 0; }
 .profile-contact-grid label { display: grid; align-content: start; gap: 5px; font-size: 12px; }
 .user-row > button { min-height: 38px; white-space: nowrap; }

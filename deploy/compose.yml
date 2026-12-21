@@ -1,5 +1,6 @@
 services:
   dns-recursor:
+    restart: unless-stopped
     build:
       context: ../dns-engine
       dockerfile: Containerfile
@@ -29,6 +30,7 @@ services:
       start_period: 35s
 
   web:
+    restart: unless-stopped
     build:
       context: ../frontend
       dockerfile: Containerfile
@@ -52,6 +54,7 @@ services:
       start_period: 15s
 
   api:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/Containerfile
@@ -81,6 +84,7 @@ services:
       start_period: 45s
 
   clickhouse:
+    restart: unless-stopped
     image: clickhouse/clickhouse-server:25.8
     profiles: [analytics]
     environment:

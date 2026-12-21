@@ -785,6 +785,7 @@ export const englishConsole: Record<string, string> = {
   "Просмотр входов и изменений в панели": "View inputs and changes in the panel",
   "Профили фильтрации": "Filtration profiles",
   "Профиль ": "Profile ",
+  "Профиль и пароль изменяются в каталоге организации.": "Update your profile and password in your organization’s directory.",
   "Профиль группы": "Profile of the group",
   "Профиль правила": "Profile of the rule",
   "Публичные HTTPS-адреса, форматы «по одному домену в строке» и hosts. Первая загрузка начинается после применения настроек.": "Public HTTPS addresses, single-domain-per-line formats, and hosts. The first download starts after settings are applied.",
