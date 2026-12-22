@@ -580,17 +580,8 @@ export default defineComponent({
     },
     previewRequest(): string {
       if (!this.settings) return ''
-      const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
       return JSON.stringify({
-        settings: {
-          ...this.settings,
-          categories: this.categoryDrafts.map(group => ({
-            name: group.name, block: group.block, subscription: group.subscription ?? null, domains: lines(group.domainsText),
-          })),
-          ...this.clientPolicies(),
-          allowlist: lines(this.allowlistText),
-          blacklist: lines(this.blacklistText),
-        },
+        settings: { ...this.settings, ...this.dnsPolicyDraft() },
         query: { name: this.previewDomain.trim(), qtype: this.previewType, client_ip: this.previewClient.trim() },
       })
     },
@@ -875,6 +866,18 @@ export default defineComponent({
           profile_id: sourceMode === 'profile' ? (rule.profile_id || '') : null,
           source_networks: sourceMode === 'networks' ? networksText.trim().split(/[\s,]+/).filter(Boolean) : [],
         })),
+      }
+    },
+    dnsPolicyDraft() {
+      const domains = (text: string) => text.split(/\r?\n/).map(line => line.trim())
+        .filter(line => line && !line.startsWith('#'))
+      return {
+        categories: this.categoryDrafts.map(group => ({
+          name: group.name, block: group.block, subscription: group.subscription ?? null, domains: domains(group.domainsText),
+        })),
+        ...this.clientPolicies(),
+        allowlist: domains(this.allowlistText),
+        blacklist: domains(this.blacklistText),
       }
     },
     async previewRules() {
@@ -1445,18 +1448,7 @@ export default defineComponent({
             packet_exclusions: this.packetExclusionsText.split(/\r?\n/).map(line => line.trim())
               .filter(line => line && !line.startsWith('#')),
           },
-          categories: this.categoryDrafts.map(group => ({
-            name: group.name,
-            block: group.block,
-            subscription: group.subscription ?? null,
-            domains: group.domainsText.split(/\r?\n/).map(line => line.trim())
-              .filter(line => line && !line.startsWith('#')),
-          })),
-          ...this.clientPolicies(),
-          allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim())
-            .filter(line => line && !line.startsWith('#')),
-          blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim())
-            .filter(line => line && !line.startsWith('#')),
+          ...this.dnsPolicyDraft(),
         }
         const response = await fetch(api + '/api/v1/dns/settings', {
           method: 'PUT',
