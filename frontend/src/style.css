@@ -1143,3 +1143,10 @@ button, select { min-height: 38px; }
   .console .overview-metrics > div:nth-child(3) { border-inline-start: 0; }
   .console .overview-metrics > div:nth-child(n+3) { border-top: 1px solid var(--line); }
 }
+
+.rule-preview-result { display: grid; gap: 10px; margin-top: 16px; }
+.rule-preview-comparison { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+.rule-preview-decision { border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow-wrap: anywhere; }
+.rule-preview-decision > :first-child { margin-top: 0; }
+.rule-preview-decision > :last-child { margin-bottom: 0; }
+.rule-preview-decision code { font-size: 0.85em; }

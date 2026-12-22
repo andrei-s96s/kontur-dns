@@ -60,6 +60,41 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(result['warnings'], [])
 
 
+    def test_endpoint_compares_applied_revision_with_draft_using_the_same_list(self):
+        applied = dns_settings.Snapshot(
+            revision='fixture', settings=dns_settings.Settings(
+                allowlist=['safe.example.org'],
+                blacklist=['example.org'],
+            ),
+        )
+        request = policy_preview.Preview(
+            settings=dns_settings.Settings(blacklist=['example.org'], blocking_response='refused'),
+            query=policy_preview.Query(name='child.safe.example.org', qtype='AAAA', client_ip='2001:db8::1'),
+        )
+        with (
+            patch.object(users, 'principal_from_cookie', return_value={'role': 'administrator'}),
+            patch.object(dns_settings, 'applied_snapshot', return_value=applied),
+            patch.object(policy_preview.feeds, 'read_json', return_value={}),
+        ):
+            result = policy_preview.preview_draft(request)
+        self.assertEqual(result['current_revision'], 'fixture')
+        self.assertTrue(result['changed'])
+        self.assertEqual((result['current']['source'], result['current']['matched_targets']),
+                         ('exception', ['safe.example.org']))
+        self.assertEqual((result['decision']['action'], result['decision']['rcode']), ('block', 'REFUSED'))
+
+    def test_local_record_is_exact_and_log_continue_does_not_override_block(self):
+        settings = dns_settings.Settings(
+            local_records=[{'name': 'example.org', 'address': '192.0.2.2', 'ttl': 60}],
+            rules=[{'name': 'Log', 'target_type': 'any', 'action': 'log_continue'}],
+            blacklist=['example.org'],
+        )
+        local = policy_preview.preview(settings, policy_preview.Query(name='example.org', qtype='AAAA'), {})['decision']
+        child = policy_preview.preview(settings, policy_preview.Query(name='child.example.org'), {})['decision']
+        self.assertEqual(local['source'], 'local')
+        self.assertEqual((child['source'], child['logged_rules']), ('blocklist', ['Log']))
+
+
 class DiagnosticTests(unittest.TestCase):
     def test_diagnostic_schema_rejects_arbitrary_destination(self):
         with self.assertRaises(ValidationError):

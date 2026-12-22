@@ -172,6 +172,26 @@ interface Runtime {
   client_transports?: { revision: string; dot: string; doh: string; unified?: boolean; rate_limited?: number }
 }
 
+type PreviewDecision = {
+  action: 'allow' | 'block' | 'monitor'
+  source: 'default' | 'rule' | 'exception' | 'local' | 'blocklist' | 'category' | 'service'
+  rule_name: string
+  matched_targets: string[]
+  categories: string[]
+  feed_names?: string[]
+  client_group: string | null
+  rcode: string | null
+  logged_rules: string[]
+}
+
+type RulePreview = {
+  current: PreviewDecision | null
+  current_revision: string | null
+  decision: PreviewDecision
+  changed: boolean | null
+  warnings: { rule_index: number; by_rule_index: number; by_rule_name: string }[]
+}
+
 const sections = [
   { id: 'overview', title: 'Обзор', icon: '▤' },
   { id: 'queries', title: 'DNS-запросы', icon: '≡' },
@@ -321,7 +341,8 @@ export default defineComponent({
     previewType: 'A' as string,
     previewBusy: false,
     previewError: '' as string,
-    previewResult: null as null | { decision: { action: string; rule_name?: string; client_group?: string; reason?: string }; warnings: Array<{ message: string }>; limitations: string[] },
+    previewResult: null as RulePreview | null,
+    previewResultFor: '',
     setupRevision: '',
     runtime: null as Runtime | null,
     runtimeQps: null as number | null,
@@ -556,6 +577,25 @@ export default defineComponent({
     latencyPath() {
       const buckets = this.report?.buckets ?? []
       return trace(buckets.map(row => row.latency_p95_ms), this.latencyPeak, 240, 100)
+    },
+    previewRequest(): string {
+      if (!this.settings) return ''
+      const lines = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+      return JSON.stringify({
+        settings: {
+          ...this.settings,
+          categories: this.categoryDrafts.map(group => ({
+            name: group.name, block: group.block, subscription: group.subscription ?? null, domains: lines(group.domainsText),
+          })),
+          ...this.clientPolicies(),
+          allowlist: lines(this.allowlistText),
+          blacklist: lines(this.blacklistText),
+        },
+        query: { name: this.previewDomain.trim(), qtype: this.previewType, client_ip: this.previewClient.trim() },
+      })
+    },
+    visibleRulePreview(): RulePreview | null {
+      return this.previewResult && this.previewResultFor === this.previewRequest ? this.previewResult : null
     },
     highlightedBucket() {
       const buckets = this.report?.buckets ?? []
@@ -843,19 +883,12 @@ export default defineComponent({
       this.previewError = ''
       this.previewResult = null
       try {
-        const settings = {
-          ...this.settings,
-          categories: this.categoryDrafts.map(group => ({ name: group.name, block: group.block,
-            subscription: group.subscription ?? null, domains: group.domainsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean) })),
-          ...this.clientPolicies(),
-          allowlist: this.allowlistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
-          blacklist: this.blacklistText.split(/\r?\n/).map(line => line.trim()).filter(Boolean),
-        }
+        const body = this.previewRequest
         const response = await fetch(api + '/api/v1/dns/rules/preview', { method: 'POST',
-          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings,
-            query: { name: this.previewDomain.trim(), qtype: this.previewType, client_ip: this.previewClient.trim() } }) })
+          headers: { 'Content-Type': 'application/json' }, body })
         if (!response.ok) throw new Error(response.status === 422 ? 'Проверьте черновик правил, домен и IP-адрес клиента.' : 'Не удалось проверить правила.')
         this.previewResult = await response.json()
+        this.previewResultFor = body
       } catch (error) { this.previewError = error instanceof Error ? error.message : 'Не удалось проверить правила.' }
       finally { this.previewBusy = false }
     },

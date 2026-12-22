@@ -772,11 +772,42 @@
                 <form class="fields" @submit.prevent="previewRules">
                   <label>{{ t('Домен') }}<input v-model.trim="previewDomain" required placeholder="example.org" spellcheck="false"></label>
                   <label>{{ t('IP-адрес клиента') }}<input v-model.trim="previewClient" required placeholder="192.0.2.10" spellcheck="false"></label>
-                  <label>{{ t('Тип записи') }}<select v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','TXT','SRV','HTTPS','SVCB']" :key="kind">{{ kind }}</option></select></label>
+                  <label>{{ t('Тип записи') }}<select v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','SOA','TXT','SRV','HTTPS','SVCB','ANY']" :key="kind">{{ kind }}</option></select></label>
                   <button type="submit" :disabled="previewBusy">{{ previewBusy ? t('Проверяем…') : t('Проверить правила') }}</button>
                 </form>
                 <p v-if="previewError" class="error" role="alert">{{ t(previewError) }}</p>
-                <div v-if="previewResult" role="status"><strong>{{ t(previewResult.decision.action) }}</strong><span v-if="previewResult.decision.rule_name"> · {{ previewResult.decision.rule_name }}</span><span v-if="previewResult.decision.client_group"> {{ t('· Группа «') }}{{ previewResult.decision.client_group }}»</span><p v-for="(warning, index) in previewResult.warnings" :key="index" class="field-hint">{{ t(warning.message) }}</p><p class="field-hint">{{ t('Предпросмотр оценивает доменные правила и загруженные списки. Гео, DGA, CNAME и DNSSEC проверяются живым запросом в DNS Client.') }}</p></div>
+                <div v-if="visibleRulePreview" class="rule-preview-result" role="status">
+                  <p v-if="visibleRulePreview.changed !== null">
+                    <strong>{{ t(visibleRulePreview.changed ? 'Черновик меняет результат' : 'Результат совпадает') }}</strong>
+                  </p>
+                  <div class="rule-preview-comparison">
+                    <div v-for="side in [
+                      { label: 'Применённые правила', decision: visibleRulePreview.current, revision: visibleRulePreview.current_revision },
+                      { label: 'Черновик', decision: visibleRulePreview.decision, revision: null },
+                    ]" :key="side.label" class="rule-preview-decision">
+                      <h4>{{ t(side.label) }} <code v-if="side.revision">{{ side.revision }}</code></h4>
+                      <template v-if="side.decision">
+                        <p><strong>{{ t({ allow: 'Разрешение', block: 'Блокировка', monitor: 'Наблюдение' }[side.decision.action]) }}</strong>
+                          <code v-if="side.decision.rcode">{{ side.decision.rcode }}</code>
+                        </p>
+                        <p>{{ side.decision.source === 'default' ? t('Разрешение по умолчанию') : ['rule', 'category'].includes(side.decision.source) ? side.decision.rule_name : t(side.decision.rule_name) }}</p>
+                        <p v-if="side.decision.matched_targets.length" class="field-hint">{{ t('Совпало с доменом') }} · {{ side.decision.matched_targets.join(', ') }}</p>
+                        <p v-if="side.decision.feed_names?.length" class="field-hint">{{ t('Списки') }} · {{ side.decision.feed_names.join(', ') }}</p>
+                        <p v-if="side.decision.client_group" class="field-hint">{{ t('Группа клиентов') }} · {{ side.decision.client_group }}</p>
+                        <p v-if="side.decision.categories.length" class="field-hint">{{ t('Категории') }} · {{ side.decision.categories.join(', ') }}</p>
+                        <p v-if="side.decision.logged_rules.length" class="field-hint">{{ t('Запись в журнал') }} · {{ side.decision.logged_rules.join(', ') }}</p>
+                      </template>
+                      <p v-else>{{ t('Применённая ревизия пока недоступна') }}</p>
+                    </div>
+                  </div>
+                  <ul v-if="visibleRulePreview.warnings.length" class="field-hint">
+                    <li v-for="warning in visibleRulePreview.warnings" :key="warning.rule_index">
+                      {{ t('Правило') }} {{ warning.rule_index + 1 }} {{ t('перекрыто правилом') }} {{ warning.by_rule_index + 1 }} ({{ warning.by_rule_name }})
+                    </li>
+                  </ul>
+                  <p class="field-hint">{{ t('Обе проверки используют последние загруженные списки. Для проверки DGA, геоблокировки, DNS rebinding, CNAME и DNSSEC используйте DNS Client.') }}</p>
+                  <a v-if="canManageFullBackup" :href="sectionPath('cluster')">{{ t('Проверить ревизии на узлах') }}</a>
+                </div>
               </section>
               <p v-if="!ruleDrafts.length" class="empty-state">{{ t('Добавьте правило для домена, категории или всех DNS-запросов.') }}</p>
               <details v-for="(rule, index) in ruleDrafts" :key="index" class="list-editor policy-editor">
