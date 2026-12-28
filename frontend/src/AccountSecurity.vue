@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { addNavigationGuard } from './navigation'
+import { addNavigationGuard, sessionEnded } from './navigation'
 
 interface Security { required?: boolean; enrollment_required?: boolean; recovery_codes_need_regeneration?: boolean; enabled: boolean; recovery_codes_remaining: number; enabled_at: number | null; pending: boolean }
 interface Session { id: string; created_at: number; last_seen_at: number; expires_at: number; ip: string; user_agent: string; current: boolean; mfa_verified: boolean; source: string }
@@ -140,6 +140,7 @@ async function revoke(id: string) {
 
 function formatTime(value: number) { return date.format(new Date(value * 1000)) }
 function warnUnsavedCodes(event: BeforeUnloadEvent) {
+  if (sessionEnded) return
   if (codes.value.length && !savedCodes.value) { event.preventDefault(); event.returnValue = '' }
 }
 const removeNavigationGuard = addNavigationGuard(() => {

@@ -8,3 +8,10 @@ export function addNavigationGuard(guard: () => boolean) {
 export function confirmNavigation() {
   return [...guards].every(guard => guard())
 }
+
+// Only suppress unload prompts after the server has ended this session.
+export let sessionEnded = false
+export function returnToLogin() {
+  sessionEnded = true
+  window.location.replace('/login')
+}

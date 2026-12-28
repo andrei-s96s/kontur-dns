@@ -1,4 +1,5 @@
 export const englishConsole: Record<string, string> = {
+  "Выйти и потерять несохранённые изменения DNS?": "Sign out and discard unsaved DNS changes?",
   "Изменить пароль": "Change password",
   "Контактные данные": "Contact information",
   "Нет несохранённых изменений": "No pending changes",

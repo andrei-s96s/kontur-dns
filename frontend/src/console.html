@@ -17,23 +17,25 @@
         </div>
         <span v-if="currentUsername" class="current-user"><strong>{{ currentUsername }}</strong><small>{{ roleLabel(currentRole) }}</small></span>
         <LanguagePicker /><ThemePicker v-model="theme" />
-        <SessionLogout />
+        <SessionLogout :dirty-dns="editedSections.length > 0" />
       </div>
     </header>
-    <div class="desk-navigation"  @focusout="leaveDirectory" @keydown.esc="closeMenuFromKeyboard">
+    <div class="desk-navigation" @focusout="leaveDirectory" @keydown.esc="closeMenuFromKeyboard">
       <nav class="modules">
         <button type="button" ref="menuToggle" aria-controls="console-menu" :aria-expanded="menuOpen" @click="toggleDirectory">
-          <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1 1h7v7H1zm9 0h7v7h-7zM1 10h7v7H1zm9 0h7v7h-7z"/></svg>{{ t('Разделы') }}
+          <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1 1h7v7H1zm9 0h7v7h-7zM1 10h7v7H1zm9 0h7v7h-7z"/></svg>{{ menuOpen ? t('Закрыть') : t('Разделы') }}
         </button>
+        <span>{{ currentTitle }}</span>
       </nav>
       <div v-if="menuOpen" class="directory-shade" @mousedown.prevent @click="toggleDirectory"></div>
     <div id="console-menu" class="directory" ref="directory" v-show="wideNav || menuOpen" :class="{ 'is-open': menuOpen }">
     <label class="nav-search">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
-      <input v-model="menuQuery" type="search" :aria-label="t('Поиск по разделам')" :placeholder="t('Найти раздел')" autocomplete="off"
-        @keydown.enter.prevent="openMenuSearchResult">
+      <input ref="sectionSearch" v-model="menuQuery" aria-keyshortcuts="Control+k Meta+k" type="search" :aria-label="t('Поиск по разделам')" :placeholder="t('Найти раздел')" autocomplete="off"
+        @keydown.enter.prevent="openMenuSearchResult" @keydown.down.prevent="focusMenuResult(1)" @keydown.up.prevent="focusMenuResult(-1)">
+      <kbd v-if="wideNav && !menuQuery" aria-hidden="true">Ctrl K</kbd>
     </label>
-    <nav ref="navigation" :aria-label="t('Разделы панели')">
+    <nav ref="navigation" @keydown.down.prevent="focusMenuResult(1, $event)" @keydown.up.prevent="focusMenuResult(-1, $event)" :aria-label="t('Разделы панели')">
       <div v-for="group in menuGroups" :key="group.id" class="nav-group">
         <button class="nav-heading" type="button" :aria-controls="'nav-' + group.id"
           :aria-expanded="!!menuQuery.trim() || !foldedGroups.includes(group.id)" :disabled="!!menuQuery.trim()" @click="toggleGroup(group.id)">

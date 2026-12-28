@@ -13,7 +13,7 @@ import ThemePicker from './ThemePicker.vue'
 import NavIcon from './NavIcon.vue'
 import { applyTheme, savedTheme } from './theme'
 import { downloadCsv } from './download'
-import { confirmNavigation } from './navigation'
+import { confirmNavigation, sessionEnded } from './navigation'
 import countryCodes from './countries.json'
 
 const asyncPanel = {
@@ -644,6 +644,12 @@ export default defineComponent({
     },
   },
   watch: {
+    currentTitle: {
+      immediate: true,
+      handler(title: string) {
+        if (!this.blockedPage) document.title = title + ' · ' + t('Контур DNS')
+      },
+    },
     section() {
       this.revealSection()
       this.loadPageData()
@@ -655,6 +661,7 @@ export default defineComponent({
     if (!this.blockedPage) {
       window.addEventListener('popstate', this.onNavigate)
       window.addEventListener('beforeunload', this.warnDraft)
+      window.addEventListener('keydown', this.searchShortcut)
       this.migrateLegacyHash()
       this.fetchAccess()
       this.poll = window.setInterval(() => {
@@ -669,6 +676,7 @@ export default defineComponent({
     this.analyticsController?.abort()
     window.removeEventListener('popstate', this.onNavigate)
     window.removeEventListener('beforeunload', this.warnDraft)
+    window.removeEventListener('keydown', this.searchShortcut)
     window.clearInterval(this.poll)
   },
   methods: {
@@ -734,6 +742,25 @@ export default defineComponent({
         certificate_unavailable: 'Сертификат недоступен или просрочен',
       }
       return labels[ingress[transport]] ?? 'Состояние неизвестно'
+    },
+    searchShortcut(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.code !== 'KeyK'
+        || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      event.preventDefault()
+      if (!this.wideNav) this.menuOpen = true
+      this.$nextTick(() => {
+        const search = this.$refs.sectionSearch as HTMLInputElement
+        search.focus()
+        search.select()
+      })
+    },
+    focusMenuResult(direction: number, event?: KeyboardEvent) {
+      const nav = this.$refs.navigation as HTMLElement
+      const links = Array.from(nav.querySelectorAll<HTMLAnchorElement>('a')).filter(a => a.getClientRects().length)
+      const index = links.indexOf(event?.target as HTMLAnchorElement)
+      const next = index < 0 ? (direction > 0 ? 0 : links.length - 1) : index + direction
+      const target = links[next] ?? this.$refs.sectionSearch as HTMLInputElement
+      target.focus()
     },
     openMenuSearchResult() {
       if (!this.menuQuery.trim()) return
@@ -815,13 +842,16 @@ export default defineComponent({
       if (url.origin !== window.location.origin || !sections.some(item => sectionPath(item.id) === (url.pathname.replace(/\/$/, '') || '/'))) return
       if (url.pathname === window.location.pathname && url.hash.startsWith('#guide-')) return
       event.preventDefault()
-      if (!confirmNavigation()) return
       const next = url.pathname + url.search + url.hash
       if (next !== window.location.pathname + window.location.search + window.location.hash) {
+        if (!confirmNavigation()) return
         window.history.pushState(null, '', next)
         this.onNavigate()
-      } else if (this.menuOpen || this.menuQuery) {
-        this.onNavigate()
+      } else {
+        this.menuOpen = false
+        this.revealSection()
+        ;(this.$refs.mainContent as HTMLElement)?.focus({ preventScroll: true })
+        window.scrollTo({ top: 0, behavior: 'instant' })
       }
     },
     intervalLink(bucket: Bucket, blocked = false, latencyGt?: number) {
@@ -834,7 +864,7 @@ export default defineComponent({
       return '/queries?' + params.toString()
     },
     warnDraft(event: BeforeUnloadEvent) {
-      if (!this.editedSections.length) return
+      if (sessionEnded || !this.editedSections.length) return
       event.preventDefault()
       event.returnValue = true
     },
@@ -1193,6 +1223,7 @@ export default defineComponent({
         if (!this.settings) void this.fetchSettings()
         void this.refreshRuntime()
       }
+      this.revealSection()
       this.loadPageData()
     },
     async fetchAccessData() {

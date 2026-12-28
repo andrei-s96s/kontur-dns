@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
-import { addNavigationGuard } from './navigation'
+import { addNavigationGuard, sessionEnded } from './navigation'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 defineProps<{ canWrite: boolean }>()
@@ -74,6 +74,7 @@ function leave() {
   return !changed.value || window.confirm(t('Выйти без сохранения настроек интеграций?'))
 }
 function warn(event: BeforeUnloadEvent) {
+  if (sessionEnded) return
   if (!changed.value) return
   event.preventDefault()
   event.returnValue = true

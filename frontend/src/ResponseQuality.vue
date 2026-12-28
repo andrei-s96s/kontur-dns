@@ -43,7 +43,7 @@ function amount(code: string) {
 .panel-heading h2 { font: 600 18px/1.35 var(--sans); margin: 0; }
 .response-quality::backdrop { background: #0005; }
 .response-quality > button { margin-top: 10px; }
-.console button.quality-trigger { padding: 0; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: .78rem; line-height: 1.4; text-decoration: underline; }
+.console button.quality-trigger { padding: 4px; min-height: 40px; border: 0; background: transparent; color: var(--accent); font-size: .78rem; line-height: 1.4; text-decoration: underline; }
 dl { margin: 6px 0; }
 dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 dt { display: grid; gap: 2px; }

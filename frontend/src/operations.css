@@ -153,7 +153,7 @@
   .console .event-header {gap:6px}
 }
 .product-home {text-decoration:none}
-.console .topbar .locale-picker,.login-header .locale-picker {color:var(--text); background-color:var(--panel); padding-right:6px; min-width:64px}
+.console .topbar .locale-picker,.login-header .locale-picker {color:var(--text); background-color:var(--panel); padding-right:26px; background-position:right 6px center; min-width:64px}
 .console .overview-metrics dt {width:100%; max-width:none; align-self:stretch}
 .console .overview-metrics .field-hint {margin:3px 16px 0; font-size:11px}
 .console .monitor-wide .monitor-heading {justify-content:space-between; gap:6px; flex-wrap:wrap}
@@ -215,4 +215,49 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .console .overview-metrics>div {animation:none}
+}
+
+/* Section navigation stays within reach on long forms. */
+.console .workspace:not(.docked) .desk-navigation {position:sticky; top:0}
+.modules {position:relative; z-index:3; display:flex; align-items:center; gap:12px}
+.modules span {font-size:14px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis}
+.console .modules button {flex:none; min-height:40px}
+.console .directory.is-open {top:100%; max-height:calc(100dvh - 64px); overscroll-behavior:contain; padding:12px; border-radius:0 0 12px 12px}
+.directory.is-open .nav-search {position:sticky; top:-12px; background:var(--panel); padding-block:10px; z-index:1}
+.directory.is-open a,.directory.is-open .nav-heading {min-height:44px}
+.directory.is-open {scroll-padding-block:76px 16px}
+.docked .nav-search kbd {position:absolute; right:8px; font:500 11px var(--sans); border:1px solid #50637f; padding:1px 5px; border-radius:5px; pointer-events:none}
+.docked .nav-search input:placeholder-shown {padding-right:56px}
+.docked .directory a {scroll-margin-top:6px}
+.console .content summary {min-height:32px; cursor:pointer; line-height:1.6}
+.console .monitor-wide .quality-desk .monitor-heading button {min-height:32px; padding-inline:8px}
+.console :is(.controls,.form-footer,.row-actions) {row-gap:8px}
+.console .content button.primary:enabled:hover,.login-screen .login-submit:enabled:hover {background:var(--accent-hover); filter:none}
+.console .content :is(button,a,summary):focus-visible,.console .modules button:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px
+}
+.console :is(button,a,summary,input,select,textarea) {scroll-margin-block:68px 84px}
+.console .directory :is(a,button,input) {scroll-margin-block:4px}
+.console button:enabled:active,.login-screen button:enabled:active {filter:brightness(.92)}
+@media (prefers-reduced-motion:no-preference) {
+  .console :is(button,.directory a),.login-screen button {
+    transition:background-color .14s,color .14s,border-color .14s,box-shadow .14s
+  }
+}
+@media (max-width:760px) {
+  .console .content :is(.controls,.row-actions,.form-footer,.view-tabs,.event-modes) button,
+  .console .topbar-tools>button,.console .monitor-wide .quality-desk .monitor-heading button {min-height:40px}
+  .console .content summary {min-height:40px}
+  .console .directory.is-open nav {grid-template-columns:1fr}
+}
+
+.console .controls select {padding-inline-end:36px}
+.console .report-actions #period {font-weight:500; min-width:104px}
+.console .report-actions button {min-height:40px}
+@media (max-width:760px) {
+  .console .report-actions #period {min-width:0; padding-inline:9px 30px; background-position:right 7px center}
+  .console .content .report-actions button {min-height:44px}
+}
+@media (forced-colors:active) {
+  select {appearance:auto; background-image:none}
 }

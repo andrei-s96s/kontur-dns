@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { t } from './locale'
 import { ref } from 'vue'
-import { confirmNavigation } from './navigation'
+import { confirmNavigation, returnToLogin } from './navigation'
 
+const props = defineProps<{ dirtyDns: boolean }>()
 const submitting = ref(false)
 const error = ref('')
 
 async function signOut() {
-  if (submitting.value || !confirmNavigation()) return
+  if (submitting.value) return
+  if (props.dirtyDns && !window.confirm(t('Выйти и потерять несохранённые изменения DNS?'))) return
+  if (!confirmNavigation()) return
   submitting.value = true
   error.value = ''
   try {
     const response = await fetch('/api/v1/auth/logout', { method: 'POST' })
     if (response.status === 204 || response.status === 401) {
-      window.location.assign('/login')
+      returnToLogin()
       return
     }
     error.value = 'Не удалось завершить сессию.'
