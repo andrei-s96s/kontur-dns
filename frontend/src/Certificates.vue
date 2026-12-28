@@ -79,7 +79,7 @@ onMounted(load)
     <p class="field-hint">{{ t('Сертификат загружается в веб-сервер с проверкой ответа. Закрытый ключ не показывается и не включается в полную резервную копию.') }}</p>
     <div v-if="state?.certificate" class="https-current"><strong>{{ state.certificate.subject }}</strong><span>{{ t('Действует до') }} {{ new Date(state.certificate.not_after).toLocaleDateString(locale()) }} · {{ state.certificate.days_remaining }} {{ t('дн.') }}</span><span>SHA-256: <code>{{ state.certificate.sha256 }}</code></span><span v-if="state.certificate.dns_names.length">{{ t('Имена:') }} {{ state.certificate.dns_names.join(', ') }}</span></div>
     <p v-else-if="state" class="field-hint">{{ t('Данные сертификата пока недоступны.') }}</p>
-    <p v-if="state?.bridge.error" class="error" role="alert">{{ t('Ошибка веб-сервера:') }} {{ state.bridge.error }}</p>
+    <p v-if="state?.bridge?.error" class="error" role="alert">{{ t('Ошибка веб-сервера:') }} {{ state.bridge.error }}</p>
     <form class="https-form" @submit.prevent="checked ? activate() : validate()">
       <label>{{ t('Цепочка сертификата PEM') }}<textarea v-model="certificate" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label>
       <label>{{ t('Закрытый ключ PEM') }}<textarea v-model="key" required rows="5" spellcheck="false" autocomplete="off" @input="checked = null" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>

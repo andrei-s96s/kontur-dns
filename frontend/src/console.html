@@ -4,11 +4,12 @@
 </main>
 <div v-else class="console" @click="navigateInternal">
   <a class="skip-link" href="#main-content" @click.prevent="$refs.mainContent.focus()">{{ t('К содержимому') }}</a>
-  <div class="workspace">
+  <div class="workspace" :class="{ docked: wideNav }">
     <header class="topbar">
       <a href="/" class="product-home">
         <ProductSign>{{ t('Контур DNS') }}</ProductSign>
       </a>
+      <span v-if="wideNav" class="location">{{ currentGroup?.title }} <span aria-hidden="true">/</span> {{ currentTitle }}</span>
       <div class="topbar-tools">
         <div v-if="canReadDns" class="service-indicator">
           <span class="status" role="status" :class="{ online: runtime?.state === 'running', failed: runtime?.state === 'error' || runtime?.state === 'offline' }"><i aria-hidden="true"></i>{{ t(runtimeLabel) }}</span>
@@ -19,23 +20,14 @@
         <SessionLogout />
       </div>
     </header>
-    <div class="desk-navigation" ref="navigationBar" @focusout="leaveDirectory" @keydown.esc="closeMenuFromKeyboard">
+    <div class="desk-navigation"  @focusout="leaveDirectory" @keydown.esc="closeMenuFromKeyboard">
       <nav class="modules">
         <button type="button" ref="menuToggle" aria-controls="console-menu" :aria-expanded="menuOpen" @click="toggleDirectory">
           <svg viewBox="0 0 18 18" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M1 1h7v7H1zm9 0h7v7h-7zM1 10h7v7H1zm9 0h7v7h-7z"/></svg>{{ t('Разделы') }}
         </button>
-        <a v-for="group in allGroups" :key="group.title" :href="sectionPath(group.items[0].id)"
-           :aria-current="group.title === currentGroup?.title ? 'true' : null">
-          <NavIcon :name="group.items[0].id" />{{ group.title }}
-        </a>
-      </nav>
-      <nav v-if="currentGroup" class="module-pages" :aria-label="currentGroup.title">
-        <a v-for="item in currentGroup.items" :key="item.id" :href="sectionPath(item.id)" :aria-current="section === item.id ? 'page' : null">
-          <NavIcon :name="item.id" />{{ item.title }}
-        </a>
       </nav>
       <div v-if="menuOpen" class="directory-shade" @mousedown.prevent @click="toggleDirectory"></div>
-    <div id="console-menu" class="directory" ref="directory" v-show="menuOpen" :class="{ 'is-open': menuOpen }">
+    <div id="console-menu" class="directory" ref="directory" v-show="wideNav || menuOpen" :class="{ 'is-open': menuOpen }">
     <label class="nav-search">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
       <input v-model="menuQuery" type="search" :aria-label="t('Поиск по разделам')" :placeholder="t('Найти раздел')" autocomplete="off"
@@ -369,9 +361,10 @@
         </div>
         <p v-if="!refreshableLists.length" class="field-hint">{{ t('Внешние списки пока не настроены.') }}</p>
       </section>
+      <form v-if="section === 'rules'" id="rule-simulation" @submit.prevent.stop="previewRules"></form>
       <template v-if="showsDnsForm">
         <p v-if="!settings" class="panel notice" role="status">{{ dnsError || t('Загружаем настройки…') }}</p>
-        <form v-else class="panel settings" @submit.prevent="saveDns" @invalid.capture="revealInvalidField">
+        <form v-else class="panel settings dns-editor" :data-page="section" @submit.prevent="saveDns" @invalid.capture="revealInvalidField">
           <fieldset :disabled="savingDns || !canWrite">
             <template v-if="section === 'dga'">
               <h2>{{ t('Анализ доменов, похожих на DGA') }}</h2>
@@ -390,7 +383,7 @@
               <p v-if="settings.dga.review_threshold >= settings.dga.block_threshold" class="error" role="alert">{{ t('Порог экспертизы должен быть ниже порога блокировки.') }}</p>
               <p v-else class="field-hint">{{ t('Рекомендуемый диапазон для порогов — 0,85–0,95. Начните с наблюдения и повышайте порог блокировки при ложных срабатываниях.') }}</p>
             </template>
-            <template v-if="section === 'geo'">
+            <template v-else-if="section === 'geo'">
               <h2>{{ t('Геоблокировка ответов') }}</h2>
               <label class="checkbox"><input v-model="settings.geo_blocking.enabled" type="checkbox"> {{ t('Включить геоблокировку') }}</label>
               <p class="field-hint">{{ t('Если в ответе домена есть A- или AAAA-адрес из выбранной страны, весь ответ будет заменён на NXDOMAIN.') }}</p>
@@ -417,6 +410,8 @@
               <p class="field-hint">{{ t('Списки IP-сетей обновляются ежедневно из') }} <a href="https://github.com/ipverse/geo-ip-blocks" target="_blank" rel="noreferrer">ipverse/geo-ip-blocks</a> {{ t('(лицензия CC0).') }}</p>
             </template>
             <template v-else-if="section === 'upstreams'">
+              <div class="route-editor">
+              <section class="route-clients">
               <fieldset class="dns-mode client-transports">
                 <legend>{{ t('Защищённый DNS для клиентов') }}</legend>
                 <div class="mode-options">
@@ -442,6 +437,8 @@
                 </div>
                 <p v-if="runtime?.client_transports?.unified" class="field-hint">{{ t('Отклонено по лимиту с запуска входного сервиса ·') }} {{ number(runtime.client_transports.rate_limited ?? 0) }}</p>
               </details>
+              </section>
+              <section class="route-resolver">
               <fieldset class="dns-mode">
                 <legend>{{ t('Режим по умолчанию') }}</legend>
                 <div class="mode-options">
@@ -456,6 +453,8 @@
                 </div>
               </fieldset>
               <p class="mode-hint">{{ t('Настройки') }} <a href="/forwarding">{{ t('пересылки по зонам') }}</a> {{ t('применяются в обоих режимах.') }}</p>
+              </section>
+              </div>
               <div v-if="dnsMode === 'forward'" class="upstream-list">
                 <fieldset class="upstream-mode" aria-describedby="upstream-mode-hint">
                   <legend>{{ t('Выбор апстрима') }}</legend>
@@ -784,12 +783,12 @@
               <section class="rule-preview panel" aria-labelledby="rule-preview-title">
                 <h3 id="rule-preview-title">{{ t('Проверить черновик правил') }}</h3>
                 <p class="field-hint">{{ t('Проверка не сохраняет изменения и не отправляет DNS-запрос.') }}</p>
-                <form class="fields" @submit.prevent="previewRules">
-                  <label>{{ t('Домен') }}<input v-model.trim="previewDomain" required placeholder="example.org" spellcheck="false"></label>
-                  <label>{{ t('IP-адрес клиента') }}<input v-model.trim="previewClient" required placeholder="192.0.2.10" spellcheck="false"></label>
-                  <label>{{ t('Тип записи') }}<select v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','SOA','TXT','SRV','HTTPS','SVCB','ANY']" :key="kind">{{ kind }}</option></select></label>
-                  <button type="submit" :disabled="previewBusy">{{ previewBusy ? t('Проверяем…') : t('Проверить правила') }}</button>
-                </form>
+                <div class="fields">
+                  <label>{{ t('Домен') }}<input form="rule-simulation" v-model.trim="previewDomain" required placeholder="example.org" spellcheck="false"></label>
+                  <label>{{ t('IP-адрес клиента') }}<input form="rule-simulation" v-model.trim="previewClient" required placeholder="192.0.2.10" spellcheck="false"></label>
+                  <label>{{ t('Тип записи') }}<select form="rule-simulation" v-model="previewType"><option v-for="kind in ['A','AAAA','CNAME','MX','NS','PTR','SOA','TXT','SRV','HTTPS','SVCB','ANY']" :key="kind">{{ kind }}</option></select></label>
+                  <button type="submit" form="rule-simulation" :disabled="previewBusy">{{ previewBusy ? t('Проверяем…') : t('Проверить правила') }}</button>
+                </div>
                 <p v-if="previewError" class="error" role="alert">{{ t(previewError) }}</p>
                 <div v-if="visibleRulePreview" class="rule-preview-result" role="status">
                   <p v-if="visibleRulePreview.changed !== null">
@@ -927,6 +926,7 @@
                 <label>{{ t('TTL отрицательных ответов, сек') }} <input v-model.number="settings.cache.negative_ttl" required type="number" min="0" max="3600"></label>
                 <label>{{ t('Лимит DNS-записей') }} <input v-model.number="settings.cache.record_entries" required type="number" min="10000" max="4000000"></label>
               </div>
+              <div class="cache-tuning">
               <label class="category-source">{{ t('Предобновление, % оставшегося TTL') }}
                 <input v-model.number="settings.cache.refresh_on_ttl_perc" required type="number" min="0" max="100" aria-describedby="cache-refresh-hint">
               </label>
@@ -935,6 +935,7 @@
                 <input v-model.number="settings.cache.serve_stale_seconds" required type="number" min="0" max="86400" step="30" aria-describedby="cache-stale-hint">
               </label>
               <p id="cache-stale-hint" class="field-hint">{{ t('Если PowerDNS не может обновить запись, он может временно выдать ответ из кэша. 0 выключает эту возможность.') }}</p>
+              </div>
               <label for="packet-cache-exclusions">{{ t('Исключения пакетного кэша') }}</label>
               <textarea id="packet-cache-exclusions" v-model="packetExclusionsText" rows="4" aria-describedby="packet-cache-format" spellcheck="false"></textarea>
               <p id="packet-cache-format" class="field-hint">{{ t('Один домен на строку. Исключение действует и для поддоменов. Кэш DNS-записей продолжает работать.') }}</p>
@@ -943,16 +944,24 @@
               <h2>{{ t('Настройки журнала') }}</h2>
               <label class="checkbox"><input v-model="settings.log_queries" type="checkbox"> {{ t('Собирать DNS-запросы для журнала и аналитики') }}</label>
             </template>
-            <div class="form-footer">
-              <button type="submit" class="primary" :disabled="flushingCache">{{ savingDns ? t('Сохраняем…') : t('Сохранить') }}</button>
-            </div>
           </fieldset>
+          <div class="draft-bar" :class="{ changed: editedSections.length }">
+            <div role="status">
+              <strong v-if="editedSections.length">{{ t('Изменения DNS') }} · {{ editedSections.join(', ') }}</strong>
+              <span v-else>{{ canWrite ? t('Нет несохранённых изменений') : t('Только чтение') }}</span>
+              <small v-if="setupRevision">{{ t('Ревизия') }} <code :title="setupRevision">{{ setupRevision.slice(0, 8) }}</code></small>
+            </div>
+            <div v-if="canWrite" class="controls">
+              <button type="button" :disabled="savingDns || !editedSections.length" @click="resetDraft">{{ t('Отменить изменения') }}</button>
+              <button type="submit" class="primary" :disabled="savingDns || flushingCache">{{ savingDns ? t('Сохраняем…') : t('Сохранить') }}</button>
+            </div>
+          </div>
           <p v-if="dnsError" class="error" role="alert">{{ t(dnsError) }}</p>
           <p v-else-if="dnsMessage" class="success" role="status">{{ t(dnsMessage) }}</p>
         </form>
       </template>
 
-      <form v-if="section === 'cache'" class="panel settings" @submit.prevent="flushCache">
+      <form v-if="section === 'cache'" class="panel settings flush-editor" @submit.prevent="flushCache">
         <h2>{{ t('Очистка кэша домена') }}</h2>
         <p class="section-hint">{{ t('Удаляет записи домена и его поддоменов из кэшей PowerDNS без перезапуска.') }}</p>
         <fieldset :disabled="flushingCache || savingDns || !canFlushCache">
@@ -968,10 +977,14 @@
       </form>
 
       <p v-if="section === 'storage' && !canManageClickhouse" class="panel notice">{{ t('Для настройки подключения нужно право «Хранилище событий».') }}</p>
-      <form v-if="section === 'storage' && canManageClickhouse" class="panel settings" @submit.prevent="saveStorage">
+      <nav v-if="section === 'storage' && canManageClickhouse && !accessCapabilities?.replica" class="form-tabs" aria-label="ClickHouse">
+        <button type="button" :aria-pressed="storageView === 'connection'" @click="storageView = 'connection'">{{ t('Подключение') }}</button>
+        <button type="button" :aria-pressed="storageView === 'retention'" @click="storageView = 'retention'">{{ t('Срок хранения') }}</button>
+      </nav>
+      <form v-if="section === 'storage' && canManageClickhouse" v-show="storageView === 'connection' || accessCapabilities?.replica" class="panel settings storage-editor" @invalid.capture="revealInvalidField" @submit.prevent="saveStorage">
         <h2>{{ t('Подключение ClickHouse') }}</h2>
         <p v-if="accessCapabilities?.replica" class="field-hint">{{ t('Это подключение используется при прямой записи. Перед заменой приостановите доставку в разделе «Узлы DNS». Подключение меняет локальный администратор.') }}</p>
-        <fieldset :disabled="saving || !canManageClickhouse">
+        <fieldset :disabled="saving || storageLoading || !canManageClickhouse">
           <div class="fields">
             <label>{{ t('Адрес') }} <input v-model.trim="storage.host" required placeholder="clickhouse.example.org" spellcheck="false"></label>
             <label>{{ t('HTTP(S)-порт') }} <input v-model.number="storage.port" required type="number" min="1" max="65535">
@@ -980,6 +993,10 @@
             <label>{{ t('База данных') }} <input v-model.trim="storage.database" required pattern="[A-Za-z_][A-Za-z0-9_]{0,62}" spellcheck="false">
               <span class="field-hint">{{ t('Панель создаст базу и таблицы при необходимости.') }}</span>
             </label>
+          </div>
+          <label class="checkbox"><input v-model="storage.secure" type="checkbox"> {{ t('TLS к ClickHouse') }}</label>
+          <h3>{{ t('Учётная запись') }}</h3>
+          <div class="fields credentials">
             <label>{{ t('Пользователь') }} <input v-model.trim="storage.username" required autocomplete="username"></label>
             <label>{{ t('Пароль') }} <input v-model="storage.password" type="password" autocomplete="current-password"></label>
           </div>
@@ -990,7 +1007,6 @@
               <div class="fields"><label>{{ t('Пользователь чтения') }}<input v-model.trim="storage.reader_username" autocomplete="off"></label><label>{{ t('Пароль чтения') }}<input v-model="storage.reader_password" type="password" autocomplete="new-password"></label><label>{{ t('Пользователь записи') }}<input v-model.trim="storage.writer_username" autocomplete="off"></label><label>{{ t('Пароль записи') }}<input v-model="storage.writer_password" type="password" autocomplete="new-password"></label></div>
             </div>
           </details>
-          <label class="checkbox"><input v-model="storage.secure" type="checkbox"> {{ t('TLS к ClickHouse') }}</label>
           <div class="form-footer">
             <button class="primary" type="submit">{{ saving ? t('Подключаем…') : t('Проверить и сохранить') }}</button>
           </div>
@@ -998,11 +1014,19 @@
         <p v-if="setupMessage" role="status">{{ t(setupMessage) }}</p>
       </form>
       <Cluster v-if="section === 'cluster' && canManageFullBackup" />
-      <Retention v-if="section === 'storage' && canManageClickhouse && !accessCapabilities?.replica" :key="connectionRevision" />
+      <KeepAlive v-if="section === 'storage' && canManageClickhouse && !accessCapabilities?.replica" :key="connectionRevision">
+        <Retention v-if="storageView === 'retention'" />
+      </KeepAlive>
 
       <template v-if="section === 'backups'">
-        <FullBackup :can-manage="canManageFullBackup" />
-        <Backups v-if="canReadDns" :can-write="canWrite" @restored="fetchSettings" />
+        <nav v-if="canManageFullBackup && canReadDns" class="form-tabs" :aria-label="currentTitle">
+          <button type="button" :aria-pressed="backupView === 'full'" @click="backupView = 'full'">{{ t('Полная копия') }}</button>
+          <button type="button" :aria-pressed="backupView === 'dns'" @click="backupView = 'dns'">{{ t('Настройки DNS') }}</button>
+        </nav>
+        <KeepAlive>
+          <FullBackup v-if="canManageFullBackup && (backupView === 'full' || !canReadDns)" :can-manage="canManageFullBackup" />
+          <Backups v-else-if="canReadDns" :can-write="canWrite" @restored="fetchSettings" />
+        </KeepAlive>
       </template>
       <DnsClient v-if="section === 'dns-client'" />
       <Integrations v-if="section === 'integrations'" :can-write="canManageSecurityPolicy" />
@@ -1037,13 +1061,10 @@
               <p class="field-hint">{{ t('Профиль и пароль изменяются в каталоге организации.') }}</p>
             </template>
             <fieldset v-else :disabled="accessSaving">
-              <div class="fields">
+              <div class="fields profile-auth">
                 <label>{{ t('Имя пользователя') }}<input v-model.trim="profileDraft.username" required minlength="2" maxlength="64" autocomplete="username"></label>
-                <label v-if="profilePasswordRequired">{{ t('Текущий пароль') }}<input v-model="profileDraft.current_password" required type="password" autocomplete="current-password"><span class="field-hint">{{ t('Подтверждение для изменения данных входа.') }}</span></label>
-                <label v-if="profilePasswordRequired && profileMfaEnabled">{{ t('Код подтверждения') }}<input v-model.trim="profileDraft.code" required maxlength="64" autocomplete="one-time-code"><span class="field-hint">{{ t('Из приложения аутентификации или резервный код.') }}</span></label>
-                <label>{{ t('Новый пароль') }} <span class="field-hint">{{ t('Оставьте пустым, чтобы не менять') }}</span><input v-model="profileDraft.new_password" type="password" :required="currentUserId === 'bootstrap-admin' && profilePasswordRequired" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"></label>
-                <label>{{ t('Повторите новый пароль') }}<input v-model="profileDraft.confirm_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password"></label>
               </div>
+              <h3>{{ t('Контактные данные') }}</h3>
               <div class="profile-contact-grid">
                 <label>{{ t('ФИО') }}<input v-model.trim="profileDraft.full_name" maxlength="120" autocomplete="name"></label>
                 <label>{{ t('Должность') }}<input v-model.trim="profileDraft.position" maxlength="100" autocomplete="organization-title"></label>
@@ -1051,7 +1072,16 @@
                 <label>{{ t('Кабинет') }}<input v-model.trim="profileDraft.office" maxlength="80" :placeholder="t('Например, 312')"></label>
                 <label>{{ t('Почта') }}<input v-model.trim="profileDraft.email" type="email" maxlength="254" autocomplete="email"></label>
               </div>
+              <h3>{{ t('Изменить пароль') }}</h3>
+              <div class="fields">
+                <label>{{ t('Новый пароль') }}<input v-model="profileDraft.new_password" type="password" :required="currentUserId === 'bootstrap-admin' && profilePasswordRequired" :minlength="accessCapabilities?.password_policy?.min_length || 8" maxlength="1024" autocomplete="new-password"><span class="field-hint">{{ t('Оставьте пустым, чтобы не менять') }}</span></label>
+                <label>{{ t('Повторите новый пароль') }}<input v-model="profileDraft.confirm_password" type="password" minlength="8" maxlength="1024" autocomplete="new-password"></label>
+              </div>
               <p v-if="accessCapabilities?.password_policy" class="field-hint">{{ t('Требования: от') }} {{ accessCapabilities.password_policy.min_length }} {{ t('символов') }}<span v-if="accessCapabilities.password_policy.require_uppercase">{{ t(', заглавная буква') }}</span><span v-if="accessCapabilities.password_policy.require_lowercase">{{ t(', строчная буква') }}</span><span v-if="accessCapabilities.password_policy.require_digit">{{ t(', цифра') }}</span><span v-if="accessCapabilities.password_policy.require_symbol">{{ t(', специальный символ') }}</span>.</p>
+              <div v-if="profilePasswordRequired" class="fields profile-proof">
+                <label>{{ t('Текущий пароль') }}<input v-model="profileDraft.current_password" required type="password" autocomplete="current-password"><span class="field-hint">{{ t('Подтверждение для изменения данных входа.') }}</span></label>
+                <label v-if="profileMfaEnabled">{{ t('Код подтверждения') }}<input v-model.trim="profileDraft.code" required maxlength="64" autocomplete="one-time-code"><span class="field-hint">{{ t('Из приложения аутентификации или резервный код.') }}</span></label>
+              </div>
               <div class="form-footer"><button class="primary" type="submit">{{ accessSaving ? t('Сохраняем…') : t('Сохранить учётную запись') }}</button></div>
             </fieldset>
           </form>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { addNavigationGuard } from './navigation'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 
 defineProps<{ canWrite: boolean }>()
 interface Group { group_dn: string; role: string }
@@ -15,6 +16,8 @@ interface Config { revision: string; ldap: Ldap; siem: Siem; webhook?: Webhook; 
 interface WebhookStatus { queued: number; sent: number; dropped: number; last_drop_reason?: string; last_sent_at?: string; error?: string }
 interface Status { queue_batches: number; queue_bytes: number; sent: number; dropped: number; last_drop_reason?: string; siem?: { error?: string; last_sent_at?: string }; webhook?: WebhookStatus; capture?: { capture_failures?: number; capture_failed_events?: number; capture_error?: string } }
 const api = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/integrations'
+const activeService = ref('ldap')
+const saved = ref('')
 const config = ref<Config | null>(null)
 const roles = ref<Array<{ id: string; name: string }>>([])
 const status = ref<Status | null>(null)
@@ -63,13 +66,39 @@ function webhookInput() {
   const { secret_set, ...settings } = config.value.webhook
   return { ...settings, secret: webhookSecret.value || null, clear_secret: clearWebhookSecret.value }
 }
+const changed = computed(() => !!config.value && (
+  !!secret.value || !!webhookSecret.value || clearSecret.value || clearWebhookSecret.value ||
+  JSON.stringify(config.value) !== saved.value
+))
+function leave() {
+  return !changed.value || window.confirm(t('Выйти без сохранения настроек интеграций?'))
+}
+function warn(event: BeforeUnloadEvent) {
+  if (!changed.value) return
+  event.preventDefault()
+  event.returnValue = true
+}
+const unregister = addNavigationGuard(leave)
+window.addEventListener('beforeunload', warn)
+async function validateAndSave(event: Event) {
+  const form = event.currentTarget as HTMLFormElement
+  const first = form.querySelector<HTMLElement>('input:invalid, select:invalid, textarea:invalid')
+  const service = first?.closest<HTMLElement>('[data-service]')?.dataset.service
+  if (service && activeService.value !== service) {
+    activeService.value = service
+    await nextTick()
+  }
+  if (form.reportValidity()) await save()
+}
 async function load() {
   loading.value = true
   error.value = ''
   try {
     const data: Config = await request()
     roles.value = data.roles ?? roles.value
+    saved.value = JSON.stringify(data)
     config.value = data
+    if (!data.webhook && activeService.value === 'webhook') activeService.value = 'ldap'
     secret.value = ''
     clearSecret.value = false
     webhookSecret.value = ''
@@ -89,7 +118,9 @@ async function save() {
   try {
     const data: Config = await request('', post({ expected_revision: config.value.revision, ldap: ldapInput(),
       siem: config.value.siem, webhook: webhookInput() }, 'PUT'))
+    saved.value = JSON.stringify(data)
     config.value = data
+    if (!data.webhook && activeService.value === 'webhook') activeService.value = 'ldap'
     secret.value = ''
     clearSecret.value = false
     webhookSecret.value = ''
@@ -130,7 +161,10 @@ function formattedDate(value?: string) { return value ? new Date(value).toLocale
 let timer: ReturnType<typeof setInterval> | undefined
 let active = true
 onMounted(async () => { await load(); if (active) timer = setInterval(() => { if (!document.hidden) void loadStatus() }, 10000) })
-onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; webhookSecret.value = '' })
+onUnmounted(() => {
+  unregister()
+  window.removeEventListener('beforeunload', warn)
+  active = false; clearInterval(timer); secret.value = ''; webhookSecret.value = '' })
 </script>
 
 <template>
@@ -138,8 +172,13 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
     <p v-if="error" class="panel notice error" role="alert">{{ t(error) }}</p>
     <p v-if="message" class="panel notice success" role="status">{{ t(message) }}</p>
     <p v-if="loading" class="panel" role="status">{{ t('Загружаем интеграции…') }}</p>
-    <form v-if="config" @submit.prevent="save">
-      <section class="panel integration-section" aria-labelledby="directory-title">
+    <form v-if="config" novalidate @submit.prevent="validateAndSave">
+      <nav class="form-tabs" :aria-label="t('Интеграции')">
+        <button type="button" :aria-pressed="activeService === 'ldap'" @click="activeService = 'ldap'">AD / LDAP</button>
+        <button type="button" :aria-pressed="activeService === 'siem'" @click="activeService = 'siem'">SIEM / Syslog</button>
+        <button v-if="config.webhook" type="button" :aria-pressed="activeService === 'webhook'" @click="activeService = 'webhook'">Webhook</button>
+      </nav>
+      <section class="panel integration-section" data-service="ldap" v-show="activeService === 'ldap'" aria-labelledby="directory-title">
         <div class="panel-heading"><div><h2 id="directory-title">Active Directory / LDAP</h2><p>{{ t('Вход с учётной записью каталога. Доступ определяется первой подходящей группой в таблице.') }}</p></div><span class="integration-state" :class="{ enabled: config.ldap.enabled }">{{ config.ldap.enabled ? t('Включён') : t('Отключён') }}</span></div>
         <fieldset :disabled="busy || !canWrite">
           <label class="check"><input v-model="config.ldap.enabled" type="checkbox">{{ t('Разрешить вход через каталог') }}</label>
@@ -151,7 +190,7 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
             <label>{{ t('Базовый DN') }}<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
             <label>{{ t('DN сервисной учётной записи') }}<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
             <div class="secret-field"><label>{{ t('Пароль сервисной учётной записи') }}<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">{{ t('Удалить сохранённый пароль') }}</label><small v-if="config.ldap.password_set">{{ t('Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.') }}</small></div>
-            <div class="secret-field"><label>{{ t('Атрибут имени пользователя') }}<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9-]{0,63}" required></label><small>{{ t('Например, sAMAccountName для AD или uid для LDAP.') }}</small></div>
+            <div class="secret-field"><label>{{ t('Атрибут имени пользователя') }}<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9\-]{0,63}" required></label><small>{{ t('Например, sAMAccountName для AD или uid для LDAP.') }}</small></div>
             <label class="wide">{{ t('Фильтр поиска пользователя') }}<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>{{ t('Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.') }}</small></label>
           </div>
           <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">{{ t('Учитывать вложенные группы Active Directory') }}</label>
@@ -164,7 +203,7 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
         </fieldset>
       </section>
 
-      <section class="panel integration-section" aria-labelledby="siem-title">
+      <section class="panel integration-section" data-service="siem" v-show="activeService === 'siem'" aria-labelledby="siem-title">
         <div class="panel-heading"><div><h2 id="siem-title">SIEM / Syslog</h2><p>{{ t('События DNS, журнал действий и переходы состояния оповещений в RFC 5424 с JSON-содержимым.') }}</p></div><span class="integration-state" :class="{ enabled: config.siem.enabled }">{{ config.siem.enabled ? t('Включён') : t('Отключён') }}</span></div>
         <fieldset :disabled="busy || !canWrite">
           <label class="check"><input v-model="config.siem.enabled" type="checkbox">{{ t('Отправлять события во внешнюю систему') }}</label>
@@ -176,7 +215,7 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
           <div class="section-actions"><button v-if="canWrite" type="button" :disabled="!config.siem.host" @click="test('siem')">{{ t('Отправить тестовое событие') }}</button><small>{{ t('Только тест отправляется сразу, даже если экспорт ещё отключён.') }}</small></div>
         </fieldset>
       </section>
-      <section v-if="config.webhook" class="panel integration-section" aria-labelledby="webhook-title">
+      <section v-if="config.webhook" class="panel integration-section" data-service="webhook" v-show="activeService === 'webhook'" aria-labelledby="webhook-title">
         <div class="panel-heading">
           <div><h2 id="webhook-title">{{ t('Вебхуки') }}</h2><p>{{ t('Подписанные HTTPS-уведомления о действиях пользователей и изменении состояния оповещений.') }}</p></div>
           <span class="integration-state" :class="{ enabled: config.webhook.enabled }">{{ config.webhook.enabled ? t('Включены') : t('Отключены') }}</span>
@@ -209,7 +248,9 @@ onUnmounted(() => { active = false; clearInterval(timer); secret.value = ''; web
         <p v-if="status?.webhook?.error" class="error" role="status">{{ t('Доставка не удалась. События в очереди будут отправлены повторно.') }}</p>
         <p v-if="status?.webhook?.last_drop_reason">{{ status.webhook.last_drop_reason === 'destination_changed' ? t('Настройки получателя изменились. События для прежнего получателя пропущены.') : t('Очередь вебхуков заполнена. Часть событий пропущена.') }}</p>
       </section>
-      <div v-if="canWrite" class="save-actions"><button type="button" :disabled="busy || loading" @click="load">{{ t('Загрузить сохранённые') }}</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? t('Выполняем…') : t('Сохранить интеграции') }}</button></div>
+      <div v-if="canWrite" class="save-actions draft-bar" :class="{changed}">
+        <strong v-if="changed" role="status">{{ t('Есть несохранённые изменения') }}</strong>
+        <button type="button" :disabled="busy || loading" @click="leave() && load()">{{ t('Загрузить сохранённые') }}</button><button type="submit" class="primary" :disabled="busy || loading">{{ busy ? t('Выполняем…') : t('Сохранить интеграции') }}</button></div>
     </form>
 
     <section v-if="status" class="panel integration-section" aria-labelledby="delivery-title"><div class="panel-heading"><div><h2 id="delivery-title">{{ t('Доставка событий') }}</h2><p>{{ t('Очередь ограничена 128 пакетами и 20 МБ. При переполнении новые события учитываются как пропущенные.') }}</p></div><button type="button" :disabled="busy" @click="loadStatus">{{ t('Обновить состояние') }}</button></div><dl class="delivery-status"><div><dt>{{ t('В очереди') }}</dt><dd>{{ status.queue_batches }} {{ t('пакетов ·') }} {{ (status.queue_bytes / 1024).toLocaleString(locale(), { maximumFractionDigits: 1 }) }} {{ t('КБ') }}</dd></div><div><dt>{{ t('Передано в транспорт') }}</dt><dd>{{ status.sent.toLocaleString(locale()) }}</dd></div><div><dt>{{ t('Пропущено') }}</dt><dd :class="{ error: status.dropped > 0 }">{{ status.dropped.toLocaleString(locale()) }}</dd></div><div><dt>{{ t('Последняя отправка') }}</dt><dd>{{ formattedDate(status.siem?.last_sent_at) }}</dd></div></dl><p v-if="status.siem?.error" class="error" role="status">{{ t('Получатель недоступен или отклонил соединение. Пакеты остаются в очереди до следующей попытки.') }}</p><p v-if="status.last_drop_reason">{{ t('Последний пропуск:') }} {{ status.last_drop_reason === 'destination_changed' ? t('изменился получатель; старые пакеты не направляются на новый адрес') : t('очередь заполнена') }}.</p><p v-if="status.capture?.capture_failures" class="error" role="status">{{ t('Сбоев записи очереди:') }} {{ status.capture.capture_failures }}{{ t('; событий в затронутых пакетах:') }} {{ status.capture.capture_failed_events }}{{ t('. Передача в ClickHouse продолжалась. Автоматическая доставка этих событий в SIEM не гарантируется.') }}</p></section>

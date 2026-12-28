@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { language, setLanguage, t } from './locale'
+async function changeLanguage(event: Event) {
+  const picker = event.target as HTMLSelectElement
+  picker.disabled = true
+  try { await setLanguage(picker.value) }
+  finally { picker.value = language.value; picker.disabled = false }
+}
 </script>
 <template>
   <select class="locale-picker" :value="language" :aria-label="t('Язык интерфейса')"
-    @change="setLanguage(($event.target as HTMLSelectElement).value)">
+    @change="changeLanguage">
     <option value="ru" lang="ru">RU</option>
     <option value="en" lang="en">EN</option>
   </select>

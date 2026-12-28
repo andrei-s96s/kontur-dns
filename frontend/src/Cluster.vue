@@ -142,7 +142,7 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
       <p v-if="!state.can_manage" class="field-hint">{{ t('Режим просмотра. Для управления подключениями и сертификатами нужна локальная учётная запись администратора.') }}</p>
       <template v-if="state.info">
         <p>{{ state.info.ip }} · {{ state.info.version }} · {{ t(installations[state.info.installation] || state.info.installation) }}</p>
-        <fieldset v-if="state.can_manage" :disabled="busy">
+        <fieldset class="node-identity" v-if="state.can_manage" :disabled="busy">
           <label>{{ t('Имя узла') }}<input v-model="name" maxlength="60" :placeholder="state.info.ip"></label>
           <button type="button" :disabled="name.trim() === state.info.name" @click="command('rename')">{{ t('Сохранить имя') }}</button>
         </fieldset>
@@ -164,7 +164,7 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
           <p v-if="state.role==='master'">{{ t('Направление записи каждой реплики выбирается в её панели в разделе «Узлы DNS».') }}</p>
         </article>
       </template>
-      <fieldset :disabled="busy || !state.can_manage">
+      <fieldset class="cluster-actions" :disabled="busy || !state.can_manage">
         <label v-if="state.role === 'standalone'">{{ t('Роль узла') }}
           <select v-model="mode">
             <option value="master">{{ t('Мастер') }}</option>
@@ -173,8 +173,8 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
         </label>
         <template v-if="state.role === 'replica'">
           <p class="field-hint">{{ t('Правила и учётные записи меняются на мастере. При потере связи DNS продолжит работу. Для проверки второго фактора нужен мастер.') }}</p>
-          <button type="button" @click="command('detach')">{{ t('Отключиться от мастера') }}</button>
-          <button type="button" @click="command('promote')">{{ t('Повысить до мастера') }}</button>
+          <button class="cluster-risk" type="button" @click="command('detach')">{{ t('Отключиться от мастера') }}</button>
+          <button class="cluster-risk" type="button" @click="command('promote')">{{ t('Повысить до мастера') }}</button>
         </template>
         <template v-else-if="state.role === 'master' || mode === 'master'">
           <template v-if="state.can_manage">

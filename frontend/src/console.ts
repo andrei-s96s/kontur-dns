@@ -1,3 +1,5 @@
+import './forms.css'
+import { matchesDraft } from './draft'
 import ProductSign from './ProductSign.vue'
 import MetricTrend from './MetricTrend.vue'
 import { analyticsRequest } from './analyticsRequest'
@@ -5,27 +7,20 @@ import ResponseQuality from './ResponseQuality.vue'
 import DashboardNodes from './DashboardNodes.vue'
 import { language, locale, t } from './locale'
 import LanguagePicker from './LanguagePicker.vue'
-import Cluster from './Cluster.vue'
-import Guide from './Guide.vue'
-import Retention from './Retention.vue'
-import { defineComponent } from 'vue'
-import Journal from './Journal.vue'
+import SessionLogout from './SessionLogout.vue'
+import { defineComponent, defineAsyncComponent, h, markRaw } from 'vue'
 import ThemePicker from './ThemePicker.vue'
-import Backups from './Backups.vue'
-import FullBackup from './FullBackup.vue'
-import AccountSecurity from './AccountSecurity.vue'
-import MfaReset from './MfaReset.vue'
-import DnsClient from './DnsClient.vue'
-import Certificates from './Certificates.vue'
-import Integrations from './Integrations.vue'
-import Alerts from './Alerts.vue'
-import AdZoneDiscovery from './AdZoneDiscovery.vue'
-import ForwardingCheck from './ForwardingCheck.vue'
 import NavIcon from './NavIcon.vue'
 import { applyTheme, savedTheme } from './theme'
 import { downloadCsv } from './download'
 import { confirmNavigation } from './navigation'
 import countryCodes from './countries.json'
+
+const asyncPanel = {
+  loadingComponent: () => h('p', { role: 'status', class: 'panel notice' }, t('Загрузка…')),
+  errorComponent: () => h('p', { role: 'alert', class: 'panel notice error' },
+    t('Не удалось загрузить раздел. Сохраните черновик и обновите страницу.')),
+}
 
 interface Bucket {
   start: string
@@ -305,7 +300,25 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { ProductSign, MetricTrend, ResponseQuality, DashboardNodes, Guide, Cluster, Retention, Journal, LanguagePicker, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
+  components: {
+    SessionLogout, ProductSign, MetricTrend, ResponseQuality, DashboardNodes,
+    Guide: defineAsyncComponent({ loader: () => import('./Guide.vue'), ...asyncPanel }),
+    Cluster: defineAsyncComponent({ loader: () => import('./Cluster.vue'), ...asyncPanel }),
+    Retention: defineAsyncComponent({ loader: () => import('./Retention.vue'), ...asyncPanel }),
+    Journal: defineAsyncComponent({ loader: () => import('./Journal.vue'), ...asyncPanel }),
+    LanguagePicker, ThemePicker,
+    Backups: defineAsyncComponent({ loader: () => import('./Backups.vue'), ...asyncPanel }),
+    FullBackup: defineAsyncComponent({ loader: () => import('./FullBackup.vue'), ...asyncPanel }),
+    AccountSecurity: defineAsyncComponent({ loader: () => import('./AccountSecurity.vue'), ...asyncPanel }),
+    MfaReset: defineAsyncComponent({ loader: () => import('./MfaReset.vue'), ...asyncPanel }),
+    DnsClient: defineAsyncComponent({ loader: () => import('./DnsClient.vue'), ...asyncPanel }),
+    Certificates: defineAsyncComponent({ loader: () => import('./Certificates.vue'), ...asyncPanel }),
+    Integrations: defineAsyncComponent({ loader: () => import('./Integrations.vue'), ...asyncPanel }),
+    Alerts: defineAsyncComponent({ loader: () => import('./Alerts.vue'), ...asyncPanel }),
+    AdZoneDiscovery: defineAsyncComponent({ loader: () => import('./AdZoneDiscovery.vue'), ...asyncPanel }),
+    ForwardingCheck: defineAsyncComponent({ loader: () => import('./ForwardingCheck.vue'), ...asyncPanel }),
+    NavIcon,
+  },
   data: () => ({
     api,
     sections,
@@ -319,6 +332,7 @@ export default defineComponent({
     savedRouteSummary: null as { upstreams: number; upstreamMode: UpstreamMode; zones: number; authoritativeZones: number } | null,
     blacklistText: '',
     allowlistText: '',
+    wideNav: window.matchMedia('(min-width: 1120px)').matches,
     menuOpen: false,
     dashboardView: 'traffic',
 
@@ -344,6 +358,10 @@ export default defineComponent({
     previewResult: null as RulePreview | null,
     previewResultFor: '',
     setupRevision: '',
+    savedDns: null as { settings: Settings; revision: string } | null,
+    savedSections: {} as Record<string, unknown>,
+    backupView: 'full',
+    storageView: 'connection',
     runtime: null as Runtime | null,
     runtimeQps: null as number | null,
     lastQpsSample: null as { count: number; time: number; revision: string | null } | null,
@@ -405,6 +423,8 @@ export default defineComponent({
     storage: { host: '', port: 8443, username: '', password: '', secure: true, database: 'dns_security',
       reader_username: '', reader_password: '', writer_username: '', writer_password: '' },
     setupMessage: '',
+    storageLoading: false,
+    storageLoaded: false,
     saving: false,
   }),
   computed: {
@@ -493,6 +513,25 @@ export default defineComponent({
     },
     assignableRoles() {
       return this.accessRoles.filter(role => this.canManageRoles || !this.isPrivilegedRole(role.id))
+    },
+    draftSections(): Record<string, unknown> {
+      const s = this.settings
+      if (!s) return {}
+      return {
+        upstreams: [this.dnsMode, s.upstreams, s.upstream_mode, s.client_limits, s.client_transports],
+        forwarding: [s.forwarding, s.single_label_forwarder, s.single_label_suffix],
+        zones: s.authoritative_zones, records: s.local_records, feeds: s.feeds,
+        rules: [this.ruleDrafts, this.groupDrafts, this.profileDrafts],
+        categories: this.categoryDrafts, allowlist: this.allowlistText,
+        blacklist: [this.blacklistText, s.blocking_enabled, s.blocking_response, s.rebinding.enabled, this.rebindingZonesText],
+        geo: s.geo_blocking, dga: s.dga, logs: s.log_queries,
+        cache: [s.cache, this.packetExclusionsText],
+      }
+    },
+    editedSections(): string[] {
+      if (!this.savedDns || !this.canWrite) return []
+      return dnsSections.filter(id => !matchesDraft(this.draftSections[id], this.savedSections[id]))
+        .map(id => t(sections.find(item => item.id === id)!.title))
     },
     showsDnsForm() {
       return this.canReadDns && dnsSections.includes(this.section)
@@ -605,12 +644,17 @@ export default defineComponent({
     },
   },
   watch: {
-    section() { this.revealSection() },
+    section() {
+      this.revealSection()
+      this.loadPageData()
+    },
   },
   mounted() {
+    window.matchMedia('(min-width: 1120px)').addEventListener('change', this.resizeNav)
     applyTheme(this.theme, false)
     if (!this.blockedPage) {
       window.addEventListener('popstate', this.onNavigate)
+      window.addEventListener('beforeunload', this.warnDraft)
       this.migrateLegacyHash()
       this.fetchAccess()
       this.poll = window.setInterval(() => {
@@ -621,8 +665,10 @@ export default defineComponent({
     }
   },
   beforeUnmount() {
+    window.matchMedia('(min-width: 1120px)').removeEventListener('change', this.resizeNav)
     this.analyticsController?.abort()
     window.removeEventListener('popstate', this.onNavigate)
+    window.removeEventListener('beforeunload', this.warnDraft)
     window.clearInterval(this.poll)
   },
   methods: {
@@ -666,6 +712,11 @@ export default defineComponent({
         this.menuQuery = ''
       }
     },
+    resizeNav(event: MediaQueryListEvent) {
+      this.wideNav = event.matches
+      this.menuOpen = false
+      this.revealSection()
+    },
     toggleDirectory() {
       this.menuOpen = !this.menuOpen
       this.menuQuery = ''
@@ -697,6 +748,10 @@ export default defineComponent({
     revealSection() {
       this.menuQuery = ''
       const group = this.menuGroups.find(group => group.ids.includes(this.section))
+      if (this.wideNav) this.$nextTick(() => {
+        const nav = this.$refs.navigation as HTMLElement | undefined
+        nav?.querySelector('a[aria-current]')?.scrollIntoView({ block: 'nearest' })
+      })
       if (group) this.foldedGroups = this.foldedGroups.filter(id => id !== group.id)
     },
     closeMenuFromKeyboard(event: KeyboardEvent) {
@@ -731,13 +786,6 @@ export default defineComponent({
       this.activeLocation = window.location.pathname + window.location.search + window.location.hash
       this.section = sectionFromLocation()
       this.dashboardView = 'traffic'
-      this.$nextTick(() => {
-        const bar = this.$refs.navigationBar as HTMLElement | undefined
-        bar?.querySelectorAll<HTMLElement>(':is(.modules,.module-pages) > a[aria-current]').forEach(link => {
-          const parent = link.parentElement!
-          if (parent.scrollWidth > parent.clientWidth) parent.scrollLeft = link.offsetLeft - 12
-        })
-      })
       this.revealSection()
       this.queryRange = queryRangeFromLocation()
       if (this.section === 'rules') this.consumeRuleQuickAction()
@@ -785,7 +833,20 @@ export default defineComponent({
       if (latencyGt != null) params.set('latency_gt', String(latencyGt))
       return '/queries?' + params.toString()
     },
+    warnDraft(event: BeforeUnloadEvent) {
+      if (!this.editedSections.length) return
+      event.preventDefault()
+      event.returnValue = true
+    },
+    resetDraft() {
+      if (!this.savedDns || this.savingDns || !this.canWrite) return
+      if (!window.confirm(t('Отменить все несохранённые изменения DNS?'))) return
+      this.setSnapshot(structuredClone(this.savedDns))
+      this.dnsError = this.dnsMessage = this.previewError = ''
+      this.previewResult = null
+    },
     setSnapshot(snapshot: { settings: Settings; revision: string }) {
+      this.savedDns = markRaw(structuredClone(snapshot))
       this.settings = { ...snapshot.settings, rebinding: snapshot.settings.rebinding ?? { enabled: false, trusted_zones: [] }, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
         cache: { ...snapshot.settings.cache, serve_stale_seconds: snapshot.settings.cache.serve_stale_seconds ?? 0 },
         client_transports: snapshot.settings.client_transports ?? { dot: false, doh: false },
@@ -814,6 +875,7 @@ export default defineComponent({
         ...group, networksText: networks.join('\n'),
       }))
       this.setupRevision = snapshot.revision
+      this.savedSections = markRaw(JSON.parse(JSON.stringify(this.draftSections)))
       if (this.section === 'rules') this.consumeRuleQuickAction()
     },
     consumeRuleQuickAction() {
@@ -1000,17 +1062,24 @@ export default defineComponent({
       const [rule] = this.ruleDrafts.splice(index, 1)
       this.ruleDrafts.splice(nextIndex, 0, rule)
     },
+    loadPageData() {
+      if (this.section === 'overview' && this.canReadAnalytics && !this.loading) void this.load()
+      if (this.section === 'storage' && this.canManageClickhouse && !this.storageLoaded) void this.fetchStorage()
+    },
     async fetchStorage() {
+      if (this.storageLoading) return
+      this.storageLoading = true
       try {
         const response = await fetch(api + '/api/v1/settings/clickhouse')
         if (!response.ok) throw new Error()
         const configured = await response.json()
+        this.storageLoaded = true
         if (configured) this.storage = { ...configured, password: '',
           reader_username: configured.reader_username ?? '', reader_password: '',
           writer_username: configured.writer_username ?? '', writer_password: '' }
       } catch {
         this.setupMessage = 'Не удалось загрузить текущие параметры ClickHouse.'
-      }
+      } finally { this.storageLoading = false }
     },
     async refreshRuntime() {
       if (!this.canReadDns) return
@@ -1124,8 +1193,7 @@ export default defineComponent({
         if (!this.settings) void this.fetchSettings()
         void this.refreshRuntime()
       }
-      if (this.canManageClickhouse) void this.fetchStorage()
-      if (this.canReadAnalytics && !this.report) void this.load()
+      this.loadPageData()
     },
     async fetchAccessData() {
       this.accessLoading = true
@@ -1190,8 +1258,7 @@ export default defineComponent({
     async completeMfaEnrollment() {
       await this.fetchAccessData()
       if (this.canReadDns) { void this.fetchSettings(); void this.refreshRuntime() }
-      if (this.canManageClickhouse) void this.fetchStorage()
-      if (this.canReadAnalytics) void this.load()
+      this.loadPageData()
     },
     async selectAccessTab(id: string) {
       if (id !== this.accessTab && !confirmNavigation()) return
@@ -1210,6 +1277,7 @@ export default defineComponent({
         const response = await fetch(api + '/api/v1/access/roles', { cache: 'no-store' })
         if (!response.ok) throw new Error('Не удалось загрузить роли.')
         const data = await response.json()
+        if (!Array.isArray(data.roles)) throw new Error('Не удалось загрузить роли.')
         this.accessRoles = data.roles
       } catch (error) {
         this.accessError = error instanceof Error ? error.message : 'Не удалось загрузить роли.'
@@ -1437,7 +1505,7 @@ export default defineComponent({
       }
     },
     async saveDns() {
-      if (!this.settings || !this.canWrite) return
+      if (!this.settings || !this.canWrite || this.savingDns) return
       this.dnsError = ''
       this.dnsMessage = ''
       if (this.settings.dga.enabled && this.settings.dga.review_threshold >= this.settings.dga.block_threshold) {
@@ -1692,7 +1760,7 @@ export default defineComponent({
           this.storage.password = ''
           this.storage.reader_password = ''
           this.storage.writer_password = ''
-          await this.load()
+          this.storageLoaded = true
         } else {
           const { detail } = await response.json()
           const errors: Record<string, string> = {

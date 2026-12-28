@@ -1,12 +1,19 @@
 import { createApp } from 'vue'
-import Console from './Console.vue'
-import Login from './Login.vue'
-import SessionLogout from './SessionLogout.vue'
+import { ready } from './locale'
 import './fonts/fonts.css'
 import './style.css'
 import './operations.css'
 
-const isLogin = /^\/login\/?$/.test(window.location.pathname)
-const app = createApp(isLogin ? Login : Console)
-app.component('SessionLogout', SessionLogout)
-app.mount('#app')
+async function start() {
+  const login = /^\/login\/?$/.test(location.pathname)
+  const [root] = await Promise.all([login ? import('./Login.vue') : import('./Console.vue'), ready])
+  createApp(root.default).mount('#app')
+}
+
+start().catch(() => {
+  const link = document.createElement('a')
+  link.href = location.href
+  link.textContent = document.documentElement.lang === 'en'
+    ? 'Could not load the console. Retry' : 'Не удалось загрузить панель. Повторить'
+  document.getElementById('app')?.replaceChildren(link)
+})

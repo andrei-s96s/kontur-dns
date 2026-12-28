@@ -1,0 +1,170 @@
+/* Shared settings surfaces and command bars */
+.console .content {
+  --form-tint: color-mix(in srgb, var(--panel) 66%, var(--hover));
+  --field-edge: color-mix(in srgb, var(--line-strong) 65%, var(--line));
+  --inset: 22px;
+}
+.console :is(.settings,.full-backup,.backup-export,.backup-preview,.backup-history,.integration-section,.alert-list,.alert-settings,.dns-client form.panel,.security-section) {
+  padding:var(--inset); min-width:0; font-size:14px;
+}
+.console :is(.settings,.full-backup,.backup-history,.backup-preview,.backup-export,.integration-section,.alert-list,.dns-client form.panel) > :is(h2:first-child,.panel-heading:first-child),
+.console .dns-editor > fieldset > :is(h2:first-child,.panel-heading:first-child),
+.console .alert-settings > summary, .console .https-panel>h2:first-child {
+  margin:calc(0px - var(--inset)) calc(0px - var(--inset)) var(--inset);
+  padding:10px var(--inset); background:var(--bar); border-bottom:var(--edge); border-radius:0;
+  font-size:16px; line-height:1.4;
+}
+.console .alert-settings:not([open])>summary {margin-bottom:calc(0px - var(--inset)); border-bottom:0; border-radius:5px}
+.console .content :is(form,fieldset,.settings) :is(input:not([type=radio],[type=checkbox]),select,textarea) {
+  border:1px solid var(--field-edge); border-radius:8px; min-width:0; color:var(--text);
+  background-color:var(--input); font-size:14px; line-height:1.45; min-height:36px;
+  padding-block:6px; padding-inline-start:10px;
+}
+.console .content :is(form,fieldset,.settings) :is(input,select,textarea):focus-visible {
+  outline:2px solid var(--accent); outline-offset:1px; box-shadow:0 0 0 4px var(--focus-halo)
+}
+.console .content :is(input,textarea,select):user-invalid {border-color:var(--error); outline-color:var(--error)}
+.console .content :is(form,fieldset,.settings) :is(input,select,textarea):disabled {background-color:var(--form-tint); color:var(--muted)}
+.console .content :is(.fields,.integration-grid,.backup-fields,.query-fields,.profile-contact-grid) label {font-weight:600; font-size:13px; gap:5px; min-width:0}
+.console .content :is(.field-hint,.section-hint,.mode-hint,.integration-section .panel-heading p) {font:400 13px/1.45 var(--sans); color:var(--muted); overflow-wrap:anywhere}
+.console .content :is(.settings,.integrations,.dns-client,.alert-settings,.full-backup,.backup-export,.security-section) button:not(.form-tabs button,.user-switch,.query-link,.detail-close) {
+  font-size:13px; min-height:35px; border-radius:8px; padding:7px 13px;
+}
+.console .content :is(.settings,.integrations,.dns-client,.alert-settings,.full-backup,.backup-export,.security-section) button:not(.form-tabs button,.primary,.danger,.user-switch,.query-link,.security-danger,[aria-pressed=true]):not(:disabled) {
+  background:var(--bevel); color:var(--text); border:1px solid var(--field-edge); box-shadow:var(--shine)
+}
+.console .content :is(.settings,.integrations,.full-backup,.alert-settings) button:enabled:hover {border-color:var(--accent); filter:brightness(1.05)}
+.console .form-tabs,.console .access-tabs {
+  display:flex; gap:3px; flex-wrap:wrap; align-items:flex-end; padding:0; background:none; border:0;
+  border-radius:0; border-bottom:1px solid var(--line-strong); margin-bottom:12px; position:static
+}
+.console :is(.form-tabs,.access-tabs) button {
+  padding:8px 16px; font-size:14px; color:var(--muted); font-weight:600; border:none;
+  background:var(--bar); min-height:38px; border-radius:0; border-bottom:0;
+}
+.console .content :is(.form-tabs,.access-tabs) button:is([aria-pressed=true],[aria-current=page]) {
+  border:0; background:transparent; color:var(--accent);
+  box-shadow:inset 0 -2px var(--accent); text-shadow:none;
+}
+.console :is(.form-tabs,.access-tabs) button:hover {color:var(--accent); background:var(--hover)}
+.console .access-layout {display:flex; flex-direction:column; align-items:stretch; gap:12px}
+.console .access-layout .access-tabs {margin-bottom:0}
+.console .access-layout .users-panel {margin-bottom:0}
+.console .access-layout .user-row,.console .role-list .role-row {padding:12px; border-bottom:var(--edge)}
+.console .access-layout :is(.user-row,.role-row):nth-child(even) {background:var(--form-tint)}
+.console .permission-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:9px}
+.console .permission-option {padding:10px; min-height:64px}
+.console .permission-option small {font-size:12px}
+.console .settings .form-footer {display:flex; gap:10px; justify-content:flex-end; align-items:center; flex-wrap:wrap; padding-top:14px}
+.console .draft-bar {
+  display:flex; position:sticky; z-index:4; bottom:0; gap:10px; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; background:var(--bar); padding:12px var(--inset); border:var(--edge);
+  border-radius:0 0 5px 5px; box-shadow:0 -2px 6px #1138580e; color:var(--muted); font-size:13px
+}
+.console .draft-bar.changed {background:color-mix(in srgb,var(--panel) 91%,var(--warn)); color:var(--warn)}
+.console .draft-bar small {margin-inline-start:14px; font-size:12px; color:var(--muted)}
+.console .dns-editor .draft-bar {margin:18px calc(0px - var(--inset)) calc(0px - var(--inset)); border:0; border-top:var(--edge)}
+.console .dns-editor .draft-bar + p {margin:var(--inset) 0 0; padding-top:10px}
+.console :is(.dns-editor,.integrations) :is(input,select,textarea,summary) {scroll-margin-block:90px}
+.console .route-editor {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px}
+.route-editor > section {min-width:0; border:var(--edge); border-radius:5px; padding:14px; background:var(--form-tint)}
+.console .route-editor .dns-mode {margin:0}
+.console .route-editor legend,.console .upstream-mode legend {font-size:16px; font-weight:600; margin:0 0 12px; padding:0}
+.console .route-editor .mode-options {display:grid; grid-template-columns:1fr; gap:8px; margin:0}
+.console .settings .mode-option {min-height:0; padding:11px; border-color:var(--line); background:var(--panel); align-items:flex-start}
+.console .settings .mode-option:has(input:checked) {background:var(--accent-wash); border-color:var(--accent); box-shadow:inset 3px 0 var(--accent)}
+.console .settings .mode-option strong {font:600 14px/1.4 var(--sans)}
+.console .settings .mode-option small {display:block; margin-top:3px; font-size:13px}
+.console .settings .mode-option input {margin-top:3px}
+.console .settings .list-editor {border:var(--edge); padding:0; border-radius:5px; background:var(--panel); margin-block:10px}
+.console .settings .list-editor>summary {margin:0; padding:11px 14px; font-size:14px; font-weight:600; background:var(--bar); border-radius:8px; cursor:pointer}
+.console .settings .list-editor[open] {padding:0 14px 14px}
+.console .settings .list-editor[open]>summary {margin:0 -14px 12px; border-bottom:var(--edge); border-radius:8px 4px 0 0}
+.console .settings .list-editor-fields {padding:0; background:transparent}
+.console .settings :is(.upstream-list,.forward-rule,.rule-preview) {margin-block:16px}
+.console .settings .rule-preview {padding:14px; background:var(--form-tint)}
+.console .settings .rule-preview .fields {align-items:end}
+.console .settings .rule-preview h3 {margin-top:0}
+.console .settings .checkbox,.console .integration-section .check {display:flex; align-items:center; gap:9px; font-size:14px}
+.console .settings label.checkbox>input[type=checkbox],.console .integration-section .check>input[type=checkbox] {
+  appearance:none; width:34px; height:20px; min-height:20px; padding:0; flex:none; margin:0;
+  border:1px solid var(--line-strong); border-radius:12px; cursor:pointer;
+  background:radial-gradient(circle at 9px 50%,white 6px,#d7e2eb 7px,transparent 8px),#738699;
+}
+.console .settings label.checkbox>input[type=checkbox]:checked,.console .integration-section .check>input[type=checkbox]:checked {
+  background:radial-gradient(circle at calc(100% - 9px) 50%,white 6px,#dbedf6 7px,transparent 8px),#26804b; border-color:#20663e;
+}
+.console .settings label.checkbox>input:disabled,.console .integration-section .check>input:disabled {cursor:not-allowed; opacity:.65}
+.console .cache-tuning {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 22px; margin:16px 0; padding:14px; background:var(--form-tint); border:var(--edge); border-radius:5px}
+.console .cache-tuning .category-source {margin:0; max-width:none}
+.console .cache-tuning p {margin:0; grid-row:2}
+.console .storage-editor .fields:not(.credentials) {grid-template-columns:minmax(0,2fr) minmax(150px,1fr) minmax(0,1.5fr)}
+.console .storage-editor h3,.console .integration-section h3 {font-size:15px; padding-block:10px; border-bottom:var(--edge); margin:12px 0}
+.console .integrations form {gap:0}
+.console .integrations .draft-bar {justify-content:flex-end; margin-top:10px}
+.console .integrations .draft-bar strong {margin-right:auto}
+.console .integrations .integration-grid {margin:14px 0; gap:14px 20px}
+.console .integration-section .section-actions,.console .full-backup .backup-modes {padding-top:12px; border-top:var(--edge)}
+.console .alert-settings .evaluation-fields,.console .settings .fields {gap:14px}
+.console .settings .endpoint {padding:12px; border:var(--edge); border-radius:5px; background:var(--form-tint)}
+.console .cluster .node-identity {grid-template-columns:minmax(0,380px) auto; justify-content:start; align-items:end; margin-block:15px}
+.console .cluster .node-identity button {margin:0}
+.console .settings .endpoint:focus-within {border-color:var(--accent)}
+@media (max-width:900px) {
+  .console .route-editor,.console .storage-editor .fields:not(.credentials),.console .cache-tuning {grid-template-columns:minmax(0,1fr)}
+  .console .cache-tuning p {grid-row:auto}
+  .console .cache-tuning p+label {margin-top:12px}
+}
+@media(max-width:640px){
+  .console .content {--inset:12px}
+  .console .content :is(.form-tabs,.access-tabs) button {font-size:13px; padding:7px 10px; min-height:40px}
+  .console .draft-bar {position:static; padding:10px}
+  .console .draft-bar small {display:block; margin:2px 0}
+  .console .draft-bar .controls {width:100%; justify-content:flex-end; gap:6px}
+  .console .content .draft-bar .controls button {font-size:12px; padding-inline:8px}
+  .console .cluster .node-identity,.console .storage-editor .fields.credentials {grid-template-columns:minmax(0,1fr)}
+  .console .content :is(form,fieldset,.settings) :is(input:not([type=radio],[type=checkbox]),select,textarea) {font-size:16px; min-height:42px}
+  .console .form-footer button {max-width:100%; white-space:normal}
+}
+@media(forced-colors:active){
+  .console .settings label.checkbox>input[type=checkbox],.console .integration-section .check>input[type=checkbox] {appearance:auto}
+}
+.console .dns-client .query-fields {border:0; padding:0; margin:15px 0; align-items:end}
+.console .content .query-fields .query-dnssec {align-self:center}
+.console .alert-settings .setting-row,.console .security-block,.console .cluster article {
+  background:var(--form-tint); padding:14px; border:var(--edge); border-radius:5px; margin:12px 0
+}
+.console .cluster .node-identity {padding:12px; border:var(--edge); background:var(--form-tint); border-radius:5px}
+.console .security-block h3,.console .users-panel h3,.console .alert-settings label.check {font-size:14px; font-weight:600}
+.console .alert-settings .setting-row p {font-size:13px}
+.console .alert-settings .evaluation-fields {padding:14px 0}
+.console .content .alert-settings .check input {width:18px; height:18px; accent-color:var(--accent)}
+.console .content .settings .profile-contact-grid {gap:14px}
+.console .content .settings .profile-identity {padding:10px 12px; background:var(--form-tint); border-left:3px solid var(--accent)}
+.console .dns-editor label[for=domains] {margin-top:14px}
+.console .settings .rule-preview h3 {font-size:15px}
+.console .content .settings .fields input {font-weight:400}
+.console .content .integration-section .integration-state {font-size:13px; font-weight:600}
+@media(min-width:960px){
+  .console .dns-client .query-fields {grid-template-columns:2fr 1fr 1fr 1fr}
+  .console .dns-client .query-fields .query-name {grid-column:auto}
+  .console .dns-client .query-fields button {grid-column:3/-1; justify-self:end}
+  .console .dns-client .query-fields .query-dnssec {grid-column:1/3}
+  .console .settings .rule-preview .fields {grid-template-columns:2fr 1.5fr 1fr auto}
+  .console .settings .cache-fields {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .console .settings.flush-editor fieldset {display:flex; gap:16px; align-items:end}
+  .console .settings.flush-editor .form-footer {border:0; margin:0; padding:0}
+}
+.console .settings .profile-auth {grid-template-columns:minmax(0,420px)}
+.console .users-panel .profile-proof {margin:14px 0; border:var(--edge); background:var(--form-tint); padding:12px; border-radius:5px}
+.console .settings .profile-contact-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr))}
+.console .settings.users-panel h3 {margin:20px 0 12px; padding-bottom:8px; border-bottom:var(--edge)}
+.console .settings .security-block h3 {margin-top:0}
+.console .settings .role-list {margin-top:8px}
+.console .settings .forward-rule h2 {margin-bottom:12px}
+.console .cluster>details {border:var(--edge); border-radius:5px; padding:12px 14px; margin-top:16px; background:var(--form-tint)}
+.console .cluster>details summary {cursor:pointer; font-weight:600}
+.console .cluster>details[open] p {margin-top:9px}
+.console .cluster .cluster-actions {padding:12px; border:var(--edge); border-radius:5px}
+.console .cluster .cluster-actions button {max-width:100%; white-space:normal}
+.console .cluster button.cluster-risk {border-color:var(--error); color:var(--error)}
