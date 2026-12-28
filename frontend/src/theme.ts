@@ -1,6 +1,7 @@
-export type ConsoleTheme = 'ink' | 'dark' | 'light' | 'black-red' | 'white-red' | 'dark-blue' | 'light-blue'
+export type ConsoleTheme = 'marine' | 'ink' | 'dark' | 'light' | 'black-red' | 'white-red' | 'dark-blue' | 'light-blue'
 
 export const themes: { id: ConsoleTheme; label: string; background: string; page: string; accent: string }[] = [
+  { id: 'marine', label: 'Морской контур', background: '#114c7d', page: '#e1ebf3', accent: '#0769a8' },
   { id: 'ink', label: 'Неоновая ночь', background: '#121a2c', page: '#090e1c', accent: '#ae9cff' },
   { id: 'dark', label: 'Лесной узел', background: '#171c18', page: '#121613', accent: '#8bd3a0' },
   { id: 'light', label: 'Мятный лист', background: '#f8faf6', page: '#f1f3ee', accent: '#17683e' },
@@ -13,9 +14,9 @@ export const themes: { id: ConsoleTheme; label: string; background: string; page
 export function savedTheme(): ConsoleTheme {
   try {
     const value = window.localStorage.getItem('dns-console-theme')
-    return themes.find(theme => theme.id === value)?.id ?? 'ink'
+    return themes.find(theme => theme.id === value)?.id ?? 'marine'
   } catch {
-    return 'ink'
+    return 'marine'
   }
 }
 

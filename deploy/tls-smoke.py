@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Exercise the real web image TLS bridge with temporary self-signed certificates."""
-from datetime import datetime
 import hashlib
 import json
 from pathlib import Path

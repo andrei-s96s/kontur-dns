@@ -138,7 +138,7 @@ def revoke(token: str):
     with _lock:
         data = _load()
         key = _hash(token)
-        row = data["sessions"].pop(key, None)
+        data["sessions"].pop(key, None)
         if not token.startswith("s2.") and data.get("legacy_until", 0) > time():
             revoked = data.setdefault("legacy_revoked_tokens", [])
             if key not in revoked:

@@ -16,7 +16,6 @@ import secrets
 import time
 from datetime import UTC, datetime
 from enum import StrEnum
-from pathlib import Path
 from threading import RLock
 from typing import Any
 from uuid import uuid4

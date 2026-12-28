@@ -14,7 +14,6 @@ from pathlib import Path
 import re
 import secrets
 import ssl
-import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen

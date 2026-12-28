@@ -126,6 +126,7 @@ class BackupAndAccessTests(unittest.IsolatedAsyncioTestCase):
         backup = await self.exported()
         changed = self.initial.settings.model_copy(update={"blocking_enabled": False})
         saved = await self.call("PUT", "dns/settings", changed.model_dump(mode="json"))
+        self.assertEqual(saved.status_code, 202, saved.text)
         before = dns_settings.SNAPSHOT.read_bytes()
         response = await self.call("POST", "dns/backups/restore?expected_revision=" + self.initial.revision, backup)
         self.assertEqual(response.status_code, 409)

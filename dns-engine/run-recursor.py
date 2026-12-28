@@ -272,7 +272,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
         masks = list(ranges.get("ipv4", [])) + list(ranges.get("ipv6", []))
         if not masks:
             continue
-        geo_entries.append(f"do local group = newNMG()\n"
+        geo_entries.append("do local group = newNMG()\n"
                            + "\n".join(
                                "group:addMasks({" + ",".join(json.dumps(value) for value in masks[offset:offset + 2048]) + "})"
                                for offset in range(0, len(masks), 2048)

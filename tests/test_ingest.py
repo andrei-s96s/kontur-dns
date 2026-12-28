@@ -40,6 +40,17 @@ class IngestTests(unittest.TestCase):
             ),
         ))
 
+    def test_corrupt_batch_does_not_stall_delivery(self):
+        other = self.spool / 'batch-00000000000000000000000000000002.json'
+        other.write_bytes(self.batch.read_bytes())
+        self.batch.write_text('{')
+        self.age_batch()
+        with patch.object(integrations, "capture_dns_batch"):
+            self.assertTrue(ingest.send_batch())
+        self.client.insert.assert_called_once()
+        self.assertFalse(other.exists())
+        self.assertEqual(next((self.spool / "quarantine").iterdir()).read_text(), "{")
+
     def age_batch(self):
         before = time() - ingest.MAX_INSERT_DELAY_SECONDS - 1
         os.utime(self.batch, (before, before))

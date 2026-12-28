@@ -4,8 +4,8 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 const props = withDefaults(defineProps<{ canWrite: boolean; canConfigure?: boolean; canRead?: boolean }>(), { canRead: true })
 interface Alert { id: string; title: string; severity: string; message: string; state: string; opened_at: string; last_seen_at: string; resolved_at?: string; acknowledged_at?: string; acknowledged_by?: string; occurrences: number }
-interface Metrics { samples: number; latency_p95_ms?: number | null; servfail_percent?: number | null; source: string; window_minutes?: number; partial?: boolean }
-interface State { events: Alert[]; updated_at?: string; active_count: number; unacknowledged_count: number; evaluation_error?: string; metrics?: Metrics }
+interface Metrics { insufficient_data?: string[]; samples: number; latency_p95_ms?: number | null; servfail_percent?: number | null; source: string; window_minutes?: number; partial?: boolean }
+interface State { export_pending?: number; export_dropped?: number; events: Alert[]; updated_at?: string; active_count: number; unacknowledged_count: number; evaluation_error?: string; metrics?: Metrics }
 interface Settings { enabled: boolean; dns_unavailable: boolean; feeds_failed: boolean; latency_enabled: boolean; latency_p95_ms: number; servfail_enabled: boolean; servfail_percent: number; window_minutes: number; minimum_samples: number; unavailable_grace_seconds: number; evaluation_interval_seconds: number }
 const api = (import.meta.env.VITE_API_URL ?? '') + '/api/v1/alerts'
 const state = ref<State | null>(null)
@@ -69,6 +69,9 @@ onUnmounted(() => { active = false; clearInterval(timer) })
     <section v-if="canRead" class="panel alert-list" aria-labelledby="alerts-title">
       <div class="panel-heading"><div><h2 id="alerts-title">{{ t('Состояние DNS и источников') }}</h2><p v-if="state">{{ t('Активных:') }} {{ state.active_count }} {{ t('· ожидают подтверждения:') }} {{ state.unacknowledged_count }}<span v-if="state.updated_at"> {{ t('· проверено') }} {{ formatDate(state.updated_at) }}</span></p><p v-else>{{ t('Ошибки DNS, задержка, SERVFAIL и обновление внешних списков.') }}</p></div><button type="button" :disabled="loading || busy" @click="error = ''; refresh()">{{ t('Обновить') }}</button></div>
       <p v-if="settings && !settings.enabled" class="monitor-note">{{ t('Проверка оповещений отключена. Сохранённые события остаются в истории.') }}</p>
+      <p v-if="state?.metrics?.insufficient_data?.length" class="notice" role="status">{{ t('Недостаточно данных для проверки порогов') }} · {{ state.metrics?.insufficient_data?.map(key => key === 'latency' ? 'p95' : 'SERVFAIL').join(', ') }}</p>
+      <p v-if="state?.export_pending" class="notice" role="status">{{ t('Ожидают экспорта') }} · {{ state.export_pending }}</p>
+      <p v-if="state?.export_dropped" class="error" role="status">{{ t('Не помещено в очередь экспорта') }} · {{ state.export_dropped }}</p>
       <p v-if="state?.evaluation_error" class="error" role="status">{{ t('Последняя проверка не завершилась. Показано предыдущее состояние; проверьте доступность данных и хранилища.') }}</p>
       <div v-if="state?.metrics && settings?.enabled" class="alert-metrics"><span>{{ t('Выборка:') }} <strong>{{ state.metrics.samples.toLocaleString(locale()) }}</strong></span><span>p95: <strong>{{ number(state.metrics.latency_p95_ms, t(' мс')) }}</strong></span><span>SERVFAIL: <strong>{{ number(state.metrics.servfail_percent, '%') }}</strong></span><span v-if="state.metrics.window_minutes">{{ t('За') }} {{ state.metrics.window_minutes }} {{ t('мин.') }}</span></div>
       <p v-if="state?.metrics?.partial" class="metrics-note">{{ t('ClickHouse недоступен или не настроен. Пороги проверяются по последним событиям локального журнала; выборка может быть неполной.') }}</p>

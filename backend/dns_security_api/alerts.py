@@ -8,7 +8,6 @@ import json
 import logging
 from math import ceil, isfinite
 from threading import RLock
-from time import time
 
 from fastapi import APIRouter, Cookie, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,6 +19,8 @@ from . import access_control, dns_settings, feeds, storage
 router = APIRouter(prefix="/api/v1/alerts", tags=["Alerts"])
 LOCK = RLock()
 LIMIT = 200
+EXPORT_LIMIT = 4096
+EXPORT_BATCH = 64
 LOG = logging.getLogger(__name__)
 
 
@@ -76,8 +77,8 @@ def _recent_metrics(settings: AlertSettings, now: datetime) -> dict:
             return {"samples": row[0], "latency_p95_ms": row[1] if row[0] else None,
                     "servfail_percent": row[2] / row[0] * 100 if row[0] else None,
                     "source": "clickhouse", "window_minutes": settings.window_minutes, "partial": False}
-        except Exception:
-            pass
+        except Exception as error:
+            LOG.warning("Using local DNS metrics (%s)", type(error).__name__)
     since = now - timedelta(minutes=settings.window_minutes)
     try:
         events = json.loads((dns_settings.STATUS / "queries.json").read_bytes()).get("events", [])
@@ -175,7 +176,17 @@ def evaluate_once():
                                  "occurrences": previous["occurrences"] + 1})
                 changed_events.append(previous)
             previous.update({**details, "last_seen_at": stamp})
+        uncertain = set()
+        if settings.enabled:
+            insufficient = metrics.get("samples", 0) < settings.minimum_samples
+            if settings.latency_enabled and (insufficient or metrics.get("latency_p95_ms") is None):
+                uncertain.add("latency")
+            if settings.servfail_enabled and (insufficient or metrics.get("servfail_percent") is None):
+                uncertain.add("servfail")
+        metrics["insufficient_data"] = sorted(uncertain)
         for key, event in indexed.items():
+            if key in uncertain:
+                continue
             if key not in incoming and event.get("state") == "active":
                 event.update({"state": "resolved", "resolved_at": stamp})
                 changed_events.append(event)
@@ -188,22 +199,48 @@ def evaluate_once():
             identity = event["id"] + ":" + str(event["occurrences"]) + ":" + event["state"]
             pending.append({"identity": identity, "event": {"time": stamp, "title": event["title"], "state": event["state"],
                 "severity": event["severity"], "message": event["message"]}})
-        state["pending_exports"] = pending[-LIMIT * 2:]
+        overflow = max(0, len(pending) - EXPORT_LIMIT)
+        if overflow:
+            state["export_dropped"] = state.get("export_dropped", 0) + overflow
+            LOG.error("Alert outbox full, dropped %d new notifications", overflow)
+        state["pending_exports"] = pending[:EXPORT_LIMIT]
         _save(state)
-    # Optional external delivery follows its own explicit export setting.
-    try:
-        from . import integrations
-        for item in pending:
-            identity = item["identity"]
-            event = integrations._event("alert", identity, item["event"])
-            integrations.enqueue("alert", identity, [event])
-            integrations.enqueue_webhook("alert", identity, event)
-            with LOCK:
-                state = _state()
-                state["pending_exports"] = [row for row in state.get("pending_exports", []) if row["identity"] != identity]
-                _save(state)
-    except Exception as failure:
-        LOG.warning("Alert export deferred (%s)", type(failure).__name__)
+    _flush_exports(pending[:EXPORT_LIMIT])
+
+
+def _flush_exports(batch):
+    # One unavailable destination must not block the other.
+    from . import integrations
+    if not batch:
+        return
+    blocked = set()
+    sent = {"siem": 0, "webhook": 0}
+    for item in batch:
+        if all(channel in blocked or sent[channel] >= EXPORT_BATCH for channel in sent):
+            break
+        identity = item["identity"]
+        event = integrations._event("alert", identity, item["event"])
+        for channel, send, payload in (
+            ("siem", integrations.enqueue, [event]),
+            ("webhook", integrations.enqueue_webhook, event),
+        ):
+            if channel in blocked or item.get(channel) or sent[channel] >= EXPORT_BATCH:
+                continue
+            try:
+                send("alert", identity, payload)
+                sent[channel] += 1
+                item[channel] = True
+            except Exception as error:
+                blocked.add(channel)
+                LOG.warning("Alert %s export deferred (%s)", channel, type(error).__name__)
+    # Re-read to preserve concurrent acknowledgements. Stable IDs deduplicate retries.
+    with LOCK:
+        state = _state()
+        updated = {item["identity"]: item for item in batch}
+        pending = [updated.get(item["identity"], item) for item in state["pending_exports"]]
+        state["pending_exports"] = [item for item in pending
+                                    if not (item.get("siem") and item.get("webhook"))]
+        _save(state)
 
 
 def cycle() -> int:
@@ -247,7 +284,7 @@ def list_alerts(dns_console_session: str = Cookie(default="")):
     _principal(dns_console_session, "dns_read")
     with LOCK:
         state = _state()
-    return {**{key: value for key, value in state.items() if key not in {"pending_exports", "unavailable_since"}}, "active_count": sum(row.get("state") == "active" for row in state["events"]),
+    return {"export_pending": len(state.get("pending_exports", [])), **{key: value for key, value in state.items() if key not in {"pending_exports", "unavailable_since"}}, "active_count": sum(row.get("state") == "active" for row in state["events"]),
             "unacknowledged_count": sum(row.get("state") == "active" and not row.get("acknowledged_at") for row in state["events"])}
 
 

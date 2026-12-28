@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-from dns_security_api import access_control, main, storage, users
+from dns_security_api import main, storage, users
 from fastapi import HTTPException
 from unittest.mock import Mock
 

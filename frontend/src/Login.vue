@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductSign from './ProductSign.vue'
 import { t } from './locale'
 import { ref } from 'vue'
 import LanguagePicker from './LanguagePicker.vue'
@@ -82,23 +83,17 @@ async function signIn() {
 <template>
   <main class="login-screen">
     <header class="login-header">
-      <div class="login-brand">
-        <img class="kontur-symbol" src="/assets/kontur-mark.svg" alt="" aria-hidden="true" width="34" height="34">
-        {{ t('Контур DNS') }}
-      </div>
+      <ProductSign>{{ t('Контур DNS') }}</ProductSign>
       <div class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></div>
     </header>
-
-    <div class="login-art">
-      <p>{{ t('Управление DNS-сервером') }}</p>
-      <div class="route">
-        <span>{{ t('Клиенты') }}</span><i></i><span>{{ t('Резолвер') }}</span><i></i><span>{{ t('Апстримы') }}</span>
-      </div>
-    </div>
-
     <section class="login-card" aria-labelledby="login-heading">
+      <h1 id="login-heading">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
+        </svg>
+        {{ challenge ? t('Подтверждение входа') : t('Вход в панель') }}
+      </h1>
       <div class="login-inner">
-        <h1 id="login-heading">{{ challenge ? t('Подтверждение входа') : t('Вход в панель') }}</h1>
         <p v-if="challenge" class="login-caption">{{ challenge ? (recoveryMode ? t('Введите один из сохранённых резервных кодов. Каждый код работает один раз.') : t('Введите шестизначный код из приложения аутентификации.')) : '' }}</p>
         <form class="login-form" :aria-busy="submitting" @submit.prevent="signIn">
           <template v-if="!challenge">
@@ -147,66 +142,7 @@ async function signIn() {
     </section>
   </main>
 </template>
-
 <style scoped>
-.login-screen {
-  --inset: clamp(20px, 3.8vw, 68px);
-  min-height: 100vh;
-  min-height: 100svh;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(410px, 46%);
-  grid-template-rows: auto 1fr;
-  background: var(--bg);
-  color: var(--text);
-}
-
-.login-header {
-  position: relative;
-  z-index: 1;
-  grid-area: 1 / 1 / 2 / -1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: clamp(18px, 4vh, 42px) var(--inset);
-}
-
-.login-brand {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  color: var(--text);
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -.04em;
-}
-
-.login-art {
-  grid-area: 2 / 1;
-  align-self: center;
-  padding: 0 var(--inset) max(42px, 11vh);
-}
-.login-art p { max-width: 14ch; margin: 0 0 24px; font-size: clamp(34px, 4.6vw, 64px); font-weight: 700; line-height: 1.07; letter-spacing: -.03em; }
-.route { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 360px; color: var(--muted); }
-.route i { flex: 1; min-width: 12px; border-top: 1px solid var(--line-strong); }
-
-.login-card {
-  grid-area: 2 / 2;
-  align-self: center;
-  padding: 14px var(--inset) max(42px, 11vh);
-  min-width: 0;
-}
-.login-inner { max-width: 394px; margin: auto; }
-.login-card h1 {
-  margin: 0;
-  font-size: clamp(30px, 3.3vw, 44px);
-  font-weight: 600;
-  letter-spacing: -.045em;
-  line-height: 1.1;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-.login-caption { margin: 10px 0 34px; color: var(--muted); }
 .login-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .login-form label { font-size: 14px; font-weight: 600; }
 .login-form > input, .login-password { margin-bottom: 12px; }
@@ -267,29 +203,4 @@ async function signIn() {
 #login-code { font-family: var(--mono); }
 #login-code[inputmode="numeric"] { letter-spacing: .32em; font-size: 20px; }
 .login-error { margin: 0; color: var(--error); font-size: 15px; }
-
-@media (max-width: 800px) {
-  .login-screen { grid-template-columns: minmax(0, 1fr); }
-  .login-brand { font-size: 18px; gap: 8px; }
-  .login-art { display: none; }
-
-  .login-card { grid-area: 2 / 1; padding-block: 40px; }
-}
-@media (max-width: 460px) {
-  .login-header :deep(.theme-trigger > span:last-child) { display: none; }
-  .login-header :deep(.theme-trigger) { width: 44px; height: 44px; justify-content: center; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .login-inner { animation: enter .4s ease-out; }
-
-
-  .login-submit svg { transition: transform .2s ease; }
-  .login-submit:hover svg { transform: translateX(4px); }
-}
-@keyframes enter { from { opacity: 0; transform: translateY(8px); } }
-
-</style>
-
-<style scoped>
-.login-tools { display: flex; gap: 6px; align-items: center; }
 </style>

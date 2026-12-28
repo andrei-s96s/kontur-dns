@@ -1,3 +1,5 @@
+import ProductSign from './ProductSign.vue'
+import MetricTrend from './MetricTrend.vue'
 import { analyticsRequest } from './analyticsRequest'
 import ResponseQuality from './ResponseQuality.vue'
 import DashboardNodes from './DashboardNodes.vue'
@@ -303,7 +305,7 @@ function smoothPath(points: ChartPoint[]) {
 }
 
 export default defineComponent({
-  components: { ResponseQuality, DashboardNodes, Guide, Cluster, Retention, Journal, LanguagePicker, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
+  components: { ProductSign, MetricTrend, ResponseQuality, DashboardNodes, Guide, Cluster, Retention, Journal, LanguagePicker, ThemePicker, Backups, FullBackup, AccountSecurity, MfaReset, DnsClient, Certificates, Integrations, Alerts, AdZoneDiscovery, ForwardingCheck, NavIcon },
   data: () => ({
     api,
     sections,
@@ -318,10 +320,8 @@ export default defineComponent({
     blacklistText: '',
     allowlistText: '',
     menuOpen: false,
-    sidebarCollapsed: (() => {
-      try { return window.localStorage.getItem('kontur-sidebar') === 'rail' }
-      catch { return false }
-    })(),
+    dashboardView: 'traffic',
+
     menuQuery: '',
     foldedGroups: [] as string[],
     trafficMode: 'all' as 'all' | 'blocked',
@@ -409,6 +409,9 @@ export default defineComponent({
   }),
   computed: {
     language() { return language.value },
+    currentGroup() {
+      return this.allGroups.find(group => group.items.some(item => item.id === this.section))
+    },
     currentTitle() {
       return t(sections.find(item => item.id === this.section)?.title ?? 'Обзор')
     },
@@ -416,6 +419,12 @@ export default defineComponent({
       return this.profileDraft.username !== this.currentUsername || !!this.profileDraft.new_password
     },
     menuGroups() {
+      const query = this.menuQuery.trim().toLowerCase()
+      return this.allGroups.map(group => ({ ...group, items: group.items.filter(item =>
+        [item.title, item.id, group.title].some(text => text.toLowerCase().includes(query)))
+      })).filter(group => group.items.length)
+    },
+    allGroups() {
       const groups = [
         { id: 'watch', title: 'Наблюдение', ids: ['overview', 'queries', 'alerts', 'logs'] },
         { id: 'dns', title: 'DNS', ids: ['upstreams', 'forwarding', 'zones', 'records', 'cache', 'dns-client'] },
@@ -423,11 +432,11 @@ export default defineComponent({
         { id: 'system', title: 'Система', ids: ['cluster', 'access', 'audit', 'backups', 'integrations', 'storage'] },
         { id: 'help', title: 'Справка', ids: ['guide'] },
       ]
-      const query = this.menuQuery.trim().toLowerCase()
+
       return groups.map(group => ({
         ...group, title: t(group.title), items: group.ids.map(id => sections.find(item => item.id === id)!)
           .filter(item => this.canViewSection(item.id)
-            && [item.title, t(item.title), item.id, group.title, t(group.title)].some(label => label.toLowerCase().includes(query))).map(item => ({ ...item, title: t(item.title) })),
+).map(item => ({ ...item, title: t(item.title) })),
       })).filter(group => group.items.length)
     },
     canReadDns() {
@@ -650,6 +659,18 @@ export default defineComponent({
       return labels[error ?? ''] ?? ''
     },
     sectionPath,
+    leaveDirectory(event: FocusEvent) {
+      const bar = event.currentTarget as HTMLElement
+      if (this.menuOpen && event.relatedTarget instanceof Node && !bar.contains(event.relatedTarget)) {
+        this.menuOpen = false
+        this.menuQuery = ''
+      }
+    },
+    toggleDirectory() {
+      this.menuOpen = !this.menuOpen
+      this.menuQuery = ''
+      if (this.menuOpen) this.$nextTick(() => (this.$refs.directory as HTMLElement)?.querySelector('input')?.focus())
+    },
     clientDnsEndpoint(transport: 'dot' | 'doh') {
       const host = window.location.hostname
       return transport === 'dot' ? host + ':853' : 'https://' + host + ':8443/dns-query'
@@ -662,12 +683,6 @@ export default defineComponent({
         certificate_unavailable: 'Сертификат недоступен или просрочен',
       }
       return labels[ingress[transport]] ?? 'Состояние неизвестно'
-    },
-    toggleSidebar() {
-      this.sidebarCollapsed = !this.sidebarCollapsed
-      this.menuQuery = ''
-      try { window.localStorage.setItem('kontur-sidebar', this.sidebarCollapsed ? 'rail' : 'expanded') }
-      catch { /* Current view still works without storage. */ }
     },
     openMenuSearchResult() {
       if (!this.menuQuery.trim()) return
@@ -715,6 +730,14 @@ export default defineComponent({
       }
       this.activeLocation = window.location.pathname + window.location.search + window.location.hash
       this.section = sectionFromLocation()
+      this.dashboardView = 'traffic'
+      this.$nextTick(() => {
+        const bar = this.$refs.navigationBar as HTMLElement | undefined
+        bar?.querySelectorAll<HTMLElement>(':is(.modules,.module-pages) > a[aria-current]').forEach(link => {
+          const parent = link.parentElement!
+          if (parent.scrollWidth > parent.clientWidth) parent.scrollLeft = link.offsetLeft - 12
+        })
+      })
       this.revealSection()
       this.queryRange = queryRangeFromLocation()
       if (this.section === 'rules') this.consumeRuleQuickAction()

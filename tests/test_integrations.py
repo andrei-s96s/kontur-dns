@@ -60,6 +60,14 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         integrations._write("integrations.json", data)
         return data
 
+    async def test_full_siem_defers_alert_without_consuming_id(self):
+        self.config()
+        with patch.object(integrations, "MAX_QUEUE_FILES", 0):
+            with self.assertRaises(BufferError):
+                integrations.enqueue("alert", "incident", [{"kind": "alert"}])
+        self.assertTrue(integrations.enqueue("alert", "incident", [{"kind": "alert"}]))
+        self.assertEqual(len(list((self.root / "siem-spool").glob("*.json"))), 1)
+
     async def test_defaults_disabled_and_permission_enforced(self):
         with patch.object(integrations, "send_messages") as send, patch.object(integrations, "_service_connection") as connect:
             integrations.capture_sources()

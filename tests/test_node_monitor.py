@@ -23,8 +23,11 @@ def test_replica_route_and_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(ingest, "SPOOL", tmp_path / "queue")
     monkeypatch.setattr(ingest, "MAX_INSERT_DELAY_SECONDS", 0)
     ingest.SPOOL.mkdir()
-    batch = ingest.SPOOL / "1.json"
-    batch.write_text("[]")
+    batch = ingest.SPOOL / "batch-00000000000000000000000000000001.json"
+    payload = ('[{"tags":[],"time":"2026-12-01T00:00:00Z","client":"192.0.2.5",'
+               '"name":"example.org","qtype":"A","rcode":"NOERROR","cache_hit":false,'
+               '"latency_ms":5,"revision":"initial"}]')
+    batch.write_text(payload)
     state = {"role": "replica", "destination": "paused"}
     monkeypatch.setattr(cluster, "load", lambda: state)
     with patch.object(cluster, "forward") as forward, patch.object(ingest, "insert_delivery") as insert:
@@ -43,7 +46,7 @@ def test_replica_route_and_retry(tmp_path, monkeypatch):
         forward.side_effect = None
         assert ingest.send_batch() and not batch.exists()
         assert forward.call_args.args[1] == token
-        batch.write_text("[]")
+        batch.write_text(payload)
         state["destination"] = "direct"
         assert ingest.send_batch()
         insert.assert_called_once()

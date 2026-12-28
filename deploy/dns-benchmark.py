@@ -22,7 +22,7 @@ os.environ.pop('DNS_SECURITY_DNS_LAN_IP', None)
 os.environ.pop('DNS_SECURITY_DNS_LAN_NETWORK', None)
 
 
-from dns_probe import name_wire, query
+from dns_probe import query
 
 # The local upstreams are deliberately unsigned fixtures. Keep this override
 # inside the isolated check: deployed Recursor retains its DNSSEC defaults.

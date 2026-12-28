@@ -694,6 +694,8 @@ def enqueue(kind: str, identity: str, events: list[dict], config: dict | None = 
             _write("siem-cursor.json", cursor)
             return True
         if len(paths) >= MAX_QUEUE_FILES or queued_bytes + len(encoded.encode()) > MAX_QUEUE_BYTES:
+            if kind == "alert":
+                raise BufferError("alert_destination_full")
             cursor["dropped"] += len(events)
             cursor["seen_by_kind"][kind] = (seen + [seen_id])[-MAX_SEEN:]
             cursor["last_drop_reason"] = "queue_full"
@@ -750,6 +752,8 @@ def enqueue_webhook(kind: str, identity: str, event: dict, config: dict | None =
         paths = list(directory.glob("*.json"))
         queued_bytes = sum(item.stat().st_size for item in paths)
         if len(paths) >= MAX_QUEUE_FILES or queued_bytes + len(encoded.encode()) > MAX_QUEUE_BYTES:
+            if kind == "alert":
+                raise BufferError("alert_destination_full")
             cursor["dropped"] += 1
             cursor["last_drop_reason"] = "queue_full"
             cursor["last_drop_at"] = datetime.now(UTC).isoformat()

@@ -3,6 +3,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime
+from heapq import nsmallest
 from ipaddress import IPv6Address, ip_address
 from threading import Lock
 from time import time
@@ -89,23 +90,46 @@ def send_batch():
         return _deliver()
 
 
+def _valid_batch(batch):
+    try:
+        _, identifier = batch.stem.rsplit("-", 1)
+        batch_id = UUID(identifier)
+        events = json.loads(batch.read_bytes())
+        if not isinstance(events, list) or not 1 <= len(events) <= 256:
+            raise ValueError("invalid batch size")
+        for event in events:
+            row_for(event, batch_id, batch_id)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError) as error:
+        quarantine = SPOOL / "quarantine"
+        quarantine.mkdir(mode=0o700, exist_ok=True)
+        batch.rename(quarantine / (batch.name + "." + uuid4().hex))
+        LOG.error("Quarantined invalid DNS batch %s (%s)", batch.name, type(error).__name__)
+        return False
+    return True
+
+
 def _deliver():
     from . import cluster, node_monitor
     destination = node_monitor.destination(cluster.load())
     if destination in {"disabled", "paused"} or (destination == "direct" and not storage.CONFIG.exists()):
         return False
+    existing = True
     receipt = storage.STATE / "analytics-inflight.json"
     retry = True
     try:
         delivery = json.loads(receipt.read_bytes())
     except FileNotFoundError:
         retry = False
-        batches = sorted(SPOOL.glob("*.json"))[:MAX_SPOOL_FILES_PER_INSERT]
+        existing = False
+        batches = nsmallest(MAX_SPOOL_FILES_PER_INSERT, SPOOL.glob("*.json"))
         if not batches:
             return False
         if (len(batches) < MAX_SPOOL_FILES_PER_INSERT
                 and time() - batches[0].stat().st_mtime < MAX_INSERT_DELAY_SECONDS):
             return False
+        batches = [batch for batch in batches if _valid_batch(batch)]
+        if not batches:
+            return True
         delivery = {"destination": destination, "token": uuid4().hex, "files": [batch.name for batch in batches], "committed": False}
         storage.write_private(receipt, json.dumps(delivery))
     batches = [SPOOL / name for name in delivery["files"]]
@@ -118,6 +142,12 @@ def _deliver():
             return bool(present)
         if delivery.get("destination", destination) != destination:
             raise ValueError("in-flight batch belongs to another destination")
+        if existing:
+            valid = [batch for batch in batches if _valid_batch(batch)]
+            if valid != batches:
+                # Never reuse a token after changing the group.
+                receipt.unlink()
+                return True
         if destination == "master":
             cluster.forward(batches, delivery["token"])
         else:
@@ -139,7 +169,7 @@ def insert_delivery(batches, token: str, *, retry=False):
     rows = []
     from . import integrations
     for batch in batches:
-        batch_id = UUID(batch.stem.rsplit("-", 1)[1])
+        batch_id = UUID(batch.stem.rsplit("-", 1)[-1])
         events = json.loads(batch.read_text())
         try:
             from . import cluster

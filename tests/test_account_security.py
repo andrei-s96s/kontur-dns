@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 from http.cookies import SimpleCookie
-import json
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory

@@ -71,6 +71,28 @@ class AlertTests(unittest.IsolatedAsyncioTestCase):
         invalid["evaluation_interval_seconds"] = 1
         self.assertEqual((await self.call("PUT", "/settings", invalid)).status_code, 422)
 
+    async def test_metrics_need_positive_recovery_evidence(self):
+        values = [self.metrics(50, 900, 30), self.metrics(0), self.metrics(19), self.metrics(20)]
+        with patch.object(dns_settings, "read_status", return_value={}), patch.object(
+                alerts, "_recent_metrics", side_effect=values):
+            for expected in ("active", "active", "active", "resolved"):
+                alerts.evaluate_once()
+                self.assertEqual([e["state"] for e in alerts._state()["events"]], [expected] * 2)
+
+    async def test_backlog_and_independent_delivery(self):
+        alerts._save(dict(events=[], pending_exports=[
+            dict(identity=str(n), event={}) for n in range(400)]))
+        with patch.object(dns_settings, "read_status", return_value={"state": "error"}), patch.object(
+                alerts, "_recent_metrics", return_value=self.metrics()), patch.object(
+                integrations, "enqueue", side_effect=BufferError()), patch.object(
+                integrations, "enqueue_webhook") as webhook:
+            alerts.evaluate_once()
+            alerts.evaluate_once()
+            pending = alerts._state()["pending_exports"]
+            self.assertEqual(len(pending), 401)
+            self.assertEqual(pending[0]["identity"], "0")
+            self.assertEqual(webhook.call_count, 2 * alerts.EXPORT_BATCH)
+
     async def test_runtime_error_immediate_offline_and_startup_grace(self):
         settings = alerts.AlertSettings()
         self.assertIn("dns", alerts.conditions(settings, {"state": "error"}, self.metrics(), {}, self.now))

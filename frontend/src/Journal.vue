@@ -3,6 +3,7 @@ import { t, locale } from './locale'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { downloadCsv } from './download'
 
+const compact = ref(true)
 const props = defineProps<{ kind: 'queries' | 'audit'; canRead: boolean; canWrite?: boolean; range: string }>()
 interface Answer { name: string; type: string | number; data: string; ttl: number | null }
 interface Entry {
@@ -442,7 +443,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="panel" :aria-label="t('Журнал')">
+  <section class="panel event-desk" :aria-label="t('Журнал')">
     <div v-if="range" class="panel-heading journal-period">
       <div>
         <h2>{{ t(rangeParams.get('blocked') === 'true' ? t('Блокировки за интервал') : t('Запросы за интервал')) }}</h2>
@@ -458,14 +459,20 @@ onUnmounted(() => {
     </div>
     <p v-if="!canRead" class="empty-state">{{ t('Для просмотра журнала нужно соответствующее разрешение роли.') }}</p>
     <template v-else>
-      <label class="journal-search">{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
-      <div class="journal-toolbar">
-        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : t('действий') }}{{ isHistory ? t(' на странице') : '' }}</span></p>
-        <div class="controls">
-          <template v-if="kind === 'queries' && !range">
+      <div class="event-header">
+          <div class="event-modes" v-if="kind === 'queries' && !range">
             <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">{{ t('Последние') }}</button>
             <button type="button" :aria-pressed="isHistory" @click="setMode('history')">{{ t('История') }}</button>
-          </template>
+          </div>
+        <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : t('действий') }}{{ isHistory ? t(' на странице') : '' }}</span></p>
+        <button type="button" :aria-pressed="compact" @click="compact = !compact">{{ t('Компактные строки') }}</button>
+      </div>
+      <div class="event-tools">
+      <label class="journal-search">{{ t('Поиск по журналу') }}<input v-model="search" type="search" maxlength="253" :placeholder="isHistory ? t('Домен, IP, правило, тип ответа…') : t('Любое поле события')"></label>
+      <div class="journal-toolbar">
+
+        <div class="controls">
+
           <label v-if="isHistory && !range" class="journal-select">{{ t('Период') }}
             <select v-model.number="historyDays">
               <option :value="1">{{ t('24 часа') }}</option><option :value="7">{{ t('7 дней') }}</option>
@@ -513,6 +520,7 @@ onUnmounted(() => {
           <button type="button" :disabled="loading" @click="refresh">{{ t('Обновить') }}</button>
         </div>
       </div>
+      </div>
       <div class="journal-meta" :class="{ 'journal-meta-stable': kind === 'queries' }">
       <p v-if="updatedAt" class="field-hint">{{ t('Обновлено') }} {{ updatedAt }}<template v-if="!isHistory && (paused || page > 1 || selected || clientRow)">{{ t(' · Автообновление приостановлено') }}</template></p>
       <p v-if="truncated && !failed" class="field-hint" role="status">{{ t('Показаны последние') }} {{ entries.length }} {{ t('записей интервала. Поиск и CSV работают по этой выборке.') }}</p>
@@ -526,7 +534,7 @@ onUnmounted(() => {
       <div v-if="kind === 'queries' || (!failed && enabled && visible.length)" class="journal-scroll"
           :class="{ 'journal-scroll-stable': kind === 'queries' }" tabindex="0"
           role="region" :aria-label="kind === 'queries' ? t('Таблица DNS-запросов') : t('Таблица действий пользователей')">
-        <table class="journal-table" :class="{ 'dns-table': kind === 'queries' }">
+        <table class="journal-table" :class="{ compact, 'dns-table': kind === 'queries' }">
           <colgroup v-if="kind === 'queries'">
             <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
             <col class="col-answer"><col class="col-source"><col class="col-latency">

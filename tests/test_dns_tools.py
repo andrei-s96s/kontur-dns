@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 from pydantic import ValidationError
-from dns_security_api import access_control, dns_client, dns_settings, main, policy_preview, users
+from dns_security_api import dns_client, dns_settings, main, policy_preview, users
 from dns_security_policy import Action
 
 

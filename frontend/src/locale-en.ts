@@ -1,4 +1,8 @@
 export const englishConsole: Record<string, string> = {
+  "Компактные строки": "Compact rows",
+  "Недостаточно данных для проверки порогов": "Insufficient data to evaluate thresholds",
+  "Ожидают экспорта": "Pending export",
+  "Не помещено в очередь экспорта": "Dropped due to full export queue",
   "Черновик меняет результат": "The draft changes the result",
   "Результат совпадает": "The result is unchanged",
   "Применённые правила": "Applied rules",
