@@ -1,29 +1,25 @@
-:root { --sans:"Inter Variable",system-ui,sans-serif; font-family:var(--sans); font-size:15px }
-:root[data-theme=marine] {
-  --bg:#f6f7fa; --text:#182233; --muted:#58667a; --accent:#2959cf;
-  --line:#e2e6ed; --line-strong:#cbd2de; --accent-wash:#eaf0ff;
-}
-:root[data-theme=dark-blue] {
-  --bg:#10141d; --panel:#191f2b; --input:#131924; --text:#edf1f8; --muted:#abb7cb;
-  --line:#303949; --line-strong:#4a576b; --accent:#95b9ff; --accent-ink:#0b1c3a;
-  --hover:#222c3d; --accent-wash:#223755;
-}
+@import './palette.css';
 .console,.login-screen {--radius:12px; --control-radius:8px}
 .console .page-heading h1,.console .monitor-home .page-heading h1 {font-weight:650; letter-spacing:-.038em}
 .console .panel h2,.console .monitor-heading h2 {font-weight:610;letter-spacing:-.018em}
 .console .topbar {min-height:64px; gap:14px; padding:10px 26px}
 .console .location {font-size:13px}
-.docked {--rail:254px}
-.docked .product-home,.docked .directory,.docked .nav-search {background:#151b26}
-.docked .directory {padding:0 12px 14px;scrollbar-gutter:stable; scrollbar-color:#384252 transparent}
-.docked .product-home {padding-left:20px}
-.product-sign {font-size:19px}
-.docked .nav-search input {background:#202837;border-color:#323c50; font-size:13px}
-.docked .directory .nav-heading {font-size:10px; font-weight:650; color:#99a7bc; letter-spacing:.095em; padding-inline:10px}
-.docked .directory a {color:#ced6e4; min-height:36px; font-size:13px; font-weight:470; gap:11px}
-.docked .directory a[aria-current] {background:#294778; color:#fff; box-shadow:inset 3px 0 #83adff}
-.docked .directory a[aria-current] .nav-icon {color:#afd0ff}
-.docked .directory a:hover {background:#253249}
+.docked {--rail:248px}
+.docked .product-home,.docked .directory,.docked .nav-search {background:var(--panel);color:var(--text)}
+.docked .product-home,.docked .directory {border-right:var(--edge)}
+.docked .directory {padding:0 12px 16px;scrollbar-gutter:stable;scrollbar-color:var(--line-strong) transparent}
+.docked .product-home {padding-left:22px}
+.product-sign,.docked .product-sign {color:var(--text);font-size:19px;letter-spacing:-.055em;gap:11px}
+.docked .nav-search input {background:var(--bg);border-color:transparent;font-size:13px;color:var(--text)}
+.docked .nav-search svg,.docked .nav-search input::placeholder {color:var(--muted)}
+.docked .nav-search kbd {border-color:var(--line-strong);color:var(--muted)}
+.docked .directory .nav-heading {font-size:10px;font-weight:650;letter-spacing:.105em;color:var(--muted);padding-inline:10px}
+.docked .directory a {color:var(--nav-text);min-height:37px;font-size:13px;font-weight:490;gap:11px}
+.docked .directory a:hover {background:var(--hover);color:var(--text)}
+.docked .directory a[aria-current] {background:var(--accent-wash);color:var(--accent);font-weight:650}
+.docked .directory :focus-visible {outline-color:var(--accent)}
+.docked .directory .nav-empty {color:var(--muted)}
+.console .directory a.docs {display:flex;border:0;box-shadow:none;margin:0;padding:9px 10px}
 .rail-link {position:relative}
 .console .directory .rail-link a {padding-right:32px}
 .rail-link .pin {position:absolute;right:1px;top:0;bottom:0;margin:auto 0;height:30px;z-index:1; display:grid;place-items:center;padding:0; min-height:30px; width:30px; color:inherit; background:none;border:none}
@@ -32,19 +28,19 @@
 @media(hover:hover){
   .rail-link:not(:hover,:focus-within) .pin[aria-pressed=false] {opacity:0}
 }
-.docked .pin:hover,.docked .pin[aria-pressed=true] {color:#f7ce81}
-.rail-foot {display:grid; gap:2px; border-top:1px solid #ffffff21; margin-top:18px; padding-top:12px}
+.docked .pin:hover,.docked .pin[aria-pressed=true] {color:var(--accent)}
+.rail-foot {display:grid; gap:2px; border-top:1px solid var(--line); margin-top:18px; padding-top:12px}
 .rail-foot small {font:11px var(--mono); padding:6px 10px; color:var(--muted)}
-.docked .rail-foot small {color:#a8b6ce}
+.docked .rail-foot small {color:var(--muted)}
 .rail-foot span {overflow:hidden;text-overflow:ellipsis}
 .docked.narrow {--rail:72px}
 .narrow .product-home {justify-content:center;padding:0}
 .narrow .product-sign {font-size:0;gap:0}
 .narrow .directory {padding-inline:9px;scrollbar-gutter:auto}
 .narrow :is(.nav-search,.nav-heading,.pin,.directory a span,.rail-foot small) {display:none}
-.narrow .directory .nav-group {padding-block:6px;border-bottom:1px solid #ffffff1a}
+.narrow .directory .nav-group {padding-block:6px;border-bottom:1px solid var(--line)}
 .console .narrow .directory a,.narrow .rail-search {justify-content:center;padding:10px;display:flex;min-height:40px}
-.narrow .rail-search {width:100%;color:#bbc8dd;background:#222c3b;border:0}
+.narrow .rail-search {width:100%;color:var(--text);background:var(--hover);border:0}
 .console .icon-action,.console .profile-trigger {
   display:inline-flex;align-items:center; justify-content:center; gap:8px; color:var(--text);
   background:transparent;border:0; padding:6px; min-width:36px;min-height:36px;position:relative
@@ -107,4 +103,101 @@
   .console .content .report-actions {display:grid;grid-template-columns:1fr 40px 1.2fr}
   .console .content .report-actions>button:last-child {grid-column:1/-1;justify-content:center}
   .console .content .report-actions .primary {justify-content:center}
+}
+
+/* Shared controls and section hierarchy */
+.console .location strong {color:var(--text);font-weight:540}
+.console .topbar-tools {gap:8px}
+.console .topbar .topbar-tools>button:is(.icon-action,.theme-toggle,.profile-trigger) {border:0;box-shadow:none;background:transparent;min-width:38px;min-height:38px;padding:5px}
+.console .topbar .topbar-tools>button:is(.icon-action,.theme-toggle,.profile-trigger):hover {background:var(--hover)}
+.console .topbar .topbar-tools>.profile-trigger {margin-left:4px}
+.console .nav-search kbd {font-size:10px}
+.console .topbar-tools .service-indicator {margin-right:10px}
+.console .panel,.console .monitor-wide .chart,.console .monitor-wide .monitor-aside {box-shadow:none;border-radius:16px}
+.console .content .page-heading h1 {font-weight:610;letter-spacing:-.045em;font-size:clamp(23px,2.25vw,34px)}
+.console .page-heading p {font-size:14px;line-height:1.5}
+.console .content .report-actions #period {border-color:var(--line);font-weight:540}
+.console .report-actions :is(button,select) {border-radius:10px}
+.time-strip label {margin-left:auto}
+.time-strip input {accent-color:var(--accent)}
+.time-strip a,.console .monitor-heading a {text-decoration:none;font-weight:550}
+.time-strip a:hover,.console .monitor-heading a:hover {text-decoration:underline}
+.console .content :is(.view-tabs,.form-tabs,.access-tabs,.event-modes) {
+  display:flex;gap:6px;flex-wrap:wrap;background:none;border:0;border-bottom:var(--edge);margin-bottom:16px;border-radius:0
+}
+.console .content :is(.view-tabs,.event-modes,.access-tabs,.form-tabs) button:nth-child(n) {
+  background:none;border:0;border-radius:0;box-shadow:none;color:var(--muted);min-height:43px;padding:8px 14px;font-weight:540;font-size:14px
+}
+.console .content :is(.view-tabs,.event-modes,.access-tabs,.form-tabs) button:is([aria-pressed=true],[aria-current=page]) {
+  color:var(--accent);box-shadow:inset 0 -2px var(--accent);font-weight:620
+}
+.console .content :is(.view-tabs,.event-modes,.access-tabs,.form-tabs) button:enabled:hover {color:var(--accent);background:var(--hover)}
+.console .content .overview-metrics {
+  --muted:#bdd9d4; background:#0a3434; border-radius:18px;gap:0; color:#f5fffc;overflow:hidden;padding:18px 0;margin-bottom:12px
+}
+.console .overview-metrics>div,.console .overview-metrics>div+div {
+  padding:0 20px;min-height:98px;display:grid;align-content:center;gap:6px;box-shadow:none;
+  background:none;border:0;border-radius:0;--series:#6de8c2;
+}
+.console .overview-metrics>div+div {border-left:1px solid #c4f1eb33}
+.console .overview-metrics>.metric-latency.metric-latency {--series:#9dcff7}
+.console .overview-metrics>.metric-blocked.metric-blocked {--series:#ffb6a2}
+.console .overview-metrics>.metric-cache.metric-cache {--series:#99e0c8}
+.console .overview-metrics dt {font-size:13px;color:#cfe2df;font-weight:490;padding:0;gap:8px}
+.console .content .overview-metrics>div:nth-child(n) dd {font-size:clamp(23px,2vw,32px);color:#fff;letter-spacing:-.05em;font-weight:570;margin:0}
+.console .overview-metrics .field-hint {color:#aecdc8;margin:0;line-height:1.4;font-size:11px}
+.console .overview-metrics .trend {top:34%;right:6%;width:28%;height:30px;color:var(--series)}
+.console .overview-metrics>div:has(dd:nth-child(2)) {grid-template-columns:minmax(0,1fr)}
+.console .monitor-wide .chart .panel-heading,.console .monitor-wide .monitor-heading {border:0;padding:14px 18px 5px}
+.console .chart .chart-heading-tools .icon-action {background:none;color:var(--muted);order:3}
+.console .content .chart .traffic-switch {background:var(--bg);border:0;box-shadow:none;gap:3px;padding:3px;border-radius:10px}
+.console .content .chart .traffic-switch button {color:var(--muted);background:transparent;border:0;min-height:32px;border-radius:8px;box-shadow:none}
+.console .content .chart .traffic-switch button[aria-pressed=true] {background:var(--panel);color:var(--text);box-shadow:0 1px 3px #031e2317}
+.console .content .chart .traffic-lines .traffic-total {stroke-width:2.2px}
+.console .monitor-wide .chart .chart-summary {padding:10px 14px}
+.console .content .event-header {gap:10px;align-items:center}
+.console .content .event-modes {margin:0;border:none}
+.console .event-header .journal-result-count {margin-right:auto}
+.console .content .event-header>button {margin:0;padding:6px 10px;border:1px solid var(--line);font-weight:550}
+.console .event-desk .journal-table th {font-weight:570;background:var(--bg);font-size:12px;vertical-align:middle;padding:10px 7px;border-inline:none}
+.console .event-desk .journal-table tr td {border-inline:none}
+.console .event-desk .journal-table .query-row:nth-child(even):not(:hover,:focus-within) {background:var(--panel)}
+.console .event-desk .journal-table .query-row:focus-within,.console .event-desk .journal-table .query-row:hover {background:var(--hover)}
+.console .content .event-desk .journal-table .query-row td {padding-inline:8px}
+.console .content .event-desk .journal-table .query-row code {font-weight:500}
+.console .content .draft-bar {border-radius:0 0 16px 16px}
+.console .content :is(input,select,textarea):focus-visible {outline-offset:1px;box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 10%,transparent)}
+@media(max-width:1100px){
+  .console .overview-metrics .trend {display:none}
+  .console .overview-metrics>div,.console .overview-metrics>div+div {padding:0 14px}
+}
+@media(max-width:760px){
+  .console .time-strip label {margin-left:0}
+  .console .content .overview-metrics {padding:4px 0}
+  .console .overview-metrics>div,.console .overview-metrics>div+div {padding:14px;min-height:104px}
+  .console .overview-metrics>div:nth-child(3) {border-left:0}
+  .console .overview-metrics>div:nth-child(n+3) {border-top:1px solid #c4f1eb33}
+  .console .overview-metrics dt {font-size:12px}
+  .console .content .overview-metrics>div:nth-child(n) dd {font-size:22px}
+  .console .overview-metrics .field-hint {font-size:10px}
+  .console .topbar .topbar-tools>button:is(.icon-action,.theme-toggle,.profile-trigger) {min-width:32px;padding:3px}
+  .console .topbar .topbar-tools {gap:2px}
+  .console .content :is(.view-tabs,.form-tabs,.access-tabs,.event-modes) {gap:0}
+  .console .content :is(.view-tabs,.event-modes,.access-tabs,.form-tabs) button:nth-child(n) {font-size:13px;padding-inline:10px}
+  .console .event-header .journal-result-count {display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .console .panel,.console .overview-metrics {animation:appear .2s ease-out}
+  @keyframes appear{from{opacity:.6;transform:translateY(3px)}}
+}
+.console .content.monitor-home .overview-metrics>div .field-hint {font:450 11px/1.4 var(--sans);color:#b9d7d2;margin:0}
+.console .content .overview-metrics .metric-latency dd small {color:#c9e5fa}
+.console .content .overview-metrics>div dd {white-space:nowrap}
+@media(max-width:1260px) {
+  .console .overview-metrics .trend {display:none}
+}
+@media(max-width:560px) {
+  .console .content.monitor-home .overview-metrics>div .field-hint {font-size:10px}
+  .console .content .overview-metrics>div:nth-child(n) dd {font-size:clamp(18px,5vw,22px)}
+  .console .content .overview-metrics>div {padding-inline:12px}
 }

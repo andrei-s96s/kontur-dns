@@ -896,7 +896,9 @@ export default defineComponent({
     intervalLink(bucket: Bucket, blocked = false, latencyGt?: number) {
       if (!this.canReadDns) return undefined
       const start = new Date(bucket.start)
-      const end = new Date(start.getTime() + (this.report?.bucket_seconds ?? 0) * 1000)
+      if (!this.report) return undefined
+      const index = this.report.buckets.indexOf(bucket)
+      const end = new Date(this.report.buckets[index+1]?.start ?? this.report.end)
       const params = new URLSearchParams({ start: start.toISOString(), end: end.toISOString() })
       if (blocked) params.set('blocked', 'true')
       if (latencyGt != null) params.set('latency_gt', String(latencyGt))
@@ -1689,7 +1691,11 @@ export default defineComponent({
       }
     },
     number: (value: number) => formatNumber.format(value),
-    time: (value: string) => formatTime.format(new Date(value)),
+    time(value: string):string {
+      if(!this.report || this.report.bucket_seconds>=60)return formatTime.format(new Date(value))
+      return new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',second:'2-digit',
+        fractionalSecondDigits:this.report.bucket_seconds%1 ? 3 : undefined}).format(new Date(value))
+    },
     donutStyle(kind: 'query_types' | 'sources') {
       const rows = this.dashboardStats?.[kind] ?? []
       const total = rows.reduce((sum, row) => sum + row.count, 0)
@@ -1753,6 +1759,13 @@ export default defineComponent({
       if (rcode === 'NXDOMAIN' || rcode === 'REFUSED') return 'rcode-warning'
       return 'rcode-other'
     },
+    showJournalDates(range:{end:number;span:number}) {
+      const params = new URLSearchParams(this.queryRange)
+      params.set('start',new Date(range.end-Math.round(range.span*1000)).toISOString())
+      params.set('end',new Date(range.end).toISOString())
+      window.history.pushState(null,'','/queries?'+params.toString())
+      this.onNavigate()
+    },
     chooseRange(value: {end:number;span:number} | null) {
       this.fixedRange=value
       this.report=null
@@ -1768,9 +1781,9 @@ export default defineComponent({
       const from=Math.min(this.dragStart,this.dragEnd), to=Math.max(this.dragStart,this.dragEnd)
       this.dragStart=this.dragEnd=-1
       if(!this.report || from<0 || from===to || this.section!=='overview')return
-      const bucket=this.report.bucket_seconds
-      const span=Math.ceil((to-from+1)*bucket/24)*24
-      this.chooseRange({end:Date.parse(this.report.buckets[to].start)+bucket*1000,span})
+      const end=Date.parse(this.report.buckets[to+1]?.start ?? this.report.end)
+      const span=(end-Date.parse(this.report.buckets[from].start))/1000
+      if(span>=1)this.chooseRange({end,span})
     },
     async toggleChart() {
       const chart=this.$refs.trafficChart as HTMLElement
@@ -1800,11 +1813,13 @@ export default defineComponent({
         `${api}/api/v1/analytics/traffic?hours=${hours}&source=powerdns${custom}`, controller.signal,
       ).then(async report => {
         if (!current()) return
+        if(this.fixedRange && (Date.parse(report.end)!==this.fixedRange.end ||
+          Date.parse(report.start)!==this.fixedRange.end-Math.round(this.fixedRange.span*1000))) throw Error('range')
         this.reportHours = hours
         this.report = report
         if(this.comparing) {
           const until=Date.parse(report.start)
-          const span=report.bucket_seconds*report.buckets.length
+          const span=(Date.parse(report.end)-until)/1000
           try {
             const before=await analyticsRequest<TrafficReport>(
               api+'/api/v1/analytics/traffic?source=powerdns&hours='+hours+'&until_ms='+until+'&span='+span,controller.signal)
@@ -1824,6 +1839,8 @@ export default defineComponent({
         `${api}/api/v1/analytics/dashboard?hours=${hours}${custom}`, controller.signal,
       ).then(stats => {
         if (!current()) return
+        if(this.fixedRange && (Date.parse(stats.end)!==this.fixedRange.end ||
+          Date.parse(stats.start)!==this.fixedRange.end-Math.round(this.fixedRange.span*1000))) throw Error('range')
         this.dashboardHours = hours
         this.dashboardStats = stats
       }).catch(error => {

@@ -277,7 +277,7 @@ class TrafficBucket(BaseModel):
 class TrafficReport(BaseModel):
     start: datetime
     end: datetime
-    bucket_seconds: int
+    bucket_seconds: float
     buckets: list[TrafficBucket]
     latency_p95_ms: float | None = None
     latency_p50_ms: float | None = None
@@ -419,11 +419,13 @@ _ANALYTICS_READ = {
 def _analytics_window(hours, until_ms=None, span=None):
     """Bound custom reports to 24 equal buckets and seven days of data."""
     now = datetime.now(UTC)
+    now = now.replace(microsecond=now.microsecond // 1000 * 1000)
     if span is None and until_ms is None:
         return now - timedelta(hours=int(hours)), now, {}
-    if (type(span) is not int or not 24 <= span <= 604800 or span % 24
+    if (type(span) not in (int, float) or not 1 <= span <= 604800
+            or round(span * 1000) / 1000 != span
             or type(until_ms) is not int
-            or not span * 1000 <= until_ms <= int(now.timestamp() * 1000) + 60000):
+            or not round(span * 1000) <= until_ms <= int(now.timestamp() * 1000) + 60000):
         raise HTTPException(status_code=422, detail="invalid_analytics_window")
     end = datetime.fromtimestamp(until_ms / 1000, UTC)
     return end - timedelta(seconds=span), end, {"until_ms": until_ms, "span": span}
@@ -433,7 +435,7 @@ def _analytics_window(hours, until_ms=None, span=None):
 def analytics_traffic(
     hours: Literal["6", "24", "168"] = "24",
     source: Literal["all", "powerdns"] = "all",
-    until_ms: int | None = None, span: int | None = None,
+    until_ms: int | None = None, span: float | None = None,
 ) -> TrafficReport:
     """Return DNS activity in UTC buckets, including intervals with no events."""
     start, end, custom = _analytics_window(hours, until_ms, span)
@@ -441,13 +443,13 @@ def analytics_traffic(
         return TrafficReport.model_validate(cluster.query_master("traffic", hours=hours, **custom))
     if not storage.CONFIG.exists():
         raise HTTPException(status_code=503, detail="analytics_unavailable: ClickHouse is not configured")
-    bucket_seconds = (span or int(hours) * 3600) // 24
+    duration_ms = round((span or int(hours) * 3600) * 1000)
     start_ms = int(start.timestamp() * 1000)
     try:
         rows = storage.client().query(
             """
             SELECT
-                intDiv(toUnixTimestamp64Milli(timestamp) - {start_ms:Int64}, {bucket_ms:Int64})
+                intDiv((toUnixTimestamp64Milli(timestamp) - {start_ms:Int64}) * 24, {duration_ms:Int64})
                     AS bucket,
                 grouping(bucket) AS is_total,
                 count(),
@@ -466,8 +468,8 @@ def analytics_traffic(
             """,
             parameters={
                 "start_ms": start_ms,
-                "end_ms": start_ms + bucket_seconds * 24000,
-                "bucket_ms": bucket_seconds * 1000,
+                "end_ms": start_ms + duration_ms,
+                "duration_ms": duration_ms,
                 "source": source,
             },
             settings=_ANALYTICS_READ.copy(),
@@ -482,7 +484,8 @@ def analytics_traffic(
             index, (0, 0, 0, 0, 0, None),
         )
         buckets.append(TrafficBucket(
-            start=start + timedelta(seconds=index * bucket_seconds),
+            # First millisecond assigned to this bucket by the SQL floor division.
+            start=start + timedelta(milliseconds=(index * duration_ms + 23) // 24),
             queries=queries,
             blocked=blocked,
             cache_hits=cache_hits,
@@ -492,7 +495,7 @@ def analytics_traffic(
             latency_p99_ms=percentiles[2] if samples else None,
         ))
     return TrafficReport(
-        start=start, end=end, bucket_seconds=bucket_seconds, buckets=buckets,
+        start=start, end=end, bucket_seconds=duration_ms / 24000, buckets=buckets,
         latency_p50_ms=latency[0] if latency else None,
         latency_p95_ms=latency[1] if latency else None,
         latency_p99_ms=latency[2] if latency else None,
@@ -501,7 +504,7 @@ def analytics_traffic(
 
 @app.get("/api/v1/analytics/dashboard", tags=["Analytics"])
 def analytics_dashboard(hours: Literal["6", "24", "168"] = "24",
-                        until_ms: int | None = None, span: int | None = None) -> dict:
+                        until_ms: int | None = None, span: float | None = None) -> dict:
     """Return the ranked and categorical data used by the DNS dashboard."""
     start, end, custom = _analytics_window(hours, until_ms, span)
     if cluster.uses_master():

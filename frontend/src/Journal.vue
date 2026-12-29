@@ -2,6 +2,7 @@
 import { t, locale } from './locale'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import {preference,remember} from './preferences'
+import RangePicker from './RangePicker.vue'
 import NavIcon from './NavIcon.vue'
 import { downloadCsv } from './download'
 
@@ -69,7 +70,7 @@ const pageSize = ref(20)
 const mode = ref<'live' | 'history'>(props.range ? 'history' : 'live')
 const isHistory = computed(() => props.kind === 'queries' && mode.value === 'history')
 const columns=['Время','Клиент','DNS-запрос','Категория · правило','Ответ DNS','Источник ответа','Задержка']
-const widths=[9,12,21,21,14,15,8]
+const widths=[10,12,21,18,14,15,10]
 const columnKey='columns.'+props.username
 const sizes=ref(preference(columnKey,widths.slice()))
 watch(sizes,value=>remember(columnKey,value),{deep:true})
@@ -116,6 +117,12 @@ let currentRequest: AbortController | undefined
 let filterTimer: number | undefined
 const formatNumber = { format: (value: number) => new Intl.NumberFormat(locale()).format(value) }
 const rangeParams = computed(() => new URLSearchParams(props.range))
+const emit=defineEmits<{dates:[window:{end:number;span:number}]}>()
+const rangeValue=computed(()=>{
+  const end=Date.parse(rangeParams.value.get('end') ?? '')
+  const start=Date.parse(rangeParams.value.get('start') ?? '')
+  return end>start ? {end,span:(end-start)/1000} : null
+})
 const historyInterval = computed(() => {
   const start = new Date(rangeParams.value.get('start') ?? '')
   const end = new Date(rangeParams.value.get('end') ?? '')
@@ -501,6 +508,7 @@ onUnmounted(() => {
             <button type="button" :aria-pressed="!isHistory" @click="setMode('live')">{{ t('Последние') }}</button>
             <button type="button" :aria-pressed="isHistory" @click="setMode('history')">{{ t('История') }}</button>
           </div>
+        <RangePicker v-if="kind==='queries'" :range="rangeValue" :hours="String(Math.min(7,historyDays)*24)" @apply="emit('dates',$event)" />
         <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : t('действий') }}{{ isHistory ? t(' на странице') : '' }}</span></p>
         <button type="button" popovertarget="journal-options"><NavIcon name="columns"/> {{t('Вид и фильтры')}}</button>
         <section class="sheet" id="journal-options" popover @toggle="status=''">
@@ -809,10 +817,10 @@ onUnmounted(() => {
 .col-audit-time,.col-audit-actor { width: 24%; }
 .col-audit-action { width: 34%; }
 .col-audit-status { width: 18%; }
-.col-time { width: 9%; }
+.col-time { width: 10%; }
 .col-client { width: 12%; }
 .col-query { width: 21%; }
-.col-policy { width: 21%; }
+.col-policy { width: 18%; }
 .col-answer { width: 14%; }
 .col-source { width: 15%; }
 .col-latency { width: 8%; }

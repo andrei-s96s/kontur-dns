@@ -1,13 +1,3 @@
-:root[data-theme="marine"] {
-  color-scheme: light;
-  --bg:#f5f7fa; --sidebar:#fff; --panel:#fff; --input:#fff;
-  --hover:#f1f5fa; --line:#e1e6ee; --line-strong:#c1ccda;
-  --text:#172338; --muted:#596982; --accent:#2859d6; --accent-hover:#2046ae;
-  --accent-ink:white; --accent-wash:#edf3ff; --ok:#078466; --latency:#8253ca;
-  --warn:#975500; --error:#cb3f50; --chart-1:#3468eb; --chart-2:#e28113;
-  --chart-3:#d34760; --chart-4:#09957b; --chart-5:#8253ca; --chart-6:#427496;
-  --chart-7:#9b741e; --chart-8:#8c4d77;
-}
 .console, .login-screen {
   --radius:14px; --control-radius:8px;
   --bevel:var(--panel); --bar:transparent; --shine:none;
@@ -160,27 +150,6 @@
 .console .monitor-heading a {font-size:13px}
 .console .monitor-wide .monitor-heading h2 {margin:0; font-size:16px}
 .console .modules a:focus-visible,.console .modules button:focus-visible {outline:2px solid #ffc54a; outline-offset:-3px}
-.login-screen {
-  display:grid; grid-template-rows:auto 1fr; min-height:100dvh; color:var(--text);
-  background:var(--bg);
-}
-.login-header {box-shadow:none}
-.login-tools {display:flex; align-items:center; gap:8px}
-.login-screen .login-card {
-  align-self:center; width:min(416px,calc(100% - 28px)); margin:32px auto max(32px,10vh);
-  border:var(--edge); border-radius:9px; background:var(--panel);
-  box-shadow:0 10px 24px #0c354e29,0 2px 4px #15385630;
-}
-.login-screen .login-card h1 {
-  display:flex; align-items:center; gap:10px; margin:0; padding:14px 24px; border-radius:9px 9px 0 0;
-  background:var(--bar); border-bottom:var(--edge); font:600 20px/1.3 var(--sans); letter-spacing:0
-}
-.login-card h1 svg {color:var(--accent)}
-.login-inner {padding:24px}
-.login-screen .login-form input {box-shadow:none; border-radius:8px; min-height:44px; background:var(--input); border:1px solid var(--line-strong)}
-.login-screen .login-password-toggle {top:0}
-.login-screen .login-submit {color:var(--accent-ink); background:var(--accent); border:0; border-radius:8px; min-height:44px}
-.login-screen .login-submit:hover {filter:brightness(1.08)}
 @media(max-width:1279px) {
   .console .monitor-wide .monitor-heading {margin:0 0 8px; border:var(--edge); border-radius:5px; padding:7px 10px}
   .console .monitor-wide .monitor-heading h2 {font-size:15px}

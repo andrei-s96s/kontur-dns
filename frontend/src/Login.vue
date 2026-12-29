@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SignalField from './SignalField.vue'
+import {version} from '../package.json'
 import ProductSign from './ProductSign.vue'
 import { t } from './locale'
 import { ref } from 'vue'
@@ -82,15 +84,15 @@ async function signIn() {
 
 <template>
   <main class="login-screen">
-    <header class="login-header">
+    <div class="identity">
       <ProductSign>{{ t('Контур DNS') }}</ProductSign>
-      <div class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></div>
-    </header>
-    <section class="login-card" aria-labelledby="login-heading">
+      <SignalField />
+      <div class="identity-caption">{{t('Управление DNS и защита сети')}}</div>
+    </div>
+    <div class="entry">
+      <header class="login-tools"><LanguagePicker /><ThemePicker v-model="theme" /></header>
+      <section class="login-card" aria-labelledby="login-heading">
       <h1 id="login-heading">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>
-        </svg>
         {{ challenge ? t('Подтверждение входа') : t('Вход в панель') }}
       </h1>
       <div class="login-inner">
@@ -139,7 +141,9 @@ async function signIn() {
                   @click="challenge = ''; code = ''; error = ''; recoveryMode = false">{{ t('Вернуться к паролю') }}</button>
         </form>
       </div>
-    </section>
+      </section>
+      <footer>{{t('Контур DNS')}} <span>v{{version}}</span></footer>
+    </div>
   </main>
 </template>
 <style scoped>
@@ -203,4 +207,42 @@ async function signIn() {
 #login-code { font-family: var(--mono); }
 #login-code[inputmode="numeric"] { letter-spacing: .32em; font-size: 20px; }
 .login-error { margin: 0; color: var(--error); font-size: 15px; }
+</style>
+
+<style>
+.login-screen {display:grid;grid-template-columns:53fr 47fr; min-height:100dvh;background:var(--panel)}
+.identity {position:relative;isolation:isolate;overflow:hidden;color:#ddfff3;background:radial-gradient(ellipse at 36% 47%,#0c413f 0%,#08282c 48%,#061c21 79%)}
+.identity::before {content:"";position:absolute;inset:0;background-image:radial-gradient(#a4ebdf42 .8px, transparent 1px);background-size:25px 25px;mask-image:linear-gradient(transparent,#0009 24%,#0009 76%,transparent)}
+.identity .product-sign {position:absolute;left:7%;top:6%;font-size:clamp(21px,2vw,30px);color:#f3fffc;z-index:1}
+.identity img {height:44px;width:44px;border-radius:12px;box-shadow:0 0 0 1px #86f7d64d}
+.signal-art {width:min(102%,82vh);aspect-ratio:1;position:absolute;left:50%;top:50%;transform:translate(-50%,-48%);pointer-events:none}
+.identity-caption {position:absolute;left:7%;bottom:6%;font-size:clamp(14px,1.22vw,21px);letter-spacing:-.036em;font-weight:450}
+.motion-toggle {position:absolute;right:7%;bottom:5%;border:1px solid #9acebf55;color:#b1dfd2;background:#08232875;border-radius:50%;height:40px;width:40px;display:grid;place-items:center}
+.motion-toggle:hover {background:#254b49}
+.motion-toggle:focus-visible {outline-color:#8ff4ce}
+.entry {padding:clamp(20px,4vw,64px);display:grid;grid-template-rows:auto 1fr auto;min-width:0}
+.entry .login-tools {display:flex;gap:12px;justify-content:flex-end;align-items:center}
+.entry .locale-picker {font-size:13px;border-color:transparent;background-color:transparent}
+.entry .login-card {align-self:center;width:min(100%,390px);margin:40px auto 78px}
+.entry h1 {font-size:clamp(30px,2.35vw,42px);font-weight:620;line-height:1.15;letter-spacing:-.05em;margin:0 0 36px}
+.entry .login-form label {font-size:13px;font-weight:550}
+.entry .login-form input {border-color:var(--line-strong);background-color:var(--input);border-radius:10px;min-height:52px}
+.entry .login-submit {border:0;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-size:15px;font-weight:600;gap:10px}
+.entry .login-submit svg {transition:transform .17s ease}
+.entry .login-submit:hover svg {transform:translateX(3px)}
+.entry footer {font-size:12px;text-align:center;color:var(--muted)}
+.entry footer span {font-family:var(--mono);padding-left:6px}
+.login-caption {font-size:14px; margin-bottom:24px;color:var(--muted)}
+@media(max-width:800px) {
+  .login-screen {grid-template-columns:1fr;grid-template-rows:clamp(138px,25svh,225px) 1fr}
+  .identity .product-sign {top:50%;transform:translateY(-50%);left:6%;font-size:21px}
+  .identity .product-sign img {height:34px;width:34px}
+  .identity-caption {display:none}
+  .signal-art {width:min(85%,420px);left:87%;top:52%;opacity:.7}
+  .motion-toggle {right:12px; bottom:10px}
+  .entry {padding:16px 7% 22px}
+  .entry .login-card {margin:16px auto 32px}
+  .entry h1 {margin-bottom:24px;font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){.entry .login-submit svg {transition:none}}
 </style>

@@ -35,165 +35,6 @@
   --control-radius: 7px;
 }
 
-:root[data-theme="light"] {
-  color-scheme: light;
-  --bg: #f1f3ee;
-  --sidebar: #f8faf6;
-  --panel: #fff;
-  --input: #f5f5f0;
-  --hover: #e9eee8;
-  --line: #d8e0d7;
-  --line-strong: #748174;
-  --text: #202720;
-  --muted: #536254;
-  --accent: #17683e;
-  --accent-hover: #0e5631;
-  --accent-ink: #fff;
-  --accent-wash: #e1eee4;
-  --ok: #17734b;
-  --latency: #9e4f16;
-  --warn: #805623;
-  --error: #a53530;
-  --chart-1: #17683e;
-  --chart-2: #aa641b;
-  --chart-3: #ae4a42;
-  --chart-4: #137b5c;
-  --chart-5: #397c78;
-  --chart-6: #607469;
-  --chart-7: #70782e;
-  --chart-8: #667365;
-}
-
-:root[data-theme="black-red"] {
-  color-scheme: dark;
-  --bg: #09090b;
-  --sidebar: #0e0e10;
-  --panel: #151517;
-  --input: #0c0c0e;
-  --hover: #242121;
-  --line: #302a2a;
-  --line-strong: #716565;
-  --text: #f4eeee;
-  --muted: #bdb0b0;
-  --accent: #f46969;
-  --accent-hover: #ff8585;
-  --accent-ink: #1d0707;
-  --accent-wash: #351a1a;
-  --ok: #8ed6ac;
-  --latency: #e7b77e;
-  --warn: #f1c685;
-  --error: #ffb09a;
-  --chart-1: #f46969;
-  --chart-2: #e7b77e;
-  --chart-3: #ee9e8c;
-  --chart-4: #b3bfc0;
-  --chart-5: #88b9b0;
-  --chart-6: #d0bd9c;
-  --chart-7: #cb9f9d;
-  --chart-8: #aab0be;
-}
-:root[data-theme="black-red"] ::selection { background: #6b2929; color: var(--text); }
-:root[data-theme="black-red"] :is(input, textarea) { caret-color: var(--accent); }
-
-:root[data-theme="white-red"] {
-  color-scheme: light;
-  --bg: #faf5f5;
-  --sidebar: #ffffff;
-  --panel: #ffffff;
-  --input: #fbf5f6;
-  --hover: #f4e8ea;
-  --line: #e8d7da;
-  --line-strong: #91757b;
-  --text: #342127;
-  --muted: #694b54;
-  --accent: #a22439;
-  --accent-hover: #85192e;
-  --accent-ink: #ffffff;
-  --accent-wash: #f8e1e6;
-  --ok: #196849;
-  --latency: #934515;
-  --warn: #82561e;
-  --error: #922738;
-  --chart-1: #a22439;
-  --chart-2: #9b541c;
-  --chart-3: #773b69;
-  --chart-4: #277468;
-  --chart-5: #3d638c;
-  --chart-6: #655963;
-  --chart-7: #646b20;
-  --chart-8: #785240;
-}
-
-:root[data-theme="dark-blue"] {
-  color-scheme: dark;
-  --bg: #0d1626;
-  --sidebar: #131f32;
-  --panel: #17253b;
-  --input: #101c30;
-  --hover: #223651;
-  --line: #334966;
-  --line-strong: #7389a5;
-  --text: #e9f2ff;
-  --muted: #b2c4de;
-  --accent: #94c5ff;
-  --accent-hover: #b2d6ff;
-  --accent-ink: #10213a;
-  --accent-wash: #223e61;
-  --ok: #8fdbbc;
-  --latency: #f2bb81;
-  --warn: #f4cc83;
-  --error: #ffaaa9;
-  --chart-1: #94c5ff;
-  --chart-2: #f2bb81;
-  --chart-3: #ffaaa9;
-  --chart-4: #83d6bb;
-  --chart-5: #bca8f4;
-  --chart-6: #82c8d2;
-  --chart-7: #d4cb8d;
-  --chart-8: #a7b8d2;
-}
-
-:root[data-theme="light-blue"] {
-  color-scheme: light;
-  --bg: #eef4fc;
-  --sidebar: #f7faff;
-  --panel: #ffffff;
-  --input: #f0f5fc;
-  --hover: #e5eefb;
-  --line: #d3dfef;
-  --line-strong: #6e829d;
-  --text: #1b2b43;
-  --muted: #465c7a;
-  --accent: #205eaa;
-  --accent-hover: #164a8d;
-  --accent-ink: #ffffff;
-  --accent-wash: #dfebfa;
-  --ok: #176848;
-  --latency: #934515;
-  --warn: #80531d;
-  --error: #a22d3c;
-  --chart-1: #205eaa;
-  --chart-2: #9b541c;
-  --chart-3: #a22d3c;
-  --chart-4: #187672;
-  --chart-5: #7856a1;
-  --chart-6: #3f728d;
-  --chart-7: #676e22;
-  --chart-8: #586b85;
-}
-
-:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) ::selection {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) :is(input, textarea) {
-  caret-color: var(--accent);
-}
-:root:is([data-theme="white-red"], [data-theme="dark-blue"], [data-theme="light-blue"]) ::placeholder {
-  color: var(--muted);
-  opacity: 1;
-}
-
 * { box-sizing: border-box; }
 body { margin: 0; }
 a { color: var(--accent); text-underline-offset: 4px; }
@@ -352,7 +193,7 @@ dd { margin: 4px 0 0; font-variant-numeric: tabular-nums; }
 .traffic-lines path:not(.traffic-fill) { fill: none; stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .traffic-total { stroke: var(--accent); }
 .traffic-blocked { stroke: var(--error); }
-:root[data-theme="black-red"] .traffic-blocked { stroke-dasharray: 5 4; }
+
 .traffic-fill { fill: url(#traffic-fill); }
 .interval-target { position: relative; min-width: 0; transition: background-color .18s ease; }
 .interval-target::after { content: ''; position: absolute; inset-block: 0; left: 50%; border-left: 1px solid color-mix(in srgb, var(--accent) 62%, transparent); opacity: 0; pointer-events: none; }
@@ -799,16 +640,7 @@ button, select { min-height: 38px; }
 .latency-slot:is(:hover, :focus-within, .is-highlighted) i { opacity: 1; transform: translate(-50%, 50%) scale(1.5); }
 
 /* Ink console. Retain the previous six palettes for existing installations. */
-:root[data-theme="ink"] {
-  --bg: #090e1c; --sidebar: #0d1424; --panel: #121a2c; --input: #0c1426;
-  --hover: #1b2740; --line: #26324b; --line-strong: #53617f;
-  --text: #f2f5ff; --muted: #a8b5d1; --accent: #ae9cff; --accent-ink: #160d32;
-  --accent-wash: #292447; --accent-hover: #c2b7ff;
-  --ok: #63e6bf; --warn: #ffcb76; --error: #ff8a9f; --latency: #5fdaef;
-  --chart-1: var(--accent); --chart-2: var(--latency); --chart-3: var(--error);
-  --chart-4: var(--ok); --chart-5: var(--warn); --chart-6: #7cafff;
-  --chart-7: #f4a8fd; --chart-8: #a8b5d1;
-}
+
 .console {
   --radius: 16px;
   --control-radius: 9px;
