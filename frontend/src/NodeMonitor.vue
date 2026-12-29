@@ -3,7 +3,7 @@ import { t, locale } from './locale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 
 type Metric = 'qps' | 'errors' | 'cpu' | 'memory'
-type Sample = {at:number; running?:number; queued:number; pending?:number; spool_limit?:number; oldest_batch?:number; disk?:number; free?:number; dropped?:number; questions?:number; servfail?:number} & Partial<Record<Metric, number>>
+type Sample = {uptime?:number; at:number; running?:number; queued:number; pending?:number; spool_limit?:number; oldest_batch?:number; disk?:number; free?:number; dropped?:number; questions?:number; servfail?:number} & Partial<Record<Metric, number>>
 interface NodeInfo {
   id:string; name?:string; role:string; ip?:string; version?:string; protocol?:number; seen?:number
   applied?:string; local?:string; source?:string; destination?:string; database?:string
@@ -35,6 +35,22 @@ const synced = (n:NodeInfo) => recent(n) && !!master.value?.applied && n.source 
 const format = (v?:number, digits=2) => v == null ? '—' : v.toLocaleString(locale(), {maximumFractionDigits:digits})
 const time = (v?:number) => v ? new Date(v*1000).toLocaleTimeString(locale()) : '—'
 const date = (v?:number) => v ? new Date(v*1000).toLocaleString(locale()) : '—'
+function uptime(n:NodeInfo) {
+  const seconds=current(n)?.uptime
+  if(seconds==null)return '—'
+  return [Math.floor(seconds/86400)+t(' дн.'),Math.floor(seconds/3600)%24+t(' ч'),Math.floor(seconds/60)%60+t(' мин')].join(' ')
+}
+function changes(n:NodeInfo) {
+  const rows:{at:number;label:string}[]=[]
+  n.samples.forEach((s,i)=>{
+    const last=n.samples[i-1]
+    if(!last)return
+    if(s.at-last.at>45)rows.push({at:last.at+45,label:t('Нет данных')})
+    if(s.at-last.at>45 || s.running!==last.running || (s.uptime??Infinity)<(last.uptime??0))
+      rows.push({at:s.at,label:(s.uptime??Infinity)<(last.uptime??0)?t('Перезапуск узла'):s.running?t('DNS работает'):t('DNS недоступен')})
+  })
+  return rows.reverse()
+}
 const ago = (v?:number) => !v ? t('Нет данных') : now.value-v < 60 ? Math.max(0,now.value-v)+t(' с назад') : date(v)
 function batchAge(timestamp: number) {
   const seconds = Math.max(0, now.value - timestamp)
@@ -140,6 +156,17 @@ defineExpose({refresh})
   <div class="monitor">
     <p v-if="error || data?.degraded" class="notice panel" role="alert">{{ error ? t('Нет свежих данных мониторинга. Повторяем запрос каждые 10 секунд.') : t('Мастер недоступен. Показаны только данные этого узла.') }}</p>
     <template v-if="data">
+      <section v-if="master && nodes.some(n=>n.role==='replica')" class="panel topology">
+        <h2>{{t('Синхронизация')}}</h2>
+        <div v-for="peer in nodes.filter(n=>n.role==='replica')" :key="peer.id" class="connection">
+          <div><small>{{role(master)}}</small><strong>{{title(master)}}</strong><code>{{master.ip}}</code></div>
+          <div class="connection-path" :class="recent(master)&&synced(peer)?'good':'warn'">
+            {{recent(master)&&synced(peer)?t('Ревизии совпадают'):t('Нет подтверждения')}}<i aria-hidden="true"></i>
+            <small>{{t('Последняя связь')}} · {{ago(peer.seen)}}</small>
+          </div>
+          <div><small>{{role(peer)}}</small><strong>{{title(peer)}}</strong><code>{{peer.ip}}</code></div>
+        </div>
+      </section>
       <section class="panel load">
         <header>
           <h2>{{ t('Нагрузка на DNS') }}</h2>
@@ -191,6 +218,13 @@ defineExpose({refresh})
             <div><dt>SERVFAIL</dt><dd>{{format(current(n)?.servfail)}}</dd></div>
             <div><dt>{{ t('Потери событий с запуска') }}</dt><dd>{{format(current(n)?.dropped)}}</dd></div>
           </dl>
+          <p>{{t('Время работы узла')}} · {{uptime(n)}}</p>
+          <details>
+            <summary>{{t('История состояния за час')}}</summary>
+            <p v-if="n.samples.length<2">{{t('Нет данных')}}</p>
+            <p v-else-if="!changes(n).length">{{t('За время наблюдения изменений нет')}}</p>
+            <p v-for="entry in changes(n)" :key="entry.at">{{time(entry.at)}} · {{entry.label}}</p>
+          </details>
           <p class="path">{{ route(n) }}</p>
           <p :class="{warn:(current(n)?.queued ?? 0) >= (current(n)?.spool_limit ?? 64) * 0.75 || n.destination === 'paused'}">
             {{ t('Пакетов на диске') }} · {{ format(current(n)?.queued, 0) }}
@@ -216,6 +250,15 @@ defineExpose({refresh})
   </div>
 </template>
 <style scoped>
+.topology {grid-column:1/-1}
+.connection {display:grid;grid-template-columns:1fr 1.6fr 1fr;align-items:center;gap:18px;margin-top:16px}
+.connection>div {display:grid; gap:5px;min-width:0;overflow-wrap:anywhere}
+.connection-path {text-align:center;font-size:13px}
+.connection-path i {width:100%;margin:3px 0;border-radius:0;height:2px;background:currentColor;position:relative}
+.connection-path i::after {content:"";position:absolute;right:0;top:-3px;width:6px;height:6px;border-top:2px solid;border-right:2px solid;transform:rotate(45deg)}
+.connection>div:last-child {text-align:right}
+@media(max-width:580px){.connection{grid-template-columns:1fr 1fr;gap:10px}.connection-path{grid-column:1/-1;grid-row:2}}
+
 .monitor {display:grid;gap:18px;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-bottom:18px}
 .panel {min-width:0}
 header,.filters,.switches,footer,.axis {display:flex;align-items:center;gap:10px;flex-wrap:wrap}

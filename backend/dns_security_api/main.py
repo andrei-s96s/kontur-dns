@@ -416,19 +416,32 @@ _ANALYTICS_READ = {
 }
 
 
+def _analytics_window(hours, until_ms=None, span=None):
+    """Bound custom reports to 24 equal buckets and seven days of data."""
+    now = datetime.now(UTC)
+    if span is None and until_ms is None:
+        return now - timedelta(hours=int(hours)), now, {}
+    if (type(span) is not int or not 24 <= span <= 604800 or span % 24
+            or type(until_ms) is not int
+            or not span * 1000 <= until_ms <= int(now.timestamp() * 1000) + 60000):
+        raise HTTPException(status_code=422, detail="invalid_analytics_window")
+    end = datetime.fromtimestamp(until_ms / 1000, UTC)
+    return end - timedelta(seconds=span), end, {"until_ms": until_ms, "span": span}
+
+
 @app.get("/api/v1/analytics/traffic", tags=["Analytics"])
 def analytics_traffic(
     hours: Literal["6", "24", "168"] = "24",
     source: Literal["all", "powerdns"] = "all",
+    until_ms: int | None = None, span: int | None = None,
 ) -> TrafficReport:
     """Return DNS activity in UTC buckets, including intervals with no events."""
+    start, end, custom = _analytics_window(hours, until_ms, span)
     if cluster.uses_master():
-        return TrafficReport.model_validate(cluster.query_master("traffic", hours=hours))
+        return TrafficReport.model_validate(cluster.query_master("traffic", hours=hours, **custom))
     if not storage.CONFIG.exists():
         raise HTTPException(status_code=503, detail="analytics_unavailable: ClickHouse is not configured")
-    end = datetime.now(UTC)
-    start = end - timedelta(hours=int(hours))
-    bucket_seconds = int(hours) * 3600 // 24
+    bucket_seconds = (span or int(hours) * 3600) // 24
     start_ms = int(start.timestamp() * 1000)
     try:
         rows = storage.client().query(
@@ -453,7 +466,7 @@ def analytics_traffic(
             """,
             parameters={
                 "start_ms": start_ms,
-                "end_ms": start_ms + int(hours) * 3600 * 1000,
+                "end_ms": start_ms + bucket_seconds * 24000,
                 "bucket_ms": bucket_seconds * 1000,
                 "source": source,
             },
@@ -487,14 +500,14 @@ def analytics_traffic(
 
 
 @app.get("/api/v1/analytics/dashboard", tags=["Analytics"])
-def analytics_dashboard(hours: Literal["6", "24", "168"] = "24") -> dict:
+def analytics_dashboard(hours: Literal["6", "24", "168"] = "24",
+                        until_ms: int | None = None, span: int | None = None) -> dict:
     """Return the ranked and categorical data used by the DNS dashboard."""
+    start, end, custom = _analytics_window(hours, until_ms, span)
     if cluster.uses_master():
-        return cluster.query_master("dashboard", hours=hours)
+        return cluster.query_master("dashboard", hours=hours, **custom)
     if not storage.CONFIG.exists():
         raise HTTPException(status_code=503, detail="analytics_unavailable")
-    end = datetime.now(UTC)
-    start = end - timedelta(hours=int(hours))
     parameters = {
         "start_ms": int(start.timestamp() * 1000),
         "end_ms": int(end.timestamp() * 1000),

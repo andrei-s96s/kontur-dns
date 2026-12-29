@@ -1,3 +1,9 @@
+import Feedback from './Feedback.vue'
+import {ask,notify} from './feedback'
+import RangePicker from './RangePicker.vue'
+import { preference, remember } from './preferences'
+import NoticeCenter from './NoticeCenter.vue'
+import { version } from '../package.json'
 import './forms.css'
 import { matchesDraft } from './draft'
 import ProductSign from './ProductSign.vue'
@@ -317,11 +323,13 @@ export default defineComponent({
     Alerts: defineAsyncComponent({ loader: () => import('./Alerts.vue'), ...asyncPanel }),
     AdZoneDiscovery: defineAsyncComponent({ loader: () => import('./AdZoneDiscovery.vue'), ...asyncPanel }),
     ForwardingCheck: defineAsyncComponent({ loader: () => import('./ForwardingCheck.vue'), ...asyncPanel }),
-    NavIcon,
+    NavIcon, NoticeCenter, RangePicker, Feedback,
   },
   data: () => ({
     api,
-    sections,
+    sections, version,
+    compactRail: preference('compact',false),
+    favorites: [] as string[],
     section: sectionFromLocation(),
     activeLocation: window.location.pathname + window.location.search + window.location.hash,
     queryRange: queryRangeFromLocation(),
@@ -409,6 +417,12 @@ export default defineComponent({
     logFilter: '',
     blockedPage: window.location.pathname === '/blocked',
     hours: '24',
+    fixedRange: null as null | {end:number;span:number},
+    comparing: false,
+    previous: null as TrafficReport | null,
+    compareFailed: false,
+    dragStart: -1, dragEnd: -1,
+    expanded: false,
     loading: false,
     message: '',
     report: null as TrafficReport | null,
@@ -428,6 +442,9 @@ export default defineComponent({
     saving: false,
   }),
   computed: {
+    pinned() {
+      return this.allGroups.flatMap(group => group.items).filter(item => this.favorites.includes(item.id))
+    },
     language() { return language.value },
     currentGroup() {
       return this.allGroups.find(group => group.items.some(item => item.id === this.section))
@@ -563,6 +580,14 @@ export default defineComponent({
         return (index ? 'L' : 'M') + x + ' ' + y
       }).join(' ')
     },
+    comparison() {
+      if (!this.previous) return []
+      const rows=this.previous.buckets
+      const previousCount=rows.reduce((sum,row)=>sum+row.queries,0)
+      const previousBlocked=rows.reduce((sum,row)=>sum+row.blocked,0)
+      const delta=(a:number,b:number)=>b ? ((a-b)>0?'+':'')+this.number(Number(((a-b)*100/b).toFixed(1)))+'%' : this.number(a)+' / 0'
+      return [t('Запросы')+' '+delta(this.totals.queries,previousCount), t('Блокировки')+' '+delta(this.totals.blocked,previousBlocked)]
+    },
     totals() {
       const buckets = this.report?.buckets ?? []
       return {
@@ -650,6 +675,12 @@ export default defineComponent({
         if (!this.blockedPage) document.title = title + ' · ' + t('Контур DNS')
       },
     },
+    currentUsername(name: string) {
+      this.favorites = preference('favorites.' + name, [] as string[])
+      this.foldedGroups = preference('groups.' + name, [] as string[])
+      this.revealSection()
+    },
+    compactRail(value: boolean) { remember('compact',value) },
     section() {
       this.revealSection()
       this.loadPageData()
@@ -673,6 +704,7 @@ export default defineComponent({
   },
   beforeUnmount() {
     window.matchMedia('(min-width: 1120px)').removeEventListener('change', this.resizeNav)
+    window.removeEventListener('mouseup',this.finishZoom)
     this.analyticsController?.abort()
     window.removeEventListener('popstate', this.onNavigate)
     window.removeEventListener('beforeunload', this.warnDraft)
@@ -748,6 +780,7 @@ export default defineComponent({
         || event.defaultPrevented || document.querySelector('dialog[open]')) return
       event.preventDefault()
       if (!this.wideNav) this.menuOpen = true
+      else this.compactRail = false
       this.$nextTick(() => {
         const search = this.$refs.sectionSearch as HTMLInputElement
         search.focus()
@@ -767,10 +800,15 @@ export default defineComponent({
       const links = (this.$refs.navigation as HTMLElement | undefined)?.querySelectorAll<HTMLAnchorElement>('a')
       Array.from(links ?? []).find(link => link.getClientRects().length)?.click()
     },
+    toggleFavorite(id: string) {
+      this.favorites = this.favorites.includes(id) ? this.favorites.filter(x=>x!==id) : [...this.favorites,id]
+      remember('favorites.' + this.currentUsername,this.favorites)
+    },
     toggleGroup(id: string) {
       this.foldedGroups = this.foldedGroups.includes(id)
         ? this.foldedGroups.filter(group => group !== id)
         : [...this.foldedGroups, id]
+      remember('groups.' + this.currentUsername,this.foldedGroups)
     },
     revealSection() {
       this.menuQuery = ''
@@ -842,6 +880,7 @@ export default defineComponent({
       if (url.origin !== window.location.origin || !sections.some(item => sectionPath(item.id) === (url.pathname.replace(/\/$/, '') || '/'))) return
       if (url.pathname === window.location.pathname && url.hash.startsWith('#guide-')) return
       event.preventDefault()
+      anchor.closest<HTMLElement>('[popover]')?.hidePopover()
       const next = url.pathname + url.search + url.hash
       if (next !== window.location.pathname + window.location.search + window.location.hash) {
         if (!confirmNavigation()) return
@@ -868,9 +907,9 @@ export default defineComponent({
       event.preventDefault()
       event.returnValue = true
     },
-    resetDraft() {
+    async resetDraft() {
       if (!this.savedDns || this.savingDns || !this.canWrite) return
-      if (!window.confirm(t('Отменить все несохранённые изменения DNS?'))) return
+      if (!await ask(t('Отменить все несохранённые изменения DNS?'))) return
       this.setSnapshot(structuredClone(this.savedDns))
       this.dnsError = this.dnsMessage = this.previewError = ''
       this.previewResult = null
@@ -1409,7 +1448,7 @@ export default defineComponent({
       document.querySelector('.role-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     },
     async deleteRole(role: AccessRole) {
-      if (!this.canManageRoles || role.system || this.accessSaving || !window.confirm(`Удалить роль «${role.name}»? Её больше нельзя будет назначить пользователям.`)) return
+      if (!this.canManageRoles || role.system || this.accessSaving || !await ask(`Удалить роль «${role.name}»? Её больше нельзя будет назначить пользователям.`)) return
       this.accessError = ''
       this.accessSaving = true
       try {
@@ -1517,7 +1556,7 @@ export default defineComponent({
       await this.patchUser(user, { ...draft })
     },
     async deleteUser(user: { id: string; username: string; role: string; bootstrap?: boolean }) {
-      if (!this.canEditUser(user) || this.usersSaving || user.bootstrap || !window.confirm(`Удалить пользователя «${user.username}»? Эта учётная запись потеряет доступ к панели.`)) return
+      if (!this.canEditUser(user) || this.usersSaving || user.bootstrap || !await ask(`Удалить пользователя «${user.username}»? Эта учётная запись потеряет доступ к панели.`)) return
       this.userError = ''
       this.userMessage = ''
       this.usersSaving = true
@@ -1598,6 +1637,7 @@ export default defineComponent({
           }
           if (this.runtime?.revision === this.setupRevision && this.runtime.state === 'running') {
             this.dnsMessage = 'Настройки применены.'
+            notify(t(this.dnsMessage))
             return
           }
           await new Promise(resolve => setTimeout(resolve, 500))
@@ -1713,6 +1753,31 @@ export default defineComponent({
       if (rcode === 'NXDOMAIN' || rcode === 'REFUSED') return 'rcode-warning'
       return 'rcode-other'
     },
+    chooseRange(value: {end:number;span:number} | null) {
+      this.fixedRange=value
+      this.report=null
+      this.dashboardStats=null
+      void this.load()
+    },
+    startZoom(index:number,event:MouseEvent) {
+      if(event.button!==0 || event.ctrlKey || event.metaKey || this.loading)return
+      this.dragStart=this.dragEnd=index
+      window.addEventListener('mouseup',this.finishZoom,{once:true})
+    },
+    finishZoom() {
+      const from=Math.min(this.dragStart,this.dragEnd), to=Math.max(this.dragStart,this.dragEnd)
+      this.dragStart=this.dragEnd=-1
+      if(!this.report || from<0 || from===to || this.section!=='overview')return
+      const bucket=this.report.bucket_seconds
+      const span=Math.ceil((to-from+1)*bucket/24)*24
+      this.chooseRange({end:Date.parse(this.report.buckets[to].start)+bucket*1000,span})
+    },
+    async toggleChart() {
+      const chart=this.$refs.trafficChart as HTMLElement
+      if(document.fullscreenElement) await document.exitFullscreen()
+      else if(document.fullscreenEnabled) await chart.requestFullscreen().catch(()=>{this.expanded=true})
+      else this.expanded=!this.expanded
+    },
     async load() {
       if (!this.canReadAnalytics) return
       this.analyticsController?.abort()
@@ -1720,6 +1785,9 @@ export default defineComponent({
       this.analyticsController = controller
       const request = ++this.dashboardRequest
       const hours = this.hours
+      const custom=this.fixedRange ? '&until_ms='+this.fixedRange.end+'&span='+this.fixedRange.span : ''
+      this.previous=null
+      this.compareFailed=false
       if (hours !== this.dashboardHours) this.dashboardStats = null
       if (hours !== this.reportHours) this.report = null
       this.loading = true
@@ -1729,11 +1797,21 @@ export default defineComponent({
       this.selectedBucket = null
       const current = () => request === this.dashboardRequest && !controller.signal.aborted
       const traffic = analyticsRequest<TrafficReport>(
-        `${api}/api/v1/analytics/traffic?hours=${hours}&source=powerdns`, controller.signal,
-      ).then(report => {
+        `${api}/api/v1/analytics/traffic?hours=${hours}&source=powerdns${custom}`, controller.signal,
+      ).then(async report => {
         if (!current()) return
         this.reportHours = hours
         this.report = report
+        if(this.comparing) {
+          const until=Date.parse(report.start)
+          const span=report.bucket_seconds*report.buckets.length
+          try {
+            const before=await analyticsRequest<TrafficReport>(
+              api+'/api/v1/analytics/traffic?source=powerdns&hours='+hours+'&until_ms='+until+'&span='+span,controller.signal)
+            if(current() && Math.abs(Date.parse(before.end)-until)<1000) this.previous=before
+            else if(current()) this.compareFailed=true
+          } catch { if(current()) this.compareFailed=true }
+        }
       }).catch(error => {
         if (!current()) return
         if (['401', '403'].includes(error.message)) this.report = null
@@ -1743,7 +1821,7 @@ export default defineComponent({
           : 'Не удалось загрузить аналитику.'
       })
       const dashboard = analyticsRequest<DashboardStats>(
-        `${api}/api/v1/analytics/dashboard?hours=${hours}`, controller.signal,
+        `${api}/api/v1/analytics/dashboard?hours=${hours}${custom}`, controller.signal,
       ).then(stats => {
         if (!current()) return
         this.dashboardHours = hours

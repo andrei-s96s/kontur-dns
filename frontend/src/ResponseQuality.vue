@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { language, locale, t } from './locale'
 
-const props = defineProps<{ hours: string; link: (code: string) => string | undefined; rows?: { name: string; count: number }[] }>()
+const props = defineProps<{ rangeLabel?:string; hours: string; link: (code: string) => string | undefined; rows?: { name: string; count: number }[] }>()
 const copy = computed(() => language.value === 'en' ? {
   title: 'Response quality', close: 'Close', codes: ['Server failure', 'Request declined', 'Name does not exist'],
   note: 'REFUSED and NXDOMAIN can be expected responses. A dash means the code was not reported.',
@@ -22,7 +22,7 @@ function amount(code: string) {
 <template>
   <button type="button" class="quality-trigger" popovertarget="response-quality-popover">{{ copy.title }}</button>
   <section id="response-quality-popover" popover class="panel response-quality" aria-labelledby="response-quality-heading">
-    <div class="panel-heading"><h2 id="response-quality-heading">{{ copy.title }}</h2><span>{{ period }}</span></div>
+    <div class="panel-heading"><h2 id="response-quality-heading">{{ copy.title }}</h2><span>{{ rangeLabel || period }}</span></div>
     <dl>
       <div v-for="(code, i) in codes" :key="code">
         <dt><code>{{ code }}</code><span>{{ copy.codes[i] }}</span></dt>

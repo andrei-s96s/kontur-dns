@@ -254,9 +254,10 @@ def analytics(action, body):
         return jsonable_encoder(journals.history_result(journals.JournalHistory.model_validate(body["page"])))
     if body["hours"] not in ("6", "24", "168"):
         raise ValueError()
+    window = {key: body[key] for key in ("until_ms", "span") if key in body}
     if action == "traffic":
-        return jsonable_encoder(main.analytics_traffic(body["hours"], "powerdns"))
-    return jsonable_encoder(main.analytics_dashboard(body["hours"]))
+        return jsonable_encoder(main.analytics_traffic(body["hours"], "powerdns", **window))
+    return jsonable_encoder(main.analytics_dashboard(body["hours"], **window))
 
 
 def query_master(action, **body):

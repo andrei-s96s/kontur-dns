@@ -94,13 +94,17 @@ def counters():
                    disk=round(100 * disk.used / disk.total, 1), free=disk.free)
     except (OSError, IndexError, KeyError, ValueError, ZeroDivisionError):
         pass
+    try:
+        row["uptime"] = int(float(Path("/proc/uptime").read_text().split()[0]))
+    except (OSError, IndexError, ValueError):
+        pass
     return row
 
 
 def sample(node, metrics, queued, now=None):
     now = int(time()) if now is None else now
     row = {key: max(0, int(metrics[key])) for key in
-           ("questions", "servfail", "running", "ticks", "idle", "free", "dropped", "pending", "spool_limit", "oldest_batch") if key in metrics}
+           ("questions", "servfail", "running", "ticks", "idle", "free", "dropped", "pending", "spool_limit", "oldest_batch", "uptime") if key in metrics}
     for key in ("disk", "memory"):
         if key in metrics:
             row[key] = min(100, max(0, round(float(metrics[key]), 1)))

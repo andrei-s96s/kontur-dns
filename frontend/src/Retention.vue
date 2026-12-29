@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {ask} from './feedback'
 import { t } from './locale'
 import { onMounted, ref } from 'vue'
 
@@ -11,7 +12,7 @@ const message = ref('')
 async function update(save = false) {
   if (busy.value) return
   const shorten = save && current.value !== undefined && days.value !== undefined && days.value < current.value
-  if (shorten && !window.confirm(`Сократить срок с ${current.value} до ${days.value} дн.? ClickHouse безвозвратно удалит события старше нового срока.`)) return
+  if (shorten && !await ask(`Сократить срок с ${current.value} до ${days.value} дн.? ClickHouse безвозвратно удалит события старше нового срока.`)) return
   busy.value = true
   message.value = ''
   try {

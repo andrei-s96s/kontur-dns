@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import {preference,remember} from './preferences'
+import NavIcon from './NavIcon.vue'
 import { downloadCsv } from './download'
 
 const compact = ref(true)
-const props = defineProps<{ kind: 'queries' | 'audit'; canRead: boolean; canWrite?: boolean; range: string }>()
+const props = defineProps<{ username:string; kind: 'queries' | 'audit'; canRead: boolean; canWrite?: boolean; range: string }>()
 interface Answer { name: string; type: string | number; data: string; ttl: number | null }
 interface Entry {
   event_id?: string
@@ -66,6 +68,41 @@ const page = ref(1)
 const pageSize = ref(20)
 const mode = ref<'live' | 'history'>(props.range ? 'history' : 'live')
 const isHistory = computed(() => props.kind === 'queries' && mode.value === 'history')
+const columns=['Время','Клиент','DNS-запрос','Категория · правило','Ответ DNS','Источник ответа','Задержка']
+const widths=[9,12,21,21,14,15,8]
+const columnKey='columns.'+props.username
+const sizes=ref(preference(columnKey,widths.slice()))
+watch(sizes,value=>remember(columnKey,value),{deep:true})
+type Preset={name:string;query:string;conditions:Condition[]}
+const key=computed(()=>'filters.'+props.username+'.'+props.kind+'.'+mode.value)
+const saved=ref(preference<Preset[]>(key.value,[]))
+watch(key,value=>saved.value=preference<Preset[]>(value,[]))
+const filterName=ref('')
+const status=ref('')
+function saveFilter(){
+  const name=filterName.value.trim()
+  if(!name)return
+  const value={name,query:search.value,conditions:conditions.value.map(c=>({...c}))}
+  const updated=[value,...saved.value.filter(x=>x.name!==name)].slice(0,20)
+  if(!remember(key.value,updated)){status.value=t('Не удалось сохранить');return}
+  saved.value=updated
+  filterName.value=''
+  status.value=t('Сохранено')
+}
+function restoreFilter(preset:Preset){
+  search.value=preset.query
+  conditions.value=preset.conditions.map(c=>({...c,id:nextCondition++}))
+  document.getElementById('journal-options')?.hidePopover()
+}
+function removeFilter(preset:Preset){
+  const updated=saved.value.filter(x=>x!==preset)
+  if(remember(key.value,updated))saved.value=updated
+}
+const copied=ref('')
+async function copyValue(value:string){
+  try{await navigator.clipboard.writeText(value);copied.value=t('Скопировано')+' · '+value}
+  catch{copied.value=t('Не удалось скопировать')}
+}
 const paused = ref(false)
 const updatedAt = ref('')
 const historyDays = ref(90)
@@ -465,6 +502,22 @@ onUnmounted(() => {
             <button type="button" :aria-pressed="isHistory" @click="setMode('history')">{{ t('История') }}</button>
           </div>
         <p class="journal-result-count">{{ formatNumber.format(lines.length) }} <span>{{ kind === 'queries' ? t('запросов') : t('действий') }}{{ isHistory ? t(' на странице') : '' }}</span></p>
+        <button type="button" popovertarget="journal-options"><NavIcon name="columns"/> {{t('Вид и фильтры')}}</button>
+        <section class="sheet" id="journal-options" popover @toggle="status=''">
+          <h3>{{t('Сохранённые фильтры')}}</h3>
+          <small>{{t('Условия и поиск сохраняются в этом браузере.')}}</small>
+          <div v-for="preset in saved" :key="preset.name" class="preset"><button @click="restoreFilter(preset)">{{preset.name}}</button><button :aria-label="t('Удалить')+' '+preset.name" @click="removeFilter(preset)"><NavIcon name="close"/></button></div>
+          <form @submit.prevent="saveFilter" class="preset"><input v-model="filterName" required maxlength="48" :aria-label="t('Название фильтра')" :placeholder="t('Название фильтра')"><button :disabled="!filterName.trim()">{{t('Сохранить')}}</button></form>
+          <small role="status">{{status}}</small>
+          <template v-if="kind==='queries'">
+            <h3>{{t('Столбцы')}}</h3>
+            <label v-for="(name,i) in columns" :key="name" class="column-option">
+              <input type="checkbox" :aria-label="t(name)" :checked="sizes[i]>0" :disabled="i===2" @change="sizes[i]=sizes[i]?0:widths[i]">
+              {{t(name)}} <input type="range" min="7" max="36" :aria-label="t('Ширина')+' '+t(name)" v-model.number="sizes[i]" :disabled="!sizes[i]">
+            </label>
+            <button @click="sizes=widths.slice()">{{t('Сбросить')}}</button>
+          </template>
+        </section>
         <button type="button" :aria-pressed="compact" @click="compact = !compact">{{ t('Компактные строки') }}</button>
       </div>
       <div class="event-tools">
@@ -534,10 +587,9 @@ onUnmounted(() => {
       <div v-if="kind === 'queries' || (!failed && enabled && visible.length)" class="journal-scroll"
           :class="{ 'journal-scroll-stable': kind === 'queries' }" tabindex="0"
           role="region" :aria-label="kind === 'queries' ? t('Таблица DNS-запросов') : t('Таблица действий пользователей')">
-        <table class="journal-table" :class="{ compact, 'dns-table': kind === 'queries' }">
+        <table class="journal-table" :data-hidden="sizes.map((n,i)=>n?'':i+1).join(' ')" :class="{ compact, 'dns-table': kind === 'queries' }">
           <colgroup v-if="kind === 'queries'">
-            <col class="col-time"><col class="col-client"><col class="col-query"><col class="col-policy">
-            <col class="col-answer"><col class="col-source"><col class="col-latency">
+            <col v-for="(name,i) in columns" :key="name" :style="{width:sizes[i]/sizes.reduce((sum:number,n:number)=>sum+n,0)*100+'%'}">
           </colgroup>
           <colgroup v-else><col class="col-audit-time"><col class="col-audit-actor"><col class="col-audit-action"><col class="col-audit-status"></colgroup>
           <thead><tr v-if="kind === 'queries'">
@@ -640,7 +692,7 @@ onUnmounted(() => {
         </section>
       </template>
     </dialog>
-    <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null">
+    <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null;copied=''">
       <template v-if="selected">
         <header class="query-detail-heading">
           <div class="query-detail-title-block">
@@ -649,8 +701,9 @@ onUnmounted(() => {
               <span class="detail-chip" :class="responseTone(selected.rcode)">{{ selected.rcode || '—' }}</span>
               <time>{{ detailTime.format(timestamp(selected.time)) }}</time>
             </div>
-            <h2 id="query-detail-title">{{ selected.name }}</h2>
-            <p class="detail-client"><code>{{ selected.client || '—' }}</code><span>·</span>{{ selected.transport || t('DNS-запрос') }}</p>
+            <h2 id="query-detail-title">{{ selected.name }} <button v-if="selected.name" class="icon-action" :aria-label="t('Копировать домен')" @click="copyValue(selected.name)"><NavIcon name="copy"/></button></h2>
+            <small role="status">{{copied}}</small>
+            <p class="detail-client"><code>{{ selected.client || '—' }}</code><button v-if="selected.client" class="icon-action" :aria-label="t('Копировать IP')" @click="copyValue(selected.client)"><NavIcon name="copy"/></button><span>·</span>{{ selected.transport || t('DNS-запрос') }}</p>
             <p v-if="selected.sensor" class="detail-client">{{ t('Узел DNS · ') }}{{ selected.sensor }}</p>
             <p v-if="clientGroup(selected)" class="detail-client">{{ t('Группа «') }}{{ clientGroup(selected) }}»</p>
           </div>
@@ -873,4 +926,25 @@ onUnmounted(() => {
   .query-rule-actions, .query-technical-details { margin-inline: 16px; }
   .query-facts { grid-template-columns: 1fr 1fr; gap: 12px; }
 }
+</style>
+
+<style scoped>
+.dns-table[data-hidden~="1"] :is(col,th,.query-row td):nth-child(1) {display:none}
+.dns-table[data-hidden~="2"] :is(col,th,.query-row td):nth-child(2) {display:none}
+.dns-table[data-hidden~="4"] :is(col,th,.query-row td):nth-child(4) {display:none}
+.dns-table[data-hidden~="5"] :is(col,th,.query-row td):nth-child(5) {display:none}
+.dns-table[data-hidden~="6"] :is(col,th,.query-row td):nth-child(6) {display:none}
+.dns-table[data-hidden~="7"] :is(col,th,.query-row td):nth-child(7) {display:none}
+@container(max-width:800px){.dns-table col {width:auto!important}}
+@container(max-width:460px){.dns-table col:nth-child(3){width:52%!important}}
+.journal-scroll-stable .dns-table th {background:var(--panel)}
+.column-option {display:grid; grid-template-columns:20px 1fr 86px; align-items:center; font-size:13px}
+.column-option input {width:100%;padding:0;min-height:26px}
+.preset {display:flex;gap:6px}
+.preset :first-child {flex:1; min-width:0; overflow-wrap:anywhere}
+.console dialog.query-detail[open] {inset:0 0 0 auto; margin:0; height:100dvh; max-height:100dvh; width:min(600px,100vw); max-width:100vw; border:0; border-left:var(--edge); border-radius:0; box-shadow:-8px 0 40px #10192f1f}
+@media(prefers-reduced-motion:no-preference){
+  .console dialog.query-detail[open]{animation:slide-panel .18s ease-out}
+}
+@keyframes slide-panel{from{transform:translateX(30px);opacity:.4}}
 </style>

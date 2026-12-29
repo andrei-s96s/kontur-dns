@@ -98,7 +98,7 @@ onUnmounted(() => {
         :aria-expanded="open" :aria-controls="menuId" :aria-label="t('Тема оформления: ') + t(selected.label)"
         @click="open ? closeMenu() : openMenu()"
         @keydown.down.prevent="openMenu(0)" @keydown.up.prevent="openMenu(themes.length - 1)"
-        @keydown.esc.prevent="closeMenu(true)">
+        @keydown.esc="open && ($event.preventDefault(), closeMenu(true))">
       <span class="theme-swatch" :style="{ '--theme-background': selected.background, '--theme-accent': selected.accent }" aria-hidden="true"></span>
       <span>{{ t(selected.label) }}</span>
     </button>

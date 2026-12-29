@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {ask} from './feedback'
 import { t } from './locale'
 import { ref } from 'vue'
 import { confirmNavigation, returnToLogin } from './navigation'
@@ -9,7 +10,7 @@ const error = ref('')
 
 async function signOut() {
   if (submitting.value) return
-  if (props.dirtyDns && !window.confirm(t('Выйти и потерять несохранённые изменения DNS?'))) return
+  if (props.dirtyDns && !await ask(t('Выйти и потерять несохранённые изменения DNS?'))) return
   if (!confirmNavigation()) return
   submitting.value = true
   error.value = ''

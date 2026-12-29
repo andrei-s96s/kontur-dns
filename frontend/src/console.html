@@ -3,21 +3,30 @@
   <p>{{ t('Если ресурс нужен для работы, обратитесь к администратору вашей сети.') }}</p>
 </main>
 <div v-else class="console" @click="navigateInternal">
+  <Feedback />
   <a class="skip-link" href="#main-content" @click.prevent="$refs.mainContent.focus()">{{ t('К содержимому') }}</a>
-  <div class="workspace" :class="{ docked: wideNav }">
+  <div class="workspace" :class="{ docked: wideNav, narrow: wideNav && compactRail }">
     <header class="topbar">
-      <a href="/" class="product-home">
+      <a href="/" class="product-home" :aria-label="t('Контур DNS')">
         <ProductSign>{{ t('Контур DNS') }}</ProductSign>
       </a>
+      <button v-if="wideNav" class="icon-action" :aria-label="t('Разделы')" :aria-expanded="!compactRail" @click="compactRail = !compactRail"><NavIcon name="collapse"/></button>
       <span v-if="wideNav" class="location">{{ currentGroup?.title }} <span aria-hidden="true">/</span> {{ currentTitle }}</span>
       <div class="topbar-tools">
         <div v-if="canReadDns" class="service-indicator">
           <span class="status" role="status" :class="{ online: runtime?.state === 'running', failed: runtime?.state === 'error' || runtime?.state === 'offline' }"><i aria-hidden="true"></i>{{ t(runtimeLabel) }}</span>
           <span v-if="runtimeRateLabel" class="service-rate" aria-live="polite">{{ runtimeRateLabel }}</span>
         </div>
-        <span v-if="currentUsername" class="current-user"><strong>{{ currentUsername }}</strong><small>{{ roleLabel(currentRole) }}</small></span>
-        <LanguagePicker /><ThemePicker v-model="theme" />
-        <SessionLogout :dirty-dns="editedSections.length > 0" />
+        <NoticeCenter v-if="canReadDns || canManageSecurityPolicy" />
+        <button class="profile-trigger" popovertarget="profile-panel" :aria-label="t('Моя учётная запись')">
+          <b>{{currentUsername.slice(0,2).toUpperCase() || '·'}}</b><span>{{ currentUsername }}</span><NavIcon name="down"/>
+        </button>
+        <section id="profile-panel" popover class="sheet">
+          <strong>{{currentUsername}}</strong><small>{{ roleLabel(currentRole) }}</small>
+          <a href="/access">{{t('Моя учётная запись')}}</a>
+          <div class="profile-options"><LanguagePicker /><ThemePicker v-model="theme" /></div>
+          <SessionLogout :dirty-dns="editedSections.length > 0" />
+        </section>
       </div>
     </header>
     <div class="desk-navigation" @focusout="leaveDirectory" @keydown.esc="closeMenuFromKeyboard">
@@ -29,6 +38,7 @@
       </nav>
       <div v-if="menuOpen" class="directory-shade" @mousedown.prevent @click="toggleDirectory"></div>
     <div id="console-menu" class="directory" ref="directory" v-show="wideNav || menuOpen" :class="{ 'is-open': menuOpen }">
+    <button v-if="wideNav && compactRail" class="rail-search" :aria-label="t('Найти раздел')" @click="compactRail=false; $nextTick(()=>$refs.sectionSearch.focus())"><NavIcon name="search"/></button>
     <label class="nav-search">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
       <input ref="sectionSearch" v-model="menuQuery" aria-keyshortcuts="Control+k Meta+k" type="search" :aria-label="t('Поиск по разделам')" :placeholder="t('Найти раздел')" autocomplete="off"
@@ -36,20 +46,28 @@
       <kbd v-if="wideNav && !menuQuery" aria-hidden="true">Ctrl K</kbd>
     </label>
     <nav ref="navigation" @keydown.down.prevent="focusMenuResult(1, $event)" @keydown.up.prevent="focusMenuResult(-1, $event)" :aria-label="t('Разделы панели')">
+      <div v-if="pinned.length && !menuQuery && !(wideNav && compactRail)" class="nav-group pins">
+        <div class="nav-heading">{{t('Избранное')}}</div>
+        <a v-for="item in pinned" :key="item.id" :href="sectionPath(item.id)" :aria-current="section===item.id?'page':null"><NavIcon :name="item.id"/>{{item.title}}</a>
+      </div>
       <div v-for="group in menuGroups" :key="group.id" class="nav-group">
         <button class="nav-heading" type="button" :aria-controls="'nav-' + group.id"
           :aria-expanded="!!menuQuery.trim() || !foldedGroups.includes(group.id)" :disabled="!!menuQuery.trim()" @click="toggleGroup(group.id)">
           {{ group.title }} <svg aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
         </button>
-        <div :id="'nav-' + group.id" v-show="menuQuery.trim() || !foldedGroups.includes(group.id)">
-          <a v-for="item in group.items" :key="item.id" :href="sectionPath(item.id)" :aria-label="item.title" :title="item.title" :aria-current="section === item.id ? 'page' : null">
+        <div :id="'nav-' + group.id" v-show="(compactRail && wideNav) || menuQuery.trim() || !foldedGroups.includes(group.id)">
+          <div v-for="item in group.items" :key="item.id" class="rail-link"><a :href="sectionPath(item.id)" :aria-label="item.title" :title="item.title" :aria-current="section === item.id ? 'page' : null">
             <NavIcon :name="item.id" /><span>{{ item.title }}</span>
           </a>
+          <button class="pin" :aria-pressed="favorites.includes(item.id)" :aria-label="t('Избранное')+' · '+item.title" @click="toggleFavorite(item.id)"><NavIcon name="star"/></button></div>
         </div>
       </div>
       <p v-if="menuQuery.trim() && !menuGroups.length" class="nav-empty" role="status">{{ t('Раздел не найден') }}</p>
     </nav>
     <a class="docs" :href="api + '/docs'" :title="t('Документация API')" :aria-label="t('Документация API')"><svg class="api-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg><span>{{ t('Документация API') }}</span></a>
+    <footer class="rail-foot"><a href="/access" :title="currentUsername"><NavIcon name="profile"/><span>{{ currentUsername }}</span></a>
+      <a v-if="canManageFullBackup" href="/cluster" :title="t('Узлы DNS')"><NavIcon name="cluster"/><span>{{accessCapabilities?.replica ? t('Реплика') : t('Узлы DNS')}}</span></a>
+      <small>v{{version}}</small></footer>
     </div>
     </div>
     <main :class="{ 'monitor-home': section === 'overview' }" id="main-content" ref="mainContent" class="content" tabindex="-1">
@@ -83,9 +101,11 @@
         </div>
         <div v-if="section === 'overview' && canReadAnalytics" class="controls report-actions">
           <label for="period" class="sr-only">{{ t('Период') }}</label>
-          <select id="period" v-model="hours" :disabled="loading" @change="load">
+          <select id="period" :value="fixedRange ? 'custom' : hours" :disabled="loading" @change="hours=$event.target.value; chooseRange(null)">
+            <option v-if="fixedRange" value="custom" disabled>{{t('Даты')}}</option>
             <option value="6">{{ t('6 часов') }}</option><option value="24">{{ t('24 часа') }}</option><option value="168">{{ t('7 дней') }}</option>
           </select>
+          <RangePicker @apply="chooseRange" />
           <button type="button" class="primary" :disabled="loading" :aria-busy="loading" @click="load"><svg viewBox="0 0 24 24" aria-hidden="true" :class="{ spinning: loading }"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>{{ t('Обновить') }}</button>
           <button type="button" :disabled="loading || !report || !!message" @click="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>{{ t('Скачать CSV') }}</button>
         </div>
@@ -107,6 +127,13 @@
       <Guide v-if="section === 'guide'" />
 
       <template v-if="section === 'overview'">
+        <div v-if="report && !message" class="time-strip">
+          <span>{{time(report.start)}} – {{time(report.end)}}</span>
+          <button v-if="fixedRange" @click="chooseRange(null)">{{t('Сбросить период')}}</button>
+          <label><input v-model="comparing" type="checkbox" :disabled="loading" @change="load">{{t('Сравнить с предыдущим периодом')}}</label>
+          <strong v-for="item in comparison" :key="item">{{item}}</strong>
+          <span v-if="compareFailed">{{t('Сравнение недоступно')}}</span>
+        </div>
         <dl v-if="report && !message" class="metrics overview-metrics">
           <div><dt><NavIcon name="queries" />{{ t('Запросы') }}</dt><dd>{{ number(totals.queries) }}</dd><MetricTrend :buckets="report.buckets" field="queries" /></div>
           <div class="metric-latency"><dt><NavIcon name="dns-client" />{{ t('Задержка p95') }}</dt><dd>{{ report.latency_p95_ms == null ? '—' : number(Number(report.latency_p95_ms.toFixed(2))) }} <small v-if="report.latency_p95_ms != null">{{ t('мс') }}</small></dd><span v-if="report.latency_p50_ms != null && report.latency_p99_ms != null" class="field-hint">p50 {{ number(Number(report.latency_p50_ms.toFixed(2))) }} · p99 {{ number(Number(report.latency_p99_ms.toFixed(2))) }}{{ t(' мс') }}</span><MetricTrend :buckets="report.buckets" field="latency_p95_ms" /></div>
@@ -152,10 +179,11 @@
             <p v-if="reportStale" class="panel notice" role="status">{{ t('График не обновился. Показаны предыдущие данные за выбранный период.') }}</p>
             <p v-if="loading && !report" class="panel notice" role="status">{{ t('Загружаем данные…') }}</p>
             <p v-else-if="message" class="panel notice" role="status">{{ t(message) }} <a href="/storage">{{ t('Открыть настройки') }}</a></p>
-            <section v-else-if="report" class="panel chart" :class="{ 'is-refreshing': loading }">
+            <section v-else-if="report" ref="trafficChart" class="panel chart" :class="{ 'is-refreshing': loading, expanded }" @keydown.esc="expanded=false">
               <div class="panel-heading">
                 <h2>{{ t('Динамика запросов') }}</h2>
                 <div class="chart-heading-tools">
+                  <button class="icon-action" :aria-label="t('Полный экран')" :title="t('Полный экран')" @click="toggleChart"><NavIcon :name="expanded?'shrink':'expand'"/></button>
                   <span v-if="loading" class="chart-updating" role="status">{{ t('Обновляем') }}</span>
                   <div v-if="totals.queries" class="legend traffic-switch" role="group" :aria-label="t('Масштаб трафика')">
                     <button type="button" :aria-pressed="trafficMode === 'all'" @click="trafficMode = 'all'">{{ t('Все запросы') }}</button>
@@ -175,14 +203,16 @@
                 </div>
                 <div class="chart-grid">
                   <div class="chart-scale" aria-hidden="true"><span v-for="tick in chartTicks" :key="tick">{{ number(tick) }}</span></div>
-                  <div class="plot" role="group" :class="{ isolated: trafficMode === 'blocked' }" :aria-label="trafficMode === 'blocked' ? t('Блокировки по интервалам') : t('Запросы по интервалам')">
+                  <div class="plot" :title="t('Выделите интервал мышью для увеличения')" role="group" :class="{ isolated: trafficMode === 'blocked' }" :aria-label="trafficMode === 'blocked' ? t('Блокировки по интервалам') : t('Запросы по интервалам')">
                     <svg class="traffic-lines" viewBox="0 0 240 100" preserveAspectRatio="none" aria-hidden="true">
                       <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="currentColor" stop-opacity=".24"/><stop offset="100%" stop-color="currentColor" stop-opacity=".01"/></linearGradient></defs>
                       <path class="traffic-fill" :d="trafficPaths.area"/>
                       <path v-if="trafficMode === 'all'" class="traffic-total"  :d="trafficPaths.total"/>
                       <path class="traffic-blocked" :d="trafficPaths.blocked"/>
                     </svg>
-                    <a v-for="row in report.buckets" :key="row.start" class="interval-target" :href="intervalLink(row, trafficMode === 'blocked')"
+                    <a v-for="(row,i) in report.buckets" :key="row.start" class="interval-target" draggable="false"
+                        @mousedown="startZoom(i,$event)" @mouseenter="dragStart>=0 && (dragEnd=i)"
+                        :data-drag="dragStart>=0 && i>=Math.min(dragStart,dragEnd) && i<=Math.max(dragStart,dragEnd)" :href="intervalLink(row, trafficMode === 'blocked')"
                         :class="{ 'is-highlighted': highlightedBucket?.start === row.start }"
                         :aria-label="(trafficMode === 'blocked' ? t('Открыть блокировки за интервал ') : t('Открыть запросы за интервал ')) + time(row.start) + ' — ' + row.queries + ' ' + t('запросов') + ', ' + row.blocked + t(' блокировок')"
                         @pointerenter="selectedBucket = row.start" @focus="selectedBucket = row.start">
@@ -236,7 +266,7 @@
             <section class="resolver-load" aria-labelledby="resolver-load-heading">
               <div class="resolver-load-heading">
                 <h3 id="resolver-load-heading">{{ t('Нагрузка DNS') }}</h3>
-                <ResponseQuality v-if="canReadAnalytics" :hours="hours" :rows="qualityRows" :link="qualityLink" />
+                <ResponseQuality v-if="canReadAnalytics" :hours="hours" :range-label="fixedRange && report ? time(report.start)+' – '+time(report.end):undefined" :rows="qualityRows" :link="qualityLink" />
               </div>
               <p v-if="runtimeQps === null" class="field-hint">{{ runtime?.state === 'running' ? t('Ждём следующий замер.') : t('Нет данных о текущей нагрузке.') }}</p>
               <template v-else>
@@ -344,7 +374,7 @@
         </dl>
       </template>
 
-      <Journal v-if="section === 'queries' || section === 'audit'" :key="section + queryRange" :kind="section" :can-read="section === 'queries' ? canReadDns : canReadAudit" :can-write="canWrite" :range="queryRange" />
+      <Journal :username="currentUsername" v-if="section === 'queries' || section === 'audit'" :key="section + queryRange" :kind="section" :can-read="section === 'queries' ? canReadDns : canReadAudit" :can-write="canWrite" :range="queryRange" />
 
       <section v-if="section === 'logs'" class="panel log-panel">
         <div class="panel-heading"><h2>{{ t('Журнал резолвера') }}</h2><input v-model="logFilter" type="search" :aria-label="t('Фильтр журнала')" :placeholder="t('Фильтр строк')"></div>
@@ -955,7 +985,7 @@
             </div>
             <div v-if="canWrite" class="controls">
               <button type="button" :disabled="savingDns || !editedSections.length" @click="resetDraft">{{ t('Отменить изменения') }}</button>
-              <button type="submit" class="primary" :disabled="savingDns || flushingCache">{{ savingDns ? t('Сохраняем…') : t('Сохранить') }}</button>
+              <button type="submit" class="primary" :aria-busy="savingDns" :disabled="savingDns || flushingCache">{{ savingDns ? t('Сохраняем…') : t('Сохранить') }}</button>
             </div>
           </div>
           <p v-if="dnsError" class="error" role="alert">{{ t(dnsError) }}</p>
