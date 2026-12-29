@@ -284,6 +284,22 @@ function responseTone(code: string | number | undefined) {
   return 'is-neutral'
 }
 
+// The backdrop and the empty space inside a native dialog share the same target.
+let pressedBackdrop = false
+function onBackdrop(event: MouseEvent) {
+  const dialog = event.currentTarget as HTMLDialogElement
+  const rect = dialog.getBoundingClientRect()
+  const outside = event.target === dialog && event.button === 0 &&
+    (event.clientX < rect.left || event.clientX >= rect.right ||
+     event.clientY < rect.top || event.clientY >= rect.bottom)
+  if (event.type === 'pointerdown') {
+    pressedBackdrop = outside
+    return
+  }
+  if (pressedBackdrop && outside) dialog.close()
+  pressedBackdrop = false
+}
+
 async function openDetails(row: Entry) {
   if (!isHistory.value) currentRequest?.abort()
   selected.value = row
@@ -700,7 +716,9 @@ onUnmounted(() => {
         </section>
       </template>
     </dialog>
-    <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail" aria-labelledby="query-detail-title" @close="selected = null;copied=''">
+    <dialog v-if="kind === 'queries'" ref="detailDialog" class="query-detail request-panel"
+        aria-labelledby="query-detail-title" @pointerdown.capture="onBackdrop" @click.self="onBackdrop"
+        @close="pressedBackdrop = false; selected = null; copied = ''">
       <template v-if="selected">
         <header class="query-detail-heading">
           <div class="query-detail-title-block">
@@ -951,6 +969,7 @@ onUnmounted(() => {
 .preset {display:flex;gap:6px}
 .preset :first-child {flex:1; min-width:0; overflow-wrap:anywhere}
 .console dialog.query-detail[open] {inset:0 0 0 auto; margin:0; height:100dvh; max-height:100dvh; width:min(600px,100vw); max-width:100vw; border:0; border-left:var(--edge); border-radius:0; box-shadow:-8px 0 40px #10192f1f}
+.console dialog.request-panel[open] {width:min(600px,calc(100vw - 36px))}
 @media(prefers-reduced-motion:no-preference){
   .console dialog.query-detail[open]{animation:slide-panel .18s ease-out}
 }
