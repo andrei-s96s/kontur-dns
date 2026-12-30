@@ -9,7 +9,7 @@ click==8.5.1
 clickhouse-connect==0.15.1
 cryptography==51.0.1
 dnspython==2.9.2
-fastapi==0.168.3
+fastapi==0.168.5
 h11==0.16.0
 httptools==0.9.0
 idna==3.22
@@ -20,7 +20,7 @@ pyasn1==0.6.5
 pycparser==3.12
 pydantic==2.14.4
 pydantic_core==2.50.5
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 pytz==2026.6
 qrcode==8.3.1
 starlette==1.10.0
