@@ -36,6 +36,10 @@ jobs:
             echo "Invalid release tag: $VERSION"
             exit 1
           fi
+          if [[ "$VERSION" != *-* ]]; then
+            project=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+            [[ "$VERSION" == "v$project" ]] || { echo "Version mismatch: $VERSION vs $project"; exit 1; }
+          fi
       - name: Package corresponding PowerDNS source
         run: bash deploy/package-powerdns-source.sh release
       - name: Publish container images
@@ -56,7 +60,9 @@ jobs:
           build api . backend/Containerfile
           build web frontend frontend/Containerfile
           build dns-recursor dns-engine dns-engine/Containerfile
-          clickhouse=$(docker buildx imagetools inspect clickhouse/clickhouse-server:25.8 \
+          image=$(docker compose -f deploy/compose.yml --profile analytics config --format json | jq -er '.services.clickhouse.image')
+          [[ "$image" == clickhouse/clickhouse-server:* ]]
+          clickhouse=$(docker buildx imagetools inspect "$image" \
             --format '{{json .Manifest}}' | jq -er '.digest')
           jq -n --rawfile api "$RUNNER_TEMP/api.image" --rawfile web "$RUNNER_TEMP/web.image" \
             --rawfile dns "$RUNNER_TEMP/dns-recursor.image" --arg clickhouse "clickhouse/clickhouse-server@$clickhouse" \

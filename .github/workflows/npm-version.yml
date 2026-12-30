@@ -1,0 +1,27 @@
+name: npm CLI update check
+on:
+  schedule:
+    - cron: '30 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Compare the pinned CLI with the npm registry
+        run: |
+          current=$(node -p "require('./frontend/package.json').packageManager")
+          latest=$(npm view npm@latest version --registry=https://registry.npmjs.org)
+          [[ "$latest" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'Project: %s · Registry: [npm@%s](https://github.com/npm/cli/releases/tag/v%s)\n' "$current" "$latest" "$latest" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$current" != "npm@$latest" ]]; then
+            echo "::warning file=frontend/package.json::Review npm CLI update from $current to npm@$latest and check Node.js compatibility."
+          fi

@@ -1,0 +1,67 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 2
+    groups:
+      actions-compatible:
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:15"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 3
+    groups:
+      frontend-compatible:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directories: ["/", "/backend", "/tests"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:30"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 3
+    groups:
+      python-patches:
+        update-types: [patch]
+
+  - package-ecosystem: gomod
+    directory: /dns-engine/upstream-forwarder
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:45"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 2
+    groups:
+      forwarder-patches:
+        update-types: [patch]
+
+  - package-ecosystem: docker
+    directories: ["/backend", "/frontend", "/dns-engine"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 3
+
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+      day: monday
+      time: "10:15"
+      timezone: Europe/Minsk
+    open-pull-requests-limit: 1
