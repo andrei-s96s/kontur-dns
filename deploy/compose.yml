@@ -87,7 +87,7 @@ services:
 
   clickhouse:
     restart: unless-stopped
-    image: clickhouse/clickhouse-server:25.8
+    image: clickhouse/clickhouse-server:26.9
     profiles: [analytics]
     environment:
       CLICKHOUSE_SKIP_USER_SETUP: "1"
