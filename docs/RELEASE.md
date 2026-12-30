@@ -116,6 +116,8 @@ read -r tag && sudo /opt/kontur-dns/private/Update.sh "${tag:?}"
 
 Для самого npm CLI действует [отдельная проверка](https://github.com/andrei-s96s/kontur-dns/actions/workflows/npm-version.yml) по понедельникам в 10:30 по Минску и по ручному запуску. Она сравнивает `frontend/package.json` с тегом `latest` и выводит результат в сводке GitHub Actions. При расхождении появляется предупреждение. Автоматическое слияние и установка на узлы не настроены.
 
+[PowerDNS Recursor watch](https://github.com/andrei-s96s/kontur-dns/actions/workflows/recursor-watch.yml) ежедневно в 08:17 по Минску сравнивает версию из `deploy/package-powerdns-source.sh` со стабильными выпусками PowerDNS и запрашивает TXT у `secpoll.powerdns.com`. Статус 1 означает OK, 2 рекомендует обновление, 3 требует обновления. При отсутствии данных проверка завершается ошибкой. При новой версии или статусе 2–3 бот открывает задачу GitHub, а при изменении отчёта обновляет её. Проверка относится к версии в ветке main. На узле проверьте метрику командой `rec_control --socket-dir=/tmp get security-status` от пользователя pdns в контейнере резолвера.
+
 ### Публикация релиза
 
 Перед созданием тега обновите версии в `pyproject.toml`, `frontend/package.json` и `frontend/package-lock.json`. Сверьте раздел «Что нового» в README, статус реализации и инструкции по изменившимся функциям. Проверка в `tests/test_release_docs.py` сравнивает номера версий и проверяет локальные ссылки.

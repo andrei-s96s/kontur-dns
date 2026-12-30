@@ -1,0 +1,48 @@
+name: PowerDNS Recursor watch
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: recursor-watch
+
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Ensure the DNS client is available
+        run: |
+          if ! command -v dig >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y dnsutils
+          fi
+      - name: Check releases and PowerDNS security status
+        id: recursor
+        run: python3 deploy/check_recursor.py
+      - name: Open or update the Recursor notification
+        if: steps.recursor.outputs.report != '' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ steps.recursor.outputs.report }}
+        run: |
+          set -euo pipefail
+          title='PowerDNS Recursor · проверьте обновление'
+          issue=$(gh issue list --author 'app/github-actions' --state open --limit 100 --json title,number |
+            jq -r --arg title "$title" '[.[] | select(.title==$title)][0].number // empty')
+          body=$(printf '%s\n\n%s\n\n%s' "$REPORT" \
+            'Проверьте [выпуски](https://downloads.powerdns.com/releases/) и [статус безопасности](https://doc.powerdns.com/recursor/security.html).' \
+            'При обновлении согласуйте образ в `dns-engine/Containerfile` с исходниками и контрольными суммами в `deploy/package-powerdns-source.sh`.')
+          if [[ -z "$issue" ]]; then
+            gh issue create --title "$title" --body "$body"
+          elif [[ "$(gh issue view "$issue" --json body --jq .body)" != "$body" ]]; then
+            gh issue edit "$issue" --body "$body"
+            gh issue comment "$issue" --body "$REPORT"
+          fi
