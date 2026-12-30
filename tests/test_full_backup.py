@@ -1,6 +1,7 @@
 """Full-backup safety checks. Every byte of state lives in a temporary directory."""
 import asyncio
 import copy
+from datetime import UTC, datetime, timedelta
 from contextlib import ExitStack
 import json
 import sqlite3
@@ -17,7 +18,7 @@ import httpx
 import pyotp
 
 from dns_security_api import access_control, account_security, auth, dns_backups, dns_settings
-from dns_security_api import full_backup, integrations, journals, main, security_vault, session_store, storage, users
+from dns_security_api import maintenance, full_backup, integrations, journals, main, security_vault, session_store, storage, users
 
 
 class FullBackupTests(unittest.IsolatedAsyncioTestCase):
@@ -89,6 +90,55 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         response = await self.call("export", {"passphrase": self.passphrase, "current_password": self.password})
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
+
+    async def test_update_requires_offer_and_creates_verified_archive(self):
+        from dns_security_api import update_bridge
+        proof = {"current_password": self.password}
+        command = {**proof, "action": "update", "target": "v0.8.0"}
+        with patch.object(maintenance.cluster, "load", return_value={"role": "master", "peers": {"r": {}}}):
+            self.assertEqual((await self.call("maintenance", command)).status_code, 409)
+            response = await self.call("maintenance", {**proof, "action": "enable", "passphrase": self.passphrase})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((await self.call("maintenance", command)).status_code, 409)
+            update_bridge.handle({"offer": "v0.8.0"})
+            response = await self.call("maintenance", command)
+            self.assertEqual(response.json()["stage"], "queued")
+            self.assertEqual(len(response.json()["files"]), 2)
+            self.assertEqual((await self.call("maintenance", command)).status_code, 409)
+            job = update_bridge.handle({"offer": "v0.8.0"})["job"]
+            update_bridge.handle({"id": job["id"], "stage": "replica"})
+            self.assertEqual((await self.call("maintenance", method="GET")).json()["stage"], "replica")
+
+    async def test_daily_backup_verification_retention_and_disable(self):
+        proof = {"current_password": self.password}
+        body = {**proof, "action": "enable", "passphrase": self.passphrase, "keep": 2, "at": "03:15"}
+        denied = await self.call("maintenance", {**body, "current_password": "wrong"})
+        self.assertEqual(denied.status_code, 401)
+        self.assertFalse(maintenance.archives())
+        response = await self.call("maintenance", body)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn(self.passphrase, (self.api / "schedule.json").read_text())
+        self.assertNotIn("sealed", response.text)
+        name = response.json()["files"][0]
+        result = await self.call("maintenance", {**proof, "action": "download", "filename": name})
+        self.assertEqual(full_backup.decrypt_document(result.json(), self.passphrase)["source_revision"], self.initial.revision)
+        invalid = await self.call("maintenance", {**proof, "action": "download", "filename": "../schedule.json"})
+        self.assertEqual(invalid.status_code, 404)
+        due = (datetime.now(UTC) + timedelta(days=2)).replace(hour=3, minute=15)
+        maintenance.tick(due)
+        maintenance.tick(due + timedelta(minutes=1))
+        self.assertEqual(len(maintenance.archives()), 2)
+        with patch.object(full_backup, "decrypt_document", side_effect=ValueError("invalid")):
+            with self.assertRaises(ValueError):
+                maintenance.tick(due + timedelta(days=1))
+        self.assertTrue((self.api / "scheduled" / name).exists())
+        maintenance.tick(due + timedelta(days=1, minutes=16))
+        self.assertEqual(len(maintenance.archives()), 2)
+        self.assertFalse((self.api / "scheduled" / name).exists())
+        disabled = await self.call("maintenance", {**proof, "action": "disable"})
+        self.assertFalse(disabled.json()["enabled"])
+        maintenance.tick(due + timedelta(days=3))
+        self.assertEqual(disabled.json()["files"], [p.name for p in maintenance.archives()])
 
     async def test_mandatory_enrollment_session_cannot_access_protected_main_routes(self):
         data = access_control._load()

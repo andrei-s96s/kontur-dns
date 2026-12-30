@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for a confirmed Kontur DNS cluster update
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=kontur-rolling.service
+
+[Install]
+WantedBy=timers.target

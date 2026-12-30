@@ -181,6 +181,10 @@ version=unknown
 if [[ -f "$current/release-manifest.json" ]]; then
     version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$current/release-manifest.json")
 fi
+if [[ "$target" == --maintenance ]]; then
+    compose "$current" exec -T api python -m dns_security_api.update_bridge
+    exit
+fi
 printf 'Проект %s · версия %s · настройки %s\n' "$project" "$version" "$private"
 if [[ "$target" == --interactive || "$target" == --available || "$target" == --latest ]]; then
     releases=$(curl -fsSL --retry 2 --connect-timeout 10 --max-time 45 'https://api.github.com/repos/andrei-s96s/kontur-dns/releases?per_page=100')

@@ -36,6 +36,14 @@ class UpdateTests(unittest.TestCase):
                               text=True, stdin=subprocess.DEVNULL,
                               env={**os.environ, "PATH": f"{self.root}:{os.environ['PATH']}"})
 
+    def test_maintenance_runs_only_the_local_bridge(self):
+        result = self.invoke("--maintenance")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "fixture\n")
+        calls = (self.root / "calls").read_text().splitlines()
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].endswith("exec -T api python -m dns_security_api.update_bridge"))
+
     def test_discovery(self):
         def release(tag):
             names = ["SHA256SUMS", f"kontur-dns-{tag}-linux-amd64.tar.gz",

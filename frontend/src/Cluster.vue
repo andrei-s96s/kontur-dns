@@ -4,6 +4,7 @@ import { t, locale } from './locale'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 import NodeMonitor from './NodeMonitor.vue'
+import Maintenance from './Maintenance.vue'
 interface NodeInfo {ip:string;name:string;version:string;destination:string;installation:string;database?:string}
 interface Peer {
   id: string
@@ -136,6 +137,7 @@ onUnmounted(() => { clearInterval(timer); clearTimeout(expiry) })
 
 <template>
   <NodeMonitor v-if="state?.info" ref="monitor" :current="state.id || 'local'" :can-manage="state.can_manage && state.role==='master'" @revoke="command('revoke',$event)" />
+  <Maintenance v-if="state?.can_manage && state.role === 'master'" cluster />
   <section class="panel settings cluster">
     <p v-if="error" role="alert">{{ t(error) }}</p>
     <template v-if="state">

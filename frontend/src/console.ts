@@ -317,6 +317,7 @@ export default defineComponent({
     Journal: defineAsyncComponent({ loader: () => import('./Journal.vue'), ...asyncPanel }),
     LanguagePicker, ThemePicker,
     Backups: defineAsyncComponent({ loader: () => import('./Backups.vue'), ...asyncPanel }),
+    Maintenance: defineAsyncComponent({ loader: () => import('./Maintenance.vue'), ...asyncPanel }),
     FullBackup: defineAsyncComponent({ loader: () => import('./FullBackup.vue'), ...asyncPanel }),
     AccountSecurity: defineAsyncComponent({ loader: () => import('./AccountSecurity.vue'), ...asyncPanel }),
     UserSecurity: defineAsyncComponent({ loader: () => import('./UserSecurity.vue'), ...asyncPanel }),

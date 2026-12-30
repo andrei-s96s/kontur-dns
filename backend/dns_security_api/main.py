@@ -18,7 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 from dns_security_policy import Action, PolicyEngine, Rule
 
-from . import state_db
+from . import state_db, maintenance
 from . import (access_control, account_security, alerts, auth, dns_backups, dns_settings,
                feeds, full_backup, ingest, integrations, journals, session_store, storage, users)
 from . import cluster, node_monitor, ad_zones, certificates, dns_client, forwarding_probe, monitoring, node_sync, policy_preview
@@ -40,7 +40,7 @@ async def lifespan(app: FastAPI):
                 "ClickHouse schema initialization failed (%s)", type(error).__name__
             )
     workers = [asyncio.create_task(worker()) for worker in
-               (node_monitor.run, cluster.run, feeds.run, ingest.run, integrations.run, alerts.run, ad_zones.run)]
+               (maintenance.run, node_monitor.run, cluster.run, feeds.run, ingest.run, integrations.run, alerts.run, ad_zones.run)]
     workers.append(asyncio.create_task(integrations.run(integrations.webhook_cycle, "Webhook")))
     try:
         yield
@@ -74,6 +74,7 @@ app.include_router(dns_backups.router)
 app.include_router(auth.router)
 app.include_router(account_security.router)
 app.include_router(full_backup.router)
+app.include_router(maintenance.router)
 app.include_router(integrations.router)
 app.include_router(ad_zones.router)
 app.include_router(forwarding_probe.router)

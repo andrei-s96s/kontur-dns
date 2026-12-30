@@ -1,0 +1,11 @@
+[Unit]
+Description=Kontur DNS two-node rolling update
+After=docker.service network-online.target
+ConditionPathExists=/opt/kontur-dns/private/rolling.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/kontur-dns/private/rolling.env
+ExecStart=/usr/bin/python3 -I /opt/kontur-dns/private/rolling_update.py --replica ${REPLICA} --target ${TARGET}
+TimeoutStartSec=infinity
+UMask=0077
