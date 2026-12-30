@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "typecheck": "node node_modules/typescript/bin/tsc -p tsconfig.modules.json && node -e \"require('vue-tsc').run(require.resolve('typescript6/lib/tsc'))\""
   },
   "dependencies": {
     "@fontsource-variable/inter": "6.0.1",
@@ -16,5 +17,8 @@
     "vite": "8.4.6",
     "vue": "3.5.48",
     "vue-tsc": "3.4.5"
+  },
+  "devDependencies": {
+    "typescript6": "npm:typescript@6.0.3"
   }
 }

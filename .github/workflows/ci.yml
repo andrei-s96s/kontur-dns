@@ -36,5 +36,5 @@ jobs:
         run: |
           npm install --global "$(node -p "require('./package.json').packageManager")"
           npm --version
-      - run: npm ci && npm run build && ./node_modules/.bin/vue-tsc --noEmit
+      - run: npm ci && npm run build && npm run typecheck
         working-directory: frontend
