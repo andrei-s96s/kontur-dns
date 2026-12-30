@@ -316,7 +316,7 @@ export default defineComponent({
     Backups: defineAsyncComponent({ loader: () => import('./Backups.vue'), ...asyncPanel }),
     FullBackup: defineAsyncComponent({ loader: () => import('./FullBackup.vue'), ...asyncPanel }),
     AccountSecurity: defineAsyncComponent({ loader: () => import('./AccountSecurity.vue'), ...asyncPanel }),
-    MfaReset: defineAsyncComponent({ loader: () => import('./MfaReset.vue'), ...asyncPanel }),
+    UserSecurity: defineAsyncComponent({ loader: () => import('./UserSecurity.vue'), ...asyncPanel }),
     DnsClient: defineAsyncComponent({ loader: () => import('./DnsClient.vue'), ...asyncPanel }),
     Certificates: defineAsyncComponent({ loader: () => import('./Certificates.vue'), ...asyncPanel }),
     Integrations: defineAsyncComponent({ loader: () => import('./Integrations.vue'), ...asyncPanel }),
@@ -1324,7 +1324,7 @@ export default defineComponent({
     canEditUser(user: { role: string; directory_managed?: boolean }): boolean {
       return !user.directory_managed && this.canManageUsers && (this.canManageRoles || !this.isPrivilegedRole(user.role))
     },
-    canResetMfa(user: { id: string; role: string }): boolean {
+    canManageUserSecurity(user: { id: string; role: string }): boolean {
       return user.id !== this.currentUserId && this.canManageUsers && (this.canManageRoles || !this.isPrivilegedRole(user.role))
     },
     async completeMfaEnrollment() {

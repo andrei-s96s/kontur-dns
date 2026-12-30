@@ -632,7 +632,7 @@ def list_users(dns_console_session: str = Cookie(default="")) -> list[dict[str, 
         return result
 
 
-def _mfa_reset_target(user_id):
+def _managed_target(user_id):
     if user_id == "bootstrap-admin":
         principal = current_identity(user_id)
         if principal is not None:
@@ -644,27 +644,51 @@ def _mfa_reset_target(user_id):
     raise HTTPException(status_code=404, detail="user_not_found")
 
 
-def _authorize_mfa_reset(cookie, user_id):
+def _authorize_security_action(cookie, user_id):
     actor = _require_administrator(cookie)
     if actor["id"] == user_id:
         raise HTTPException(status_code=409, detail="edit_own_mfa_in_security")
-    target = _mfa_reset_target(user_id)
+    target = _managed_target(user_id)
     if _is_privileged_role(target["role"]) and not access_control.has_permission(actor, "roles_manage"):
         raise HTTPException(status_code=403, detail="roles_manage_required_for_privileged_role")
     return actor
+
+
+@router.get("/{user_id}/sessions")
+def managed_sessions(user_id: str, dns_console_session: str = Cookie(default="")):
+    with security_transaction():
+        _authorize_security_action(dns_console_session, user_id)
+        return {"sessions": session_store.list_for(user_id, dns_console_session)}
+
+
+@router.post("/{user_id}/sessions/{session_id}/revoke")
+def revoke_managed_session(user_id: str, session_id: str, proof: account_security.Proof,
+                           dns_console_session: str = Cookie(default="")):
+    with security_transaction():
+        actor = _authorize_security_action(dns_console_session, user_id)
+    generation = account_security.verify_sensitive_action(actor, proof.current_password, proof.code)
+    with security_transaction():
+        actor = _authorize_security_action(dns_console_session, user_id)
+        if actor["generation"] != generation:
+            raise HTTPException(status_code=409, detail="mfa_state_changed")
+        if session_id == "all":
+            session_store.revoke_all(user_id)
+        elif not session_store.revoke_id(user_id, session_id):
+            raise HTTPException(status_code=404, detail="session_not_found")
+        return {"revoked": True}
 
 
 @router.post("/{user_id}/mfa/reset")
 def reset_user_mfa(user_id: str, proof: account_security.Proof,
                    dns_console_session: str = Cookie(default="")) -> dict[str, Any]:
     with security_transaction():
-        actor = _authorize_mfa_reset(dns_console_session, user_id)
+        actor = _authorize_security_action(dns_console_session, user_id)
     proof_generation = account_security.verify_sensitive_action(actor, proof.current_password, proof.code)
     with security_transaction():
-        actor = _authorize_mfa_reset(dns_console_session, user_id)
+        actor = _authorize_security_action(dns_console_session, user_id)
         if actor["generation"] != proof_generation:
             raise HTTPException(status_code=409, detail="mfa_state_changed")
-        target = _mfa_reset_target(user_id)
+        target = _managed_target(user_id)
         account_security.reset_for_account(user_id)
         session_store.revoke_all(user_id)
         access_control.record_login_attempt(target["username"], True)

@@ -118,6 +118,47 @@ class AccountSecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(status["required"])
         self.assertFalse(status["enrollment_required"])
 
+    async def test_managed_sessions_are_scoped_and_require_confirmation(self):
+        target = await self.local_account()
+        first = self.cookie(await self.login("target"))
+        second = self.cookie(await self.login("target"))
+        path = f"users/{target['id']}/sessions"
+        self.assertEqual((await self.call("GET", "users/bootstrap-admin/sessions")).status_code, 409)
+        self.assertEqual((await self.call("GET", "users/bootstrap-admin/sessions", token=first)).status_code, 403)
+        listing = await self.call("GET", path)
+        self.assertEqual(len(listing.json()["sessions"]), 2)
+        self.assertNotIn(first, listing.text)
+        actor_id = users.principal_from_cookie(self.token)["session_id"]
+        proof = {"current_password": "InitialPassword12!"}
+        cross = await self.call("POST", f"{path}/{actor_id}/revoke", proof)
+        self.assertEqual(cross.status_code, 404)
+        first_id = users.principal_from_cookie(first)["session_id"]
+        denied = await self.call("POST", f"{path}/all/revoke", {"current_password": "IncorrectPassword!"})
+        self.assertEqual(denied.status_code, 401)
+        result = await self.call("POST", f"{path}/{first_id}/revoke", proof)
+        self.assertEqual(result.status_code, 200)
+        self.assertIsNone(users.principal_from_cookie(first))
+        self.assertIsNotNone(users.principal_from_cookie(second))
+        self.assertEqual((await self.call("POST", f"{path}/all/revoke", proof)).status_code, 200)
+        self.assertIsNone(users.principal_from_cookie(second))
+        self.assertIsNotNone(users.principal_from_cookie(self.token))
+
+    async def test_revoke_sessions_preserves_mfa_and_requires_actor_factor(self):
+        _, codes, _ = await self.enroll()
+        actor = self.token
+        target = await self.local_account()
+        self.token = self.cookie(await self.login("target"))
+        await self.enroll()
+        target_token, self.token = self.token, actor
+        path = f"users/{target['id']}/sessions/all/revoke"
+        proof = {"current_password": "InitialPassword12!"}
+        self.assertEqual((await self.call("POST", path, proof)).status_code, 401)
+        self.assertIsNotNone(users.principal_from_cookie(target_token))
+        proof["code"] = codes[0]
+        self.assertEqual((await self.call("POST", path, proof)).status_code, 200)
+        self.assertIsNone(users.principal_from_cookie(target_token))
+        self.assertTrue(security.is_enabled(target["id"]))
+
     async def test_administrator_resets_another_factor_and_revokes_all_target_access(self):
         actor_token = self.token
         target = await self.local_account()
@@ -156,6 +197,8 @@ class AccountSecurityTests(unittest.IsolatedAsyncioTestCase):
                    "password_salt":salt,"password_hash":digest}
         users._write_users([manager])
         manager_token = users.issue_session(manager["id"])
+        sessions = await self.call("GET", "users/bootstrap-admin/sessions", token=manager_token)
+        self.assertEqual(sessions.status_code, 403)
         denied = await self.call("POST", "users/bootstrap-admin/mfa/reset", {"current_password":"InitialPassword12!"}, token=manager_token)
         self.assertEqual(denied.status_code, 403, denied.text)
         self.assertTrue(security.is_enabled("bootstrap-admin"))

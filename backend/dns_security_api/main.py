@@ -94,6 +94,11 @@ async def audit_actions(request: Request, call_next):
     action = journals.AUDIT_ACTIONS.get((request.method, request.url.path))
     if request.url.path.startswith("/api/v1/users/"):
         action = {"PATCH": "Изменение пользователя", "DELETE": "Удаление пользователя"}.get(request.method, action)
+        if request.method == "GET" and request.url.path.endswith("/sessions"):
+            action = "Просмотр сессий пользователя"
+        if request.method == "POST" and "/sessions/" in request.url.path and request.url.path.endswith("/revoke"):
+            action = ("Завершение всех сессий пользователя" if request.url.path.endswith("/all/revoke")
+                      else "Завершение сессии пользователя")
         if request.method == "POST" and request.url.path.endswith("/mfa/reset"):
             action = "Сброс двухфакторной защиты пользователя"
     if request.url.path.startswith("/api/v1/access/roles"):
