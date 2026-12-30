@@ -255,8 +255,8 @@ onUnmounted(() => {
             <label>{{ t('Защита соединения') }}<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option><option value="ldap">{{ t('LDAP без шифрования') }}</option></select></label>
             <label>{{ t('Порт') }}<input v-model.number="config.ldap.port" type="number" min="1" max="65535" required></label>
             <p v-if="config.ldap.tls === 'ldap'" class="wide notice" role="alert">{{ t('Пароли сервисной учётной записи и пользователей передаются открытым текстом. Используйте этот режим только через защищённый туннель.') }}</p>
-            <div class="wide">
-              <div v-for="(_, i) in config.ldap.backup_hosts" :key="i" class="section-actions">
+            <div class="wide backup-controllers">
+              <div v-for="(_, i) in config.ldap.backup_hosts" :key="i" class="controller-row">
                 <label>{{ t('Резервный контроллер') }} {{ i+1 }}<input v-model.trim="config.ldap.backup_hosts[i]" maxlength="253" required placeholder="dc2.corp.example"></label>
                 <button v-if="canWrite" type="button" class="quiet" @click="config.ldap.backup_hosts.splice(i, 1)">{{ t('Удалить') }}</button>
               </div>
@@ -408,6 +408,13 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .row-actions, .event-options, .section-actions, .save-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .row-actions { flex-wrap: nowrap; justify-content: flex-end; }
 .section-actions { margin-top: 20px; }
+.backup-controllers { display: grid; gap: 16px; min-width: 0; }
+.backup-controllers > button { justify-self: start; white-space: normal; }
+.controller-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+@media (max-width: 480px) {
+  .controller-row { grid-template-columns: minmax(0, 1fr); }
+  .backup-controllers > button { width: 100%; }
+}
 .event-options { gap: 12px 28px; margin-bottom: 12px; }
 .save-actions { justify-content: flex-end; }
 .delivery-status { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; margin: 22px 0 0; font-size: 13px; }
