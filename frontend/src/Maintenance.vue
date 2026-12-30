@@ -2,8 +2,9 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { locale, t } from './locale'
 
+const emit = defineEmits<{restore:[file:File]}>()
 const props = defineProps<{ cluster?: boolean }>()
-type Action = 'enable' | 'disable' | 'create' | 'download' | 'update'
+type Action = 'enable' | 'disable' | 'create' | 'download' | 'prepare' | 'update'
 interface State {
   recursor?: string; clickhouse?: string
   installed: string; available?: string; checked?: number; worker: boolean; check_error?: string
@@ -33,7 +34,7 @@ const stages: Record<string,string> = {
 }
 const titles: Record<Action,string> = {
   enable: 'Сохранить расписание и создать копию', disable: 'Отключить расписание', create: 'Создать сейчас',
-  download: 'Скачать архив', update: 'Обновить кластер',
+  prepare: 'Открыть для восстановления', download: 'Скачать архив', update: 'Обновить кластер',
 }
 const ready = computed(() => state.value && ['idle','done','failed'].includes(state.value.stage))
 const format = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale())
@@ -95,7 +96,7 @@ async function submit() {
   error.value = ''
   try {
     const response = await fetch(api, { method: 'POST', cache: 'no-store', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({action: action.value, current_password: password.value, code: code.value.trim(),
+      body: JSON.stringify({action: action.value === 'prepare' ? 'download' : action.value, current_password: password.value, code: code.value.trim(),
         at: at.value, keep: keep.value, passphrase: secret.value || null, filename: file.value, target: target.value}) })
     if (!response.ok) {
       const messages: Record<string,string> = {
@@ -106,7 +107,9 @@ async function submit() {
       const body = await response.json().catch(() => ({}))
       throw new Error(messages[body.detail] ?? 'Не удалось выполнить действие. Повторите попытку.')
     }
-    if (action.value === 'download') {
+    if (action.value === 'prepare') {
+      emit('restore', new File([await response.blob()],file.value,{type:'application/json'}))
+    } else if (action.value === 'download') {
       const url = URL.createObjectURL(await response.blob())
       const link = document.createElement('a')
       link.href = url
@@ -189,6 +192,7 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
       <details v-if="state.files.length && !action">
         <summary>{{ t('Архивы на этом узле') }} · {{ state.files.length }}</summary>
         <div v-for="name in state.files" :key="name" class="archive"><code>{{ name }}</code>
+          <button type="button" @click="start('prepare',name)">{{ t(titles.prepare) }}</button>
           <button type="button" class="quiet" @click="start('download',name)">{{ t(titles.download) }}</button>
         </div>
       </details>
@@ -203,7 +207,7 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
           <p>{{ t('Сохраните пароль отдельно. Старые архивы открываются прежним паролем. Копии сверх лимита удаляются после проверки нового архива.') }}</p>
           <p v-if="repeat && secret !== repeat" class="error">{{ t('Пароли не совпадают.') }}</p>
         </template>
-        <p v-if="action === 'download'">{{ file }}</p>
+        <p v-if="action === 'download' || action === 'prepare'">{{ file }}</p>
         <p v-if="action === 'update'">{{ target }} · {{ t('Перед запуском создаётся проверенная копия конфигурации. При перезапуске панели связь временно прервётся.') }}</p>
         <label>{{ t('Текущий пароль учётной записи') }}<input v-model="password" type="password" autocomplete="current-password" maxlength="1024" required></label>
         <label>{{ t('Код 2FA или код восстановления') }}<input v-model="code" autocomplete="one-time-code" maxlength="128"></label>

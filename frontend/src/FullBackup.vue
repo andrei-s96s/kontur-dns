@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 
 const props = defineProps<{ canManage: boolean }>()
 const emit = defineEmits<{ restored: [] }>()
@@ -81,6 +81,15 @@ function reset(next: 'export' | 'restore') {
   clearProof()
   clearPreview()
 }
+
+function openArchive(selected: File) {
+  if (busy.value || completed.value) return
+  reset('restore')
+  file.value = selected
+  selectedName.value = selected.name
+  void nextTick(() => document.getElementById('restore-passphrase')?.focus())
+}
+defineExpose({openArchive})
 
 async function download() {
   if (!exportReady.value) return
@@ -182,7 +191,7 @@ onBeforeUnmount(() => { passphrase.value = repeatPassphrase.value = ''; clearPro
       <form v-else @submit.prevent="preview ? restore() : validate()">
         <div class="backup-fields">
           <label>{{ t('Зашифрованная копия') }}<input :aria-label="t('Зашифрованная копия')" type="file" accept=".json,application/json" :disabled="busy" @change="selectFile"><small>{{ selectedName || t('Файл .encrypted.json, до 64 МБ.') }}</small></label>
-          <label>{{ t('Пароль копии') }}<input v-model="passphrase" :aria-label="t('Пароль копии')" type="password" autocomplete="off" maxlength="1024" required :disabled="busy" @input="clearPreview"><small>{{ t('Пароль, заданный при создании этой копии.') }}</small></label>
+          <label>{{ t('Пароль копии') }}<input id="restore-passphrase" v-model="passphrase" :aria-label="t('Пароль копии')" type="password" autocomplete="off" maxlength="1024" required :disabled="busy" @input="clearPreview"><small>{{ t('Пароль, заданный при создании этой копии.') }}</small></label>
         </div>
         <div v-if="!preview" class="form-footer"><button type="submit" :disabled="busy || !file || !passphrase">{{ busy ? t('Проверяем копию…') : t('Проверить содержимое') }}</button></div>
         <div v-else class="full-preview">

@@ -1,0 +1,12 @@
+[Unit]
+Description=Kontur DNS backup delivery, notifications and fenced promotion
+After=docker.service network-online.target
+ConditionPathExists=/opt/kontur-dns/private/operations.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /opt/kontur-dns/private/operations.py
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true

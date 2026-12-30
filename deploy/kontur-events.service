@@ -1,0 +1,11 @@
+[Unit]
+Description=Kontur DNS encrypted ClickHouse event export
+After=docker.service network-online.target
+ConditionPathExists=/opt/kontur-dns/private/events.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/kontur-dns/private/events.env
+ExecStart=/bin/bash /opt/kontur-dns/private/backup-events.sh
+UMask=0077
+TimeoutStartSec=6h

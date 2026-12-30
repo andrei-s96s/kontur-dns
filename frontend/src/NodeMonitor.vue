@@ -136,6 +136,28 @@ function move(e:PointerEvent) {
 }
 let timer: ReturnType<typeof setInterval>
 let pending = false
+const report = ref<{at:number; checks:Record<string,boolean>}>()
+const diagnosing = ref(false)
+const failed = ref(false)
+const checks: Record<string,string> = {
+  dns:'Работа DNS', revision:'Конфигурация DNS', sync:'Синхронизация', disk:'Свободное место',
+  certificate:'Сертификат узла', database:'Доступ к ClickHouse', backup:'Копия за последние 25 часов',
+  service:'Служба обслуживания', offsite:'Внешняя копия', telegram:'Telegram', email:'Email',
+  fence:'Подтверждение изоляции',
+}
+async function diagnose() {
+  if (diagnosing.value) return
+  diagnosing.value = true
+  report.value = undefined
+  failed.value = false
+  try {
+    const response = await fetch(endpoint+'?diagnose=true',{cache:'no-store',signal:AbortSignal.timeout(25000)})
+    if (!response.ok) throw Error()
+    report.value = await response.json()
+    await refresh()
+  } catch { failed.value = true }
+  finally { diagnosing.value = false }
+}
 async function refresh() {
   if(pending) return
   pending=true
@@ -154,6 +176,22 @@ defineExpose({refresh})
 
 <template>
   <div class="monitor">
+    <section class="panel diagnosis">
+      <header>
+        <div><h2>{{ t('Состояние кластера') }}</h2>
+          <span v-if="data && !error">{{ t('Активные узлы') }} · {{ active }}/{{ nodes.length }} · {{ t('В очереди') }} {{ queue }}</span>
+        </div>
+        <button class="quiet" type="button" :disabled="diagnosing" @click="diagnose">{{ t(diagnosing ? 'Проверяем…' : 'Запустить диагностику') }}</button>
+      </header>
+      <p v-if="failed" role="alert">{{ t('Не удалось проверить узел. Повторите попытку.') }}</p>
+      <div v-if="report" role="status">
+        <p>{{ t('Проверка текущего узла') }} · {{ date(report.at) }}</p>
+        <ul><li v-for="(ok, key) in report.checks" :key="key">
+          {{ t(checks[key] || key) }}<strong :class="ok ? 'good' : 'warn'">{{ t(ok ? 'В норме' : 'Проверить') }}</strong>
+        </li></ul>
+        <a v-if="report.checks.backup === false" href="/backups">{{ t('Настроить резервное копирование') }}</a>
+      </div>
+    </section>
     <p v-if="error || data?.degraded" class="notice panel" role="alert">{{ error ? t('Нет свежих данных мониторинга. Повторяем запрос каждые 10 секунд.') : t('Мастер недоступен. Показаны только данные этого узла.') }}</p>
     <template v-if="data">
       <section v-if="master && nodes.some(n=>n.role==='replica')" class="panel topology">
@@ -259,6 +297,12 @@ defineExpose({refresh})
 .connection>div:last-child {text-align:right}
 @media(max-width:580px){.connection{grid-template-columns:1fr 1fr;gap:10px}.connection-path{grid-column:1/-1;grid-row:2}}
 
+.diagnosis ul {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:0 24px;list-style:none;margin:8px 0;padding:0}
+.diagnosis li {display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:12px 0;font-size:13px}
+.diagnosis strong {white-space:nowrap}
+.diagnosis header span,.diagnosis p {color:var(--muted);font-size:13px}
+.diagnosis .good {color:var(--ok)}
+.diagnosis .warn {color:var(--error)}
 .monitor {display:grid;gap:18px;min-width:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-bottom:18px}
 .panel {min-width:0}
 header,.filters,.switches,footer,.axis {display:flex;align-items:center;gap:10px;flex-wrap:wrap}

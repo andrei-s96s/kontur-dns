@@ -1075,10 +1075,10 @@
           <button type="button" :aria-pressed="backupView === 'dns'" @click="backupView = 'dns'">{{ t('Настройки DNS') }}</button>
         </nav>
         <KeepAlive>
-          <FullBackup v-if="canManageFullBackup && (backupView === 'full' || !canReadDns)" :can-manage="canManageFullBackup" />
+          <FullBackup ref="fullBackup" v-if="canManageFullBackup && (backupView === 'full' || !canReadDns)" :can-manage="canManageFullBackup" />
           <Backups v-else-if="canReadDns" :can-write="canWrite" @restored="fetchSettings" />
         </KeepAlive>
-        <Maintenance v-if="canManageFullBackup && !accessCapabilities?.replica && (backupView === 'full' || !canReadDns)" />
+        <Maintenance @restore="$refs.fullBackup?.openArchive($event)" v-if="canManageFullBackup && !accessCapabilities?.replica && (backupView === 'full' || !canReadDns)" />
       </template>
       <DnsClient v-if="section === 'dns-client'" />
       <Integrations v-if="section === 'integrations'" :can-write="canManageSecurityPolicy" />

@@ -468,6 +468,22 @@ def maintain():
         return data
 
 
+def promote_fenced(data):
+    """Replace the replica identity atomically, without a standalone interval."""
+    ip = address(os.environ["DNS_SECURITY_DNS_LAN_IP"])
+    node = data["id"]
+    ca = tls.authority("Kontur DNS " + node)
+    key = tls.keypair()
+    promoted = {"role": "master", "name": data.get("name", ""), "id": node, "address": ip,
+                "ca": ca, "peers": {}, "key": key, "cert": tls.issue(ca, node, tls.public(key), ip)}
+    with users.security_transaction():
+        session_store.revoke_all()
+        save(promoted)
+    if state_db.active():
+        state_db.clean_directory(promoted)
+    journals.record("Автоматическое повышение реплики после изоляции мастера", "system", 200)
+
+
 def pull():
     if not full_backup.begin_mutation():
         return
@@ -478,11 +494,13 @@ def pull():
 
 
 async def run():
+    from .operations import consume_fence
     server = active = None
     try:
         while True:
             interval = 2
             try:
+                await asyncio.to_thread(consume_fence)
                 data = await asyncio.to_thread(maintain)
                 if data["role"] != "standalone":
                     interval = 10
@@ -538,10 +556,13 @@ def inspector(cookie):
 
 
 @router.get("/monitor")
-def monitor(response: Response, dns_console_session: str = Cookie(default="")):
+def monitor(response: Response, dns_console_session: str = Cookie(default=""), diagnose: bool = False):
     inspector(dns_console_session)
     response.headers["Cache-Control"] = "no-store"
     data = load()
+    if diagnose:
+        from .operations import diagnostics
+        return diagnostics(data)
     if data["role"] == "replica":
         try:
             return query_master("monitor")
