@@ -140,6 +140,7 @@ AUDIT_ACTIONS = {
     ("POST", "/api/v1/backup/full/export"): "Экспорт зашифрованной копии",
     ("POST", "/api/v1/backup/full/restore"): "Полное восстановление системы",
     ("PUT", "/api/v1/integrations"): "Настройка интеграций",
+    ("POST", "/api/v1/integrations/ldap/inspect"): "Поиск групп и проверка роли LDAP",
     ("POST", "/api/v1/integrations/ldap/test"): "Проверка LDAP",
     ("POST", "/api/v1/integrations/siem/test"): "Проверка SIEM",
     ("PUT", "/api/v1/alerts/settings"): "Настройка оповещений",

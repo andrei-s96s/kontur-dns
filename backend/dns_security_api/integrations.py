@@ -441,6 +441,71 @@ def _ad_primary_group_filter(entry, primary_group_id: str) -> str | None:
     return f"(&(objectClass=group)(objectSid={escaped_sid}))"
 
 
+def _directory_entry(settings, service, username):
+    from ldap3 import SUBTREE
+    from ldap3.utils.conv import escape_filter_chars
+
+    login = username.strip()
+    template = settings.search_filter
+    if (settings.directory_type == "active_directory" and template == "(sAMAccountName={username})"
+            and settings.username_attribute.casefold() == "samaccountname" and "@" in login):
+        template = "(userPrincipalName={username})"
+    search = template.replace("{username}", escape_filter_chars(login))
+    attributes = list(dict.fromkeys([settings.username_attribute, "memberOf", "displayName", "mail", "telephoneNumber",
+                                      "title", "physicalDeliveryOfficeName", "objectGUID", "entryUUID"]))
+    if settings.directory_type == "active_directory":
+        attributes.extend(["objectSid", "primaryGroupID"])
+    service.search(settings.base_dn, search, search_scope=SUBTREE, attributes=attributes,
+                   size_limit=2, time_limit=4)
+    if service.result.get("result") not in (0, 4) or len(service.entries) != 1:
+        return None
+    return service.entries[0]
+
+
+def _directory_attribute(values, key, default=""):
+    value = values.get(key.casefold(), default)
+    return str(value[0] if isinstance(value, list) and value else value or default)
+
+
+def _directory_mapping(settings, service, entry, username, deadline):
+    from ldap3 import BASE
+    from ldap3.utils.conv import escape_filter_chars
+
+    values = {key.casefold(): value for key, value in entry.entry_attributes_as_dict.items()}
+    def one(key, default=""):
+        return _directory_attribute(values, key, default)
+
+    direct_groups = {str(group).casefold() for group in values.get("memberof", [])}
+    primary_group_filter = (
+        _ad_primary_group_filter(entry, one("primaryGroupID"))
+        if settings.directory_type == "active_directory" else None
+    )
+    for mapping in settings.groups:
+        if monotonic() >= deadline:
+            raise DirectoryUnavailable("ldap_authentication_timeout")
+        matches = mapping.group_dn.casefold() in direct_groups
+        if not matches and primary_group_filter:
+            service.search(mapping.group_dn, primary_group_filter, search_scope=BASE,
+                           attributes=["objectClass"], size_limit=1, time_limit=4)
+            matches = service.result.get("result") == 0 and len(service.entries) == 1
+        if not matches and settings.nested_groups:
+            service.search(mapping.group_dn,
+                "(member:1.2.840.113556.1.4.1941:=" + escape_filter_chars(entry.entry_dn) + ")",
+                search_scope=BASE, attributes=["distinguishedName"], size_limit=1, time_limit=4)
+            matches = service.result.get("result") == 0 and len(service.entries) == 1
+        if not matches and settings.directory_type == "ldap":
+            # OpenLDAP does not require a memberOf overlay. Support the
+            # standard groupOfNames, groupOfUniqueNames and posixGroup forms.
+            dn = escape_filter_chars(entry.entry_dn)
+            account = escape_filter_chars(one(settings.username_attribute, username.strip()))
+            service.search(mapping.group_dn, f"(|(member={dn})(uniqueMember={dn})(memberUid={account}))",
+                search_scope=BASE, attributes=["objectClass"], size_limit=1, time_limit=4)
+            matches = service.result.get("result") == 0 and len(service.entries) == 1
+        if matches and mapping.role in access_control.role_catalog():
+            return mapping
+    return None
+
+
 def authenticate_directory(username: str, password: str) -> dict | None:
     config = read_config()
     raw = config["ldap"]
@@ -448,71 +513,29 @@ def authenticate_directory(username: str, password: str) -> dict | None:
         return None
     if len(username) > 128 or len(password) > 1024 or any(ord(char) < 32 or ord(char) == 127 for char in username):
         return None
-    from ldap3 import BASE, SUBTREE
-    from ldap3.utils.conv import escape_filter_chars
     service = user_connection = None
     deadline = monotonic() + 12
     try:
         settings, service = _service_connection(raw)
-        login = username.strip()
-        template = settings.search_filter
-        if (settings.directory_type == "active_directory" and template == "(sAMAccountName={username})"
-                and settings.username_attribute.casefold() == "samaccountname" and "@" in login):
-            template = "(userPrincipalName={username})"
-        search = template.replace("{username}", escape_filter_chars(login))
-        attributes = list(dict.fromkeys([settings.username_attribute, "memberOf", "displayName", "mail", "telephoneNumber",
-                                          "title", "physicalDeliveryOfficeName", "objectGUID", "entryUUID"]))
-        if settings.directory_type == "active_directory":
-            attributes.extend(["objectSid", "primaryGroupID"])
-        service.search(settings.base_dn, search, search_scope=SUBTREE, attributes=attributes,
-                       size_limit=2, time_limit=4)
-        if service.result.get("result") not in (0, 4) or len(service.entries) != 1:
+        entry = _directory_entry(settings, service, username)
+        if entry is None:
             return None
-        entry = service.entries[0]
-        values = {key.casefold(): value for key, value in entry.entry_attributes_as_dict.items()}
-        def one(key, default=""):
-            value = values.get(key.casefold(), default)
-            return str(value[0] if isinstance(value, list) and value else value or default)
         user_connection = _ldap_connection(settings, entry.entry_dn, password)
         if not user_connection.bind():
             return None
-        direct_groups = {str(group).casefold() for group in values.get("memberof", [])}
-        primary_group_filter = (
-            _ad_primary_group_filter(entry, one("primaryGroupID"))
-            if settings.directory_type == "active_directory" else None
-        )
-        selected = None
-        for mapping in settings.groups:
-            if monotonic() >= deadline:
-                raise DirectoryUnavailable("ldap_authentication_timeout")
-            matches = mapping.group_dn.casefold() in direct_groups
-            if not matches and primary_group_filter:
-                service.search(mapping.group_dn, primary_group_filter, search_scope=BASE,
-                               attributes=["objectClass"], size_limit=1, time_limit=4)
-                matches = service.result.get("result") == 0 and len(service.entries) == 1
-            if not matches and settings.nested_groups:
-                service.search(mapping.group_dn,
-                    "(member:1.2.840.113556.1.4.1941:=" + escape_filter_chars(entry.entry_dn) + ")",
-                    search_scope=BASE, attributes=["distinguishedName"], size_limit=1, time_limit=4)
-                matches = service.result.get("result") == 0 and len(service.entries) == 1
-            if not matches and settings.directory_type == "ldap":
-                # OpenLDAP does not require a memberOf overlay. Support the
-                # standard groupOfNames, groupOfUniqueNames and posixGroup forms.
-                dn = escape_filter_chars(entry.entry_dn)
-                account = escape_filter_chars(one(settings.username_attribute, username.strip()))
-                service.search(mapping.group_dn, f"(|(member={dn})(uniqueMember={dn})(memberUid={account}))",
-                    search_scope=BASE, attributes=["objectClass"], size_limit=1, time_limit=4)
-                matches = service.result.get("result") == 0 and len(service.entries) == 1
-            if matches and mapping.role in access_control.role_catalog():
-                selected = mapping.role
-                break
-        if selected is None:
+        mapping = _directory_mapping(settings, service, entry, username, deadline)
+        if mapping is None:
             return None
+        values = {key.casefold(): value for key, value in entry.entry_attributes_as_dict.items()}
+
+        def one(key, default=""):
+            return _directory_attribute(values, key, default)
+
         stable = one("entryUUID") or one("objectGUID") or entry.entry_dn.casefold()
         provider = _directory_provider(raw)
         return {"directory_id": provider + ":" + hashlib.sha256(stable.encode()).hexdigest(),
                 "directory_revision": config.get("directory_revision", "initial"),
-                "username": one(settings.username_attribute, username.strip()), "role": selected,
+                "username": one(settings.username_attribute, username.strip()), "role": mapping.role,
                 "full_name": one("displayName")[:120], "email": one("mail")[:254],
                 "phone": one("telephoneNumber")[:64], "position": one("title")[:100],
                 "office": one("physicalDeliveryOfficeName")[:80]}
@@ -1002,17 +1025,64 @@ def integration_status(dns_console_session: str = Cookie(default="")):
                 "last_drop_reason": cursor.get("last_drop_reason"), "last_drop_at": cursor.get("last_drop_at")}
 
 
-@router.post("/ldap/test")
-def test_ldap(request: LdapSettings, dns_console_session: str = Cookie(default=""), controller: int | None = None):
+def _directory_draft(request: LdapSettings, cookie: str):
     from . import users
-    _principal(dns_console_session, "security_policy_manage")
+    with users.security_transaction():
+        actor = _principal(cookie, "security_policy_manage")
+        old = read_config()["ldap"]
+        _authorize_ldap_secret_reuse(actor, request, old)
+        return _prepared_ldap(request, old)
+
+
+class DirectoryInspection(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    ldap: LdapSettings
+    action: Literal["groups", "role"]
+    query: str = Field(min_length=1, max_length=128, pattern=r"^[^\x00-\x1f\x7f]+$")
+
+
+def _find_directory_groups(settings, connection, query):
+    from ldap3 import SUBTREE
+    from ldap3.utils.conv import escape_filter_chars
+
+    term = escape_filter_chars(query)
+    classes = ("(objectClass=group)" if settings.directory_type == "active_directory" else
+               "(|(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=posixGroup))")
+    connection.search(settings.base_dn, f"(&{classes}(cn=*{term}*))", search_scope=SUBTREE,
+                      attributes=["cn"], size_limit=21, time_limit=4)
+    if connection.result.get("result") not in (0, 4):
+        raise DirectoryUnavailable("ldap_search_failed")
+    return {"groups": [item.entry_dn for item in connection.entries[:20]],
+            "more": len(connection.entries) > 20 or connection.result.get("result") == 4}
+
+
+@router.post("/ldap/inspect")
+def inspect_directory(request: DirectoryInspection, dns_console_session: str = Cookie(default="")):
+    raw = _directory_draft(request.ldap, dns_console_session)
     connection = None
     try:
-        with users.security_transaction():
-            actor = _principal(dns_console_session, "security_policy_manage")
-            old = read_config()["ldap"]
-            _authorize_ldap_secret_reuse(actor, request, old)
-            raw = _prepared_ldap(request, old)
+        settings, connection = _service_connection(raw)
+        if request.action == "groups":
+            return _find_directory_groups(settings, connection, request.query)
+        entry = _directory_entry(settings, connection, request.query)
+        if entry is None:
+            raise HTTPException(status_code=422, detail="ldap_user_not_unique")
+        mapping = _directory_mapping(settings, connection, entry, request.query, monotonic() + 12)
+        return {"role": mapping.role if mapping else None, "group_dn": mapping.group_dn if mapping else None}
+    except HTTPException:
+        raise
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="ldap_search_failed") from error
+    finally:
+        if connection is not None:
+            _close_directory(connection)
+
+
+@router.post("/ldap/test")
+def test_ldap(request: LdapSettings, dns_console_session: str = Cookie(default=""), controller: int | None = None):
+    connection = None
+    try:
+        raw = _directory_draft(request, dns_console_session)
         if controller is not None:
             hosts = [request.host, *request.backup_hosts]
             if not 0 <= controller < len(hosts):

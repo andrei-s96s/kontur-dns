@@ -132,6 +132,11 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             connect.assert_not_called()
             denied_save = await self.call("PUT", body={"expected_revision":saved.json()["revision"], "ldap":request, "siem":{}}, role="security-only")
             self.assertEqual(denied_save.status_code, 403, denied_save.text)
+            redirected = {**request, "host": "directory.example", "backup_hosts": ["other-directory.example"]}
+            denied_preview = await self.call("POST", "/ldap/inspect", {
+                "ldap": redirected, "action": "groups", "query": "ops"}, role="security-only")
+            self.assertEqual(denied_preview.status_code, 403)
+            connect.assert_not_called()
             request["bind_password"] = "CallerOwnedPassword12!"
             allowed = await self.call("POST", "/ldap/test", request, role="security-only")
             self.assertEqual(allowed.status_code, 200, allowed.text)
@@ -268,6 +273,33 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 response = await self.call("POST", "/ldap/test", request)
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.json(), {"detail": detail})
+
+    async def test_directory_inspection_is_read_only_and_scoped(self):
+        request = {"ldap": self.ldap_request(), "action": "groups", "query": "ops*("}
+        entry = SimpleNamespace(entry_dn="cn=ops,dc=example", entry_attributes_as_dict={
+            "memberOf": ["CN=MEMBERS,DC=EXAMPLE"]})
+        service = Mock(entries=[entry] * 21, result={"result": 0})
+        settings = integrations.LdapSettings(**request["ldap"])
+        with patch.object(integrations, "_service_connection", return_value=(settings, service)) as connect, \
+                patch.object(integrations, "_ldap_connection") as user_bind:
+            denied = await self.call("POST", "/ldap/inspect", request, role="read-only")
+            self.assertEqual(denied.status_code, 403)
+            connect.assert_not_called()
+            result = await self.call("POST", "/ldap/inspect", request)
+            self.assertEqual(result.json(), {"groups": [entry.entry_dn] * 20, "more": True})
+            self.assertIn(r"ops\2a\28", service.search.call_args.args[1])
+            request.update(action="role", query="user")
+            ambiguous = await self.call("POST", "/ldap/inspect", request)
+            self.assertEqual(ambiguous.status_code, 422)
+            service.entries = [entry]
+            result = await self.call("POST", "/ldap/inspect", request)
+            self.assertEqual(result.json(), {"role": "read-only", "group_dn": "cn=members,dc=example"})
+            entry.entry_attributes_as_dict.clear()
+            result = await self.call("POST", "/ldap/inspect", request)
+            self.assertEqual(result.json(), {"role": None, "group_dn": None})
+            user_bind.assert_not_called()
+            self.assertEqual(service.unbind.call_count, 4)
+        self.assertEqual(integrations.read_config()["revision"], "initial")
 
     async def test_controller_selection_and_failover(self):
         request = {**self.ldap_request(), "backup_hosts": ["DC2.example"]}

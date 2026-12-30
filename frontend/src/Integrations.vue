@@ -31,6 +31,8 @@ const error = ref('')
 const message = ref('')
 const errors: Record<string, string> = {
   integration_revision_changed: 'Настройки уже изменились. Загрузите сохранённую версию и повторите изменение.',
+  ldap_user_not_unique: 'Нужна одна запись пользователя. Проверьте имя и фильтр поиска.',
+  ldap_search_failed: 'Поиск не выполнен. Проверьте подключение и права чтения каталога.',
   ldap_unknown_role: 'Одна из выбранных ролей больше не существует. Загрузите настройки и выберите роль снова.',
   ldap_password_required: 'Для включения каталога укажите пароль сервисной учётной записи.',
   ldap_configuration_incomplete: 'Для проверки укажите сервер, базовый DN, DN и пароль сервисной учётной записи.',
@@ -85,6 +87,10 @@ async function validateAndSave(event: Event) {
   const form = event.currentTarget as HTMLFormElement
   const first = form.querySelector<HTMLElement>('input:invalid, select:invalid, textarea:invalid')
   const service = first?.closest<HTMLElement>('[data-service]')?.dataset.service
+  if (service === 'ldap' && step.value) {
+    step.value = first?.closest('[data-step="2"]') ? 2 : 1
+    await nextTick()
+  }
   if (service && activeService.value !== service) {
     activeService.value = service
     await nextTick()
@@ -126,9 +132,47 @@ async function save() {
     clearSecret.value = false
     webhookSecret.value = ''
     clearWebhookSecret.value = false
+    step.value = 0
     message.value = 'Настройки интеграций сохранены.'
     await loadStatus()
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось сохранить настройки.' }
+  finally { busy.value = false }
+}
+const step = ref(0)
+const stages = ['Подключение', 'Группы и роли', 'Проверка роли']
+const groupTerm = ref('')
+const userTerm = ref('')
+const matches = ref<{groups: string[]; more: boolean} | null>(null)
+const preview = ref<{role: string | null; group_dn: string | null} | null>(null)
+const domain = ref('')
+const suggestedBase = computed(() => {
+  const parts = domain.value.split('.')
+  if (parts.length < 2 || parts.some(part => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))) return ''
+  return parts.map(part => 'DC=' + part).join(',')
+})
+watch(groupTerm, () => { matches.value = null })
+watch(userTerm, () => { preview.value = null })
+watch(ldapInput, () => { preview.value = matches.value = null }, { deep: true })
+function mapped(dn: string) {
+  return config.value?.ldap.groups.some(group => group.group_dn.toLowerCase() === dn.toLowerCase())
+}
+function addGroup(dn: string) {
+  if (!config.value || mapped(dn) || config.value.ldap.groups.length >= 64) return
+  config.value.ldap.groups.push({ group_dn: dn, role: 'read-only' })
+  groupTerm.value = ''
+}
+async function inspect(action: 'groups' | 'role') {
+  const ldap = ldapInput()
+  const query = action === 'groups' ? groupTerm.value : userTerm.value
+  if (busy.value || !ldap || !query) return
+  busy.value = true
+  preview.value = matches.value = null
+  error.value = message.value = ''
+  try {
+    const result = await request('/ldap/inspect', post({ action, query, ldap: { ...ldap, enabled: false } }))
+    if (action === 'groups') matches.value = result
+    else preview.value = result
+  } catch (failure) { error.value = failure instanceof Error ? failure.message : errors.ldap_search_failed! }
   finally { busy.value = false }
 }
 const checks = ref<Array<{host: string; ok: boolean; detail: string}>>([])
@@ -143,7 +187,7 @@ async function test(kind: 'ldap' | 'siem') {
       const ldap = config.value.ldap
       for (const [index, host] of [ldap.host, ...ldap.backup_hosts].entries()) {
         try {
-          await request('/ldap/test?controller=' + index, post(ldapInput()))
+          await request('/ldap/test?controller=' + index, post({ ...ldapInput(), enabled: false }))
           checks.value.push({ host, ok: true, detail: 'Соединение, вход и базовый DN проверены.' })
         } catch (failure) {
           const detail = failure instanceof Error ? failure.message : errors.ldap_connection_failed!
@@ -198,7 +242,13 @@ onUnmounted(() => {
       <section class="panel integration-section" data-service="ldap" v-show="activeService === 'ldap'" aria-labelledby="directory-title">
         <div class="panel-heading"><div><h2 id="directory-title">Active Directory / LDAP</h2><p>{{ t('Вход с учётной записью каталога. Доступ определяется первой подходящей группой в таблице.') }}</p></div><span class="integration-state" :class="{ enabled: config.ldap.enabled }">{{ config.ldap.enabled ? t('Включён') : t('Отключён') }}</span></div>
         <fieldset :disabled="busy || !canWrite">
-          <label class="check"><input v-model="config.ldap.enabled" type="checkbox">{{ t('Разрешить вход через каталог') }}</label>
+          <div v-if="canWrite" class="wizard">
+            <button type="button" class="quiet" @click="step = step ? 0 : 1">{{ t(step ? 'Все поля' : 'Мастер подключения') }}</button>
+            <template v-if="step">
+              <button v-for="(title, index) in stages" :key="title" type="button" :aria-current="step === index+1 ? 'step' : undefined" @click="step = index+1">{{ index+1 }} · {{ t(title) }}</button>
+            </template>
+          </div>
+          <div v-show="!step || step === 1" data-step="1">
           <div class="integration-grid">
             <label>{{ t('Тип каталога') }}<select v-model="config.ldap.directory_type" @change="directoryType"><option value="active_directory">Active Directory</option><option value="ldap">LDAP</option></select></label>
             <label>{{ t('Сервер каталога') }}<input v-model.trim="config.ldap.host" autocomplete="off" maxlength="253" placeholder="dc.corp.example" :required="config.ldap.enabled"></label>
@@ -212,20 +262,49 @@ onUnmounted(() => {
               </div>
               <button v-if="canWrite && config.ldap.backup_hosts.length < 2" type="button" class="quiet" @click="config.ldap.backup_hosts.push('')">{{ t('Добавить резервный контроллер') }}</button>
             </div>
+            <div v-if="step && config.ldap.directory_type === 'active_directory'" class="wide lookup">
+              <label>{{ t('Домен AD') }}<input v-model.trim="domain" maxlength="253" placeholder="corp.example"></label>
+              <button type="button" :disabled="!suggestedBase" @click="config.ldap.base_dn = suggestedBase">{{ t('Заполнить базовый DN') }}</button>
+            </div>
             <label>{{ t('Базовый DN') }}<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
-            <label>{{ t('DN сервисной учётной записи') }}<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
+            <label>{{ t(config.ldap.directory_type === 'active_directory' ? 'Сервисная запись (DN или user@domain)' : 'DN сервисной учётной записи') }}<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
             <div class="secret-field"><label>{{ t('Пароль сервисной учётной записи') }}<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">{{ t('Удалить сохранённый пароль') }}</label><small v-if="config.ldap.password_set">{{ t('Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.') }}</small></div>
             <div class="secret-field"><label>{{ t('Атрибут имени пользователя') }}<input v-model.trim="config.ldap.username_attribute" pattern="[a-zA-Z][a-zA-Z0-9\-]{0,63}" required></label><small>{{ t('Например, sAMAccountName для AD или uid для LDAP.') }}</small></div>
             <label class="wide">{{ t('Фильтр поиска пользователя') }}<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>{{ t('Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.') }}</small></label>
           </div>
           <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">{{ t('Учитывать вложенные группы Active Directory') }}</label>
           <details v-if="config.ldap.tls !== 'ldap'" class="certificate"><summary>{{ t('Сертификат центра сертификации LDAP') }}</summary><label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>{{ t('При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.') }}</p></details>
+          <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">{{ t('Проверить подключение к каталогу') }}</button><small>{{ t('Проверка использует введённые параметры без сохранения.') }}</small></div>
+          <div aria-live="polite"><p v-for="check in checks" :key="check.host" :class="check.ok ? 'success' : 'error'"><strong>{{ check.host }}</strong> · {{ t(check.detail) }}</p></div>
+          </div>
+          <div v-show="!step || step === 2" data-step="2">
+          <div v-if="canWrite" class="lookup">
+            <label>{{ t('Поиск группы по имени') }}<input v-model.trim="groupTerm" maxlength="128" autocomplete="off" @keydown.enter.prevent="inspect('groups')"></label>
+            <button type="button" :disabled="!groupTerm" @click="inspect('groups')">{{ t('Найти группы') }}</button>
+          </div>
+          <div v-if="matches" class="results" aria-live="polite">
+            <p v-if="!matches.groups.length">{{ t('Группы не найдены.') }}</p>
+            <button v-for="dn in matches.groups" :key="dn" type="button" class="quiet" :disabled="mapped(dn) || config.ldap.groups.length >= 64" @click="addGroup(dn)">{{ mapped(dn) ? '✓' : '+' }} {{ dn }}</button>
+            <p v-if="matches.more">{{ t('Показаны первые 20 групп. Уточните запрос.') }}</p>
+          </div>
           <div class="mapping-heading"><h3>{{ t('Группы и роли') }}</h3><button v-if="canWrite" type="button" :disabled="config.ldap.groups.length >= 64" @click="config.ldap.groups.push({ group_dn: '', role: roles[roles.length - 1]?.id ?? 'read-only' })">{{ t('Добавить группу') }}</button></div>
           <div v-if="config.ldap.groups.length" class="integration-table-wrap"><table class="integration-table mapping-table"><thead><tr><th>{{ t('DN группы · сверху вниз') }}</th><th>{{ t('Роль в панели') }}</th><th :aria-label="t('Действие')"></th></tr></thead><tbody><tr v-for="(group, index) in config.ldap.groups" :key="index"><td><input v-model.trim="group.group_dn" :aria-label="t('DN группы ') + (index + 1)" maxlength="1024" required></td><td><select v-model="group.role" :aria-label="t('Роль группы ') + (index + 1)"><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></select></td><td><div class="row-actions"><button v-if="canWrite" type="button" :disabled="index === 0" :aria-label="t('Поднять группу ') + (index + 1)" @click="config.ldap.groups.splice(index - 1, 0, config.ldap.groups.splice(index, 1)[0]!)">{{ t('Выше') }}</button><button v-if="canWrite" type="button" class="quiet" :aria-label="t('Удалить группу ') + (index + 1)" @click="config.ldap.groups.splice(index, 1)">{{ t('Удалить') }}</button></div></td></tr></tbody></table></div>
           <p v-else class="empty-state">{{ t('Группы не добавлены. Для входа через каталог нужна хотя бы одна группа с ролью.') }}</p>
           <p>{{ t('Пользователь без подходящей группы не получает доступ. Локальные учётные записи и резервный администратор проверяются отдельно.') }}</p>
-          <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">{{ t('Проверить подключение к каталогу') }}</button><small>{{ t('Проверка использует введённые параметры без сохранения.') }}</small></div>
-          <div aria-live="polite"><p v-for="check in checks" :key="check.host" :class="check.ok ? 'success' : 'error'"><strong>{{ check.host }}</strong> · {{ t(check.detail) }}</p></div>
+          </div>
+          <div v-show="!step || step === 3" data-step="3">
+          <div v-if="canWrite" class="lookup">
+            <label>{{ t('Имя пользователя каталога') }}<input v-model.trim="userTerm" maxlength="128" autocomplete="off" @keydown.enter.prevent="inspect('role')"></label>
+            <button type="button" :disabled="!userTerm" @click="inspect('role')">{{ t('Проверить роль') }}</button>
+          </div>
+          <p v-if="canWrite">{{ t('Проверяются правила назначения роли. Пароль и состояние учётной записи не проверяются.') }}</p>
+          <p v-if="preview" role="status"><strong>{{ preview.role ? roles.find(r => r.id === preview?.role)?.name ?? preview.role : t('Нет подходящей группы') }}</strong> {{ preview.group_dn }}</p>
+          <label class="check"><input v-model="config.ldap.enabled" type="checkbox">{{ t('Разрешить вход через каталог') }}</label>
+          </div>
+          <div v-if="step" class="section-actions">
+            <button v-if="step > 1" type="button" @click="step--">{{ t('Назад') }}</button>
+            <button v-if="step < 3" type="button" class="primary" @click="step++">{{ t('Далее') }}</button>
+          </div>
         </fieldset>
       </section>
 
@@ -305,6 +384,11 @@ input, select, textarea { width: 100%; min-width: 0; color: var(--text); }
 button, input:not([type='checkbox']), select { min-height: 38px; }
 input:not([type='checkbox']), textarea { font-family: var(--mono); font-size: 12px; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+.wizard, .lookup { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 14px 0; }
+.wizard [aria-current] { color: var(--accent); border-color: currentColor; }
+.lookup label { flex: 1 1 240px; }
+.results { display: grid; gap: 5px; max-height: 280px; overflow: auto; }
+.results button { text-align: left; white-space: normal; overflow-wrap: anywhere; justify-content: start; }
 .wide { grid-column: 1 / -1; }
 .check { display: flex; align-items: center; gap: 10px; min-height: 38px; color: var(--text); }
 .check input { flex: 0 0 17px; width: 17px; height: 17px; min-height: 17px; margin: 0; padding: 0; accent-color: var(--accent); }
