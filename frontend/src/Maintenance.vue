@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { releaseNotes } from './releaseNotes'
 import { locale, t } from './locale'
 
 const emit = defineEmits<{restore:[file:File]}>()
@@ -41,6 +42,7 @@ const format = (seconds: number) => new Date(seconds * 1000).toLocaleString(loca
 let timer: number | undefined
 let loading = false
 const checking = ref(false)
+const notes = computed(() => releaseNotes(state.value?.releases?.[0]?.notes ?? ''))
 const github = 'https://github.com/andrei-s96s/kontur-dns/releases'
 const checkErrors: Record<string,string> = {
   limit: 'GitHub ограничил число запросов. Повторите проверку позже.',
@@ -135,10 +137,10 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
   <section class="panel maintenance" :aria-busy="busy">
     <div class="panel-heading">
       <h2>{{ t(cluster ? 'Обновление кластера' : 'Ежедневные копии') }}</h2>
-      <button v-if="cluster && !action" type="button" class="quiet" :disabled="checking" @click="checkRelease">
+      <button v-if="cluster && !action" type="button" :disabled="checking" @click="checkRelease">
         {{ t(checking ? 'Проверяем GitHub…' : 'Проверить обновления') }}
       </button>
-      <button v-else-if="!action" type="button" class="quiet" @click="refresh">{{ t('Обновить состояние') }}</button>
+      <button v-else-if="!action" type="button" @click="refresh">{{ t('Обновить состояние') }}</button>
     </div>
     <template v-if="state && cluster">
       <div class="versions" aria-live="polite">
@@ -152,17 +154,28 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
       <p v-else-if="state.checked && Date.now()/1000 - state.checked < 90000 && state.installed === state.releases?.[0]?.tag">{{ t('Установлена последняя версия') }}</p>
       <p v-else-if="state.checked && Date.now()/1000 - state.checked < 90000">{{ t('Более новых стабильных выпусков нет.') }}</p>
       <p v-else>{{ t('Проверьте доступные версии на GitHub.') }}</p>
-      <details v-if="state.releases?.length">
-        <summary>{{ t('Что нового') }} · {{ state.releases[0].tag }}</summary>
-        <p class="notes">{{ state.releases[0].notes }}</p>
-        <a :href="github + '/tag/' + state.releases[0].tag" target="_blank" rel="noopener noreferrer">{{ t('Открыть выпуск на GitHub') }}</a>
-      </details>
-      <details v-if="state.releases?.length">
-        <summary>{{ t('История релизов') }}</summary>
-        <div v-for="release in state.releases" :key="release.tag" class="archive">
-          <a :href="github + '/tag/' + release.tag" target="_blank" rel="noopener noreferrer">{{ release.tag }}</a>
-        </div>
-      </details>
+      <div v-if="state.releases?.length" class="release-info">
+        <details class="changes">
+          <summary>{{ t('Что нового') }} <span>{{ state.releases[0].tag }}</span></summary>
+          <ul v-if="notes.length">
+            <li v-for="(row, index) in notes" :key="index">
+              <template v-for="(part, i) in row" :key="i">
+                <a v-if="part.href" :href="part.href" :class="{emphasis:part.strong}" target="_blank" rel="noopener noreferrer">{{ part.text }}</a>
+                <strong v-else-if="part.strong">{{ part.text }}</strong>
+                <template v-else>{{ part.text }}</template>
+              </template>
+            </li>
+          </ul>
+          <a class="release-link" :href="github + '/tag/' + state.releases[0].tag" target="_blank" rel="noopener noreferrer">{{ t('Открыть выпуск на GitHub') }} <span aria-hidden="true">↗</span></a>
+        </details>
+        <details v-if="state.releases.length > 1">
+          <summary>{{ t('История релизов') }}</summary>
+          <div class="past-releases">
+            <a v-for="release in state.releases.slice(1)" :key="release.tag"
+              :href="github + '/tag/' + release.tag" target="_blank" rel="noopener noreferrer">{{ release.tag }} <span aria-hidden="true">↗</span></a>
+          </div>
+        </details>
+      </div>
       <p v-if="state.stage !== 'idle'" role="status">{{ state.target }} · {{ t(stages[state.stage] || state.stage) }}</p>
       <template v-if="ready && (state.available || state.offer)">
         <p v-if="!state.worker">{{ t('Для установки включите службу kontur-rolling.timer на основном узле.') }}</p>
@@ -225,7 +238,22 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
 <style scoped>
 .versions { display:grid; grid-template-columns:1fr 1fr 2fr; gap:16px; border-block:1px solid var(--line); padding:16px 0; font-size:13px; }
 .versions strong { display:block; margin-top:6px; font-size:16px; font-variant-numeric:tabular-nums; }
-.notes { white-space:pre-wrap; padding:14px 0; max-height:16rem; overflow:auto; }
+.release-info { border-top:1px solid var(--line); font-size:14px; }
+.release-info details { border-bottom:1px solid var(--line); }
+.release-info summary { display:flex; align-items:center; gap:10px; min-height:48px; font-weight:600; color:var(--text); list-style:none; }
+.release-info summary::-webkit-details-marker { display:none; }
+.release-info summary::after { content:""; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); margin:0 6px 4px auto; }
+.release-info details[open] summary::after { transform:rotate(225deg); margin-bottom:-3px; }
+.release-info summary:hover { color:var(--accent); }
+.changes summary span,.past-releases a { padding:4px 9px; border:1px solid var(--line); border-radius:7px; font:500 13px var(--mono); }
+.changes ul { max-width:85ch; padding:0 0 0 1.25em; margin:4px 0; display:grid; gap:12px; line-height:1.65; }
+.changes li { padding-left:4px; }
+.changes li::marker { color:var(--accent); }
+.changes .emphasis,.changes strong { font-weight:650; }
+.release-info a { color:var(--accent); text-underline-offset:3px; }
+.release-info a:hover { text-decoration:underline; }
+.release-link { display:inline-block; margin:14px 0 18px; font-weight:550; }
+.past-releases { display:flex; flex-wrap:wrap; gap:10px; padding:0 0 16px; }
 .maintenance .panel-heading { flex-wrap:wrap; gap:12px; }
 @media(max-width:650px) { .versions { grid-template-columns:1fr 1fr; } .versions div:last-child { grid-column:1/-1; } }
 .maintenance { display:grid; gap:16px; margin:16px 0; min-width:0; overflow-wrap:anywhere; }
