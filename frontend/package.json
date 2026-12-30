@@ -11,10 +11,10 @@
   "dependencies": {
     "@fontsource-variable/inter": "6.0.1",
     "@lucide/vue": "1.96.0",
-    "@vitejs/plugin-vue": "6.1.1",
+    "@vitejs/plugin-vue": "6.1.2",
     "typescript": "6.0.3",
-    "vite": "8.4.1",
-    "vue": "3.5.47",
-    "vue-tsc": "3.3.14"
+    "vite": "8.4.6",
+    "vue": "3.5.48",
+    "vue-tsc": "3.4.5"
   }
 }
