@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS upstream-build
+FROM golang:1.27-alpine AS upstream-build
 WORKDIR /src
 COPY upstream-forwarder/go.mod upstream-forwarder/go.sum ./
 RUN go mod download
