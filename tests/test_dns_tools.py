@@ -13,6 +13,21 @@ from dns_security_policy import Action
 
 
 class PreviewTests(unittest.TestCase):
+    def test_temporary_exceptions_expire_in_order(self):
+        items = [{"domain": "Blocked.Example.", "expires_at": 100}, {"domain": "a.blocked.example", "expires_at": 200}]
+        settings = dns_settings.Settings(blacklist=["blocked.example"], temporary_allowlist=items)
+        query = policy_preview.Query(name="a.blocked.example")
+        with patch.object(policy_preview, "time", return_value=50), patch.object(users, "principal_from_cookie"), \
+                patch.object(policy_preview.access_control, "require_permission"), patch.object(dns_settings, "applied_snapshot", return_value=None), \
+                patch.object(policy_preview.feeds, "read_json", return_value={}):
+            result = policy_preview.preview_draft(policy_preview.Preview(settings=settings, query=query), "")
+            self.assertEqual(result["decision"]["expires_at"], 200)
+            self.assertEqual(result["after_expiry"]["action"], "block")
+        self.assertEqual(settings.active_allowlist(100), ("a.blocked.example",))
+        self.assertEqual(settings.active_allowlist(200), ())
+        with self.assertRaises(ValidationError):
+            dns_settings.Settings(temporary_allowlist=[*items, items[0]])
+
     def test_rule_ids_survive_read_edit_reorder_and_policy_lookup(self):
         legacy = [{'name':'Allow','target_type':'domain','target':'safe.example.org','action':'allow'},
                   {'name':'Block','target_type':'domain','target':'example.org','action':'block'}]

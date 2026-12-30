@@ -168,3 +168,7 @@
 .console .cluster .cluster-actions {padding:12px; border:var(--edge); border-radius:5px}
 .console .cluster .cluster-actions button {max-width:100%; white-space:normal}
 .console .cluster button.cluster-risk {border-color:var(--error); color:var(--error)}
+
+.temporary-entry { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 12px 0; }
+.temporary-entry label { flex: 1 1 210px; min-width: 0; }
+.temporary-entry .field-hint { align-self: center; }

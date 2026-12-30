@@ -63,6 +63,7 @@ const edeLabels: { [code: number]: string } = { 22: 'Авторитетный с
     <p v-if="error" class="panel error" role="alert">{{ t(error) }}</p>
     <section v-if="result" class="panel lookup-result" aria-labelledby="lookup-result-heading" aria-live="polite">
       <div class="panel-heading"><h2 id="lookup-result-heading">{{ result.query.name }} · {{ result.query.qtype }}</h2><strong :class="result.rcode === 'NOERROR' ? 'lookup-ok' : 'lookup-code'">{{ result.rcode }}</strong></div>
+      <a v-if="result.query.name !== '.'" :href="'/rules?simulate=' + encodeURIComponent(result.query.name) + '&qtype=' + encodeURIComponent(result.query.qtype)">{{ t('Проверить домен в симуляторе правил') }}</a>
       <dl class="result-summary"><div><dt>{{ t('Задержка') }}</dt><dd>{{ result.latency_ms.toLocaleString(locale(), { maximumFractionDigits: 2 }) }} {{ t('мс') }}</dd></div><div><dt>{{ t('Резолвер') }}</dt><dd>{{ result.resolver }}</dd></div><div><dt>{{ t('Транспорт') }}</dt><dd>{{ result.tcp_fallback ? 'UDP → TCP' : result.query.transport.toUpperCase() }}</dd></div><div><dt>DNSSEC AD</dt><dd>{{ result.authenticated_data ? t('Подтверждён резолвером') : result.query.dnssec ? t('Не подтверждён') : t('Не запрошен') }}</dd></div></dl>
       <p v-if="result.truncated" class="field-hint">{{ t('Ответ усечён. Полученный набор записей может быть неполным.') }}</p>
       <ul v-if="result.extended_errors?.length" class="extended-errors" :aria-label="t('Расширенные ошибки DNS')">

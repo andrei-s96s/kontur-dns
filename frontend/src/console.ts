@@ -139,6 +139,7 @@ interface Settings {
   authoritative_zones: AuthoritativeZone[]
   blacklist: string[]
   allowlist: string[]
+  temporary_allowlist: {domain: string; expires_at: number}[]
   local_records: LocalRecord[]
   categories: Category[]
   rules?: DnsRule[]
@@ -176,6 +177,7 @@ interface Runtime {
 }
 
 type PreviewDecision = {
+  expires_at?: number
   action: 'allow' | 'block' | 'monitor'
   source: 'default' | 'rule' | 'exception' | 'local' | 'blocklist' | 'category' | 'service'
   rule_name: string
@@ -188,6 +190,7 @@ type PreviewDecision = {
 }
 
 type RulePreview = {
+  after_expiry?: PreviewDecision
   current: PreviewDecision | null
   current_revision: string | null
   decision: PreviewDecision
@@ -340,6 +343,8 @@ export default defineComponent({
     savedRouteSummary: null as { upstreams: number; upstreamMode: UpstreamMode; zones: number; authoritativeZones: number } | null,
     blacklistText: '',
     allowlistText: '',
+    exceptionDuration: 3600,
+    exceptionClock: Math.floor(Date.now() / 1000),
     wideNav: window.matchMedia('(min-width: 1120px)').matches,
     menuOpen: false,
     dashboardView: 'traffic',
@@ -539,7 +544,7 @@ export default defineComponent({
         forwarding: [s.forwarding, s.single_label_forwarder, s.single_label_suffix],
         zones: s.authoritative_zones, records: s.local_records, feeds: s.feeds,
         rules: [this.ruleDrafts, this.groupDrafts, this.profileDrafts],
-        categories: this.categoryDrafts, allowlist: this.allowlistText,
+        categories: this.categoryDrafts, allowlist: [this.allowlistText, s.temporary_allowlist],
         blacklist: [this.blacklistText, s.blocking_enabled, s.blocking_response, s.rebinding.enabled, this.rebindingZonesText],
         geo: s.geo_blocking, dga: s.dga, logs: s.log_queries,
         cache: [s.cache, this.packetExclusionsText],
@@ -659,6 +664,7 @@ export default defineComponent({
       })
     },
     visibleRulePreview(): RulePreview | null {
+      if ([this.previewResult?.decision, this.previewResult?.current].some(d => d?.expires_at && d.expires_at <= this.exceptionClock)) return null
       return this.previewResult && this.previewResultFor === this.previewRequest ? this.previewResult : null
     },
     highlightedBucket() {
@@ -697,6 +703,7 @@ export default defineComponent({
       this.fetchAccess()
       this.poll = window.setInterval(() => {
         if (document.hidden) return
+        this.exceptionClock = Math.floor(Date.now() / 1000)
         this.refreshRuntime()
         this.fetchFeedStatus()
       }, 4000)
@@ -918,7 +925,7 @@ export default defineComponent({
     },
     setSnapshot(snapshot: { settings: Settings; revision: string }) {
       this.savedDns = markRaw(structuredClone(snapshot))
-      this.settings = { ...snapshot.settings, rebinding: snapshot.settings.rebinding ?? { enabled: false, trusted_zones: [] }, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
+      this.settings = { ...snapshot.settings, temporary_allowlist: snapshot.settings.temporary_allowlist ?? [], rebinding: snapshot.settings.rebinding ?? { enabled: false, trusted_zones: [] }, upstream_mode: snapshot.settings.upstream_mode ?? 'balanced',
         cache: { ...snapshot.settings.cache, serve_stale_seconds: snapshot.settings.cache.serve_stale_seconds ?? 0 },
         client_transports: snapshot.settings.client_transports ?? { dot: false, doh: false },
         client_limits: snapshot.settings.client_limits ?? { per_ip: 0, per_subnet: 0, subnet_prefix: 24 } }
@@ -949,9 +956,28 @@ export default defineComponent({
       this.savedSections = markRaw(JSON.parse(JSON.stringify(this.draftSections)))
       if (this.section === 'rules') this.consumeRuleQuickAction()
     },
+    exceptionDate(timestamp: number) {
+      return new Date(timestamp * 1000).toLocaleString(locale())
+    },
+    addTemporaryException() {
+      if (!this.settings || this.settings.temporary_allowlist.length >= 256) return
+      this.settings.temporary_allowlist.push({ domain: '', expires_at: Math.floor(Date.now()/1000) + this.exceptionDuration })
+      void this.$nextTick(() => document.querySelector<HTMLInputElement>('.temporary-entry:last-child input')?.focus())
+    },
     consumeRuleQuickAction() {
       if (!this.settings || !this.canWrite || this.section !== 'rules') return
       const params = new URLSearchParams(window.location.search)
+      const lookup = params.get('simulate')
+      if (lookup && lookup.length <= 253) {
+        this.previewDomain = lookup
+        this.previewType = params.get('qtype') || 'A'
+        params.delete('simulate')
+        params.delete('qtype')
+        window.history.replaceState(null, '', window.location.pathname + (params.size ? '?' + params : ''))
+        this.activeLocation = window.location.pathname + window.location.search
+        void this.$nextTick(() => document.getElementById('rule-preview-title')?.scrollIntoView({ block: 'center' }))
+        return
+      }
       const domain = (params.get('new_domain') ?? '').trim().replace(/\.$/, '').toLowerCase()
       const action = params.get('action')
       if (!domain || !['allow', 'block'].includes(action ?? '') || domain.length > 253

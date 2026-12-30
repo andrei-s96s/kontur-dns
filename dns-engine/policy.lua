@@ -8,6 +8,11 @@ local function classify(dq, current)
     local sources = blocked_suffixes[current]
     listed = listed or sources ~= nil
     allowed = allowed or allowed_suffixes[current] == true
+    local deadline = temporary_suffixes[current]
+    if deadline and os.time() < deadline then
+      dq.variable = true
+      allowed = true
+    end
     if sources and sources ~= true then
       for _, source in ipairs(sources) do
         if not seen_sources[source] then

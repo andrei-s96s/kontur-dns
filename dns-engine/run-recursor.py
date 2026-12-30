@@ -248,6 +248,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
             categories[domain].append(f"{{name = {name}, block = {blocks}}}")
     groups = [(domain, "{" + ", ".join(matches) + "}") for domain, matches in categories.items()]
     allowed = [(domain, "true") for domain in policy.get("allowlist", [])]
+    temporary = [(item["domain"], str(int(item["expires_at"]))) for item in policy.get("temporary_allowlist", [])]
     packet_exclusions = [
         (domain, "true") for domain in policy.get("cache", {}).get("packet_exclusions", [])
     ]
@@ -316,6 +317,7 @@ def stage(directory, settings, journal_port=None, forwarder_address=None):
         )
     (directory / "policy.lua").write_text(
         lua_shared_rows("blocked_suffixes", entries) + lua_shared_rows("category_suffixes", groups)
+        + lua_table("temporary_suffixes", temporary)
         + lua_table("allowed_suffixes", allowed) + lua_table("local_records", local_entries)
         + lua_table("packet_cache_exclusions", packet_exclusions)
         + lua_table("rebinding_trusted_zones", rebinding_zones)

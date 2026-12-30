@@ -778,6 +778,20 @@
             <template v-else-if="section === 'allowlist'">
               <h2>{{ t('Разрешённые домены') }}</h2>
               <p id="allowlist-format" class="field-hint">{{ t('Исключение имеет приоритет над локальным списком блокировки, внешними списками и категориями. Укажите одно доменное имя на строку.') }}</p>
+              <h3>{{ t('Временные исключения') }}</h3>
+              <p class="field-hint">{{ t('Срок отсчитывается с добавления строки. Сохраните изменения, чтобы разрешить домен и его поддомены. Явные правила имеют приоритет.') }}</p>
+              <div class="temporary-entry">
+                <label>{{ t('Срок действия') }}<select v-model.number="exceptionDuration"><option :value="3600">{{ t('1 час') }}</option><option :value="86400">{{ t('24 часа') }}</option><option :value="604800">{{ t('7 дней') }}</option></select></label>
+                <button type="button" :disabled="settings.temporary_allowlist.length >= 256" @click="addTemporaryException">{{ t('Добавить исключение') }}</button>
+              </div>
+              <div>
+                <div v-for="(item, index) in settings.temporary_allowlist" :key="index" class="temporary-entry">
+                  <label>{{ t('Домен') }}<input v-model.trim="item.domain" required maxlength="253" placeholder="portal.example.org" spellcheck="false"></label>
+                  <span class="field-hint">{{ t(item.expires_at <= exceptionClock ? 'Срок истёк' : 'Действует до') }} · {{ exceptionDate(item.expires_at) }}</span>
+                  <button type="button" class="quiet" @click="settings.temporary_allowlist.splice(index,1)">{{ t('Удалить') }}</button>
+                </div>
+              </div>
+              <h3>{{ t('Постоянные исключения') }}</h3>
               <label for="allowlist">{{ t('Домены') }}</label>
               <textarea id="allowlist" v-model="allowlistText" rows="9" placeholder="portal.example.org" aria-describedby="allowlist-format" spellcheck="false"></textarea>
             </template>
@@ -838,6 +852,10 @@
                           <code v-if="side.decision.rcode">{{ side.decision.rcode }}</code>
                         </p>
                         <p>{{ side.decision.source === 'default' ? t('Разрешение по умолчанию') : ['rule', 'category'].includes(side.decision.source) ? side.decision.rule_name : t(side.decision.rule_name) }}</p>
+                        <p v-if="side.decision.expires_at">{{ t('Действует до') }} · {{ exceptionDate(side.decision.expires_at) }}</p>
+                        <p v-if="side.decision === visibleRulePreview.decision && visibleRulePreview.after_expiry">
+                          {{ t('После истечения срока') }} · <strong>{{ t({ allow: 'Разрешение', block: 'Блокировка', monitor: 'Наблюдение' }[visibleRulePreview.after_expiry.action]) }}</strong>
+                        </p>
                         <p v-if="side.decision.matched_targets.length" class="field-hint">{{ t('Совпало с доменом') }} · {{ side.decision.matched_targets.join(', ') }}</p>
                         <p v-if="side.decision.feed_names?.length" class="field-hint">{{ t('Списки') }} · {{ side.decision.feed_names.join(', ') }}</p>
                         <p v-if="side.decision.client_group" class="field-hint">{{ t('Группа клиентов') }} · {{ side.decision.client_group }}</p>

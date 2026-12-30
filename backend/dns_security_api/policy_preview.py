@@ -1,4 +1,5 @@
 """Read-only preview of draft domain/client rules and proved shadowing."""
+from time import time
 from functools import cache
 from ipaddress import ip_address, ip_network
 
@@ -53,7 +54,7 @@ def suffixes(name):
     return tuple('.'.join(labels[index:]) for index in range(len(labels)))
 
 
-def preview(settings, query, imported, *, check_shadowing=True):
+def preview(settings, query, imported, *, check_shadowing=True, now=None):
     address = ip_address(query.client_ip)
     client_group = dns_settings.matching_client_group(settings, address)
     query_suffixes = suffixes(query.name)
@@ -134,7 +135,8 @@ def preview(settings, query, imported, *, check_shadowing=True):
                       rule_id=rule.id)
         indexes[item.rule_id] = index
 
-    exceptions = set(settings.allowlist)
+    now = time() if now is None else now
+    exceptions = set(settings.active_allowlist(now))
     if matches := [domain for domain in query_suffixes if domain in exceptions]:
         append('Исключения блокировки', Action.ALLOW, 'exception', matches)
     if settings.blocking_enabled:
@@ -167,6 +169,9 @@ def preview(settings, query, imported, *, check_shadowing=True):
         'logged_rules': [match.rule_name for match in decision.matched_rules if match.action == Action.LOG_CONTINUE],
         **sources.get(decision.final_rule_id, {'source': 'default', 'matched_targets': []}),
     }
+    if result['source'] == 'exception' and not set(settings.allowlist).intersection(query_suffixes):
+        result['expires_at'] = max(item.expires_at for item in settings.temporary_allowlist
+                                   if item.domain in query_suffixes and item.expires_at > now)
     return {'decision': result, 'warnings': warnings,
             'limitations': ['Это предварительная проверка правил, без реального DNS-запроса.',
                             'DGA, геоблокировка IP-ответов, CNAME-цепочки и DNSSEC здесь не оцениваются.',
@@ -178,9 +183,13 @@ def preview_draft(request: Preview, dns_console_session: str = Cookie(default=''
     access_control.require_permission(users.principal_from_cookie(dns_console_session), 'dns_read')
     imported = {url: set(domains) for url, domains in feeds.read_json(feeds.DOMAINS_FILE).get('sources', {}).items()}
     applied = dns_settings.applied_snapshot()
-    result = preview(request.settings, request.query, imported)
-    current = preview(applied.settings, request.query, imported, check_shadowing=False)['decision'] if applied else None
-    fields = ('action', 'rule_id', 'rule_name', 'source', 'matched_targets', 'feed_names', 'rcode',
+    now = time()
+    result = preview(request.settings, request.query, imported, now=now)
+    if deadline := result['decision'].get('expires_at'):
+        result['after_expiry'] = preview(request.settings, request.query, imported, now=deadline,
+                                         check_shadowing=False)['decision']
+    current = preview(applied.settings, request.query, imported, check_shadowing=False, now=now)['decision'] if applied else None
+    fields = ('expires_at', 'action', 'rule_id', 'rule_name', 'source', 'matched_targets', 'feed_names', 'rcode',
               'client_group', 'categories', 'logged_rules')
     return {**result, 'query': request.query, 'current': current, 'current_revision': applied.revision if applied else None,
             'changed': any(current.get(key) != result['decision'].get(key) for key in fields) if current else None}

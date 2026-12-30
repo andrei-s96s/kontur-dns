@@ -350,7 +350,7 @@ def policy_lookup(request: LookupRequest) -> dict:
                 rule.name, Action(rule.action), tuple(f".{name}" for name in targets),
                 tuple(rule.source_networks), (rule.qtype,) if rule.qtype else (), rule.id,
             ))
-        decision = policy(blacklist, tuple(config.allowlist), local_names, tuple(rules), tuple(custom_rules)).lookup(
+        decision = policy(blacklist, config.active_allowlist(), local_names, tuple(rules), tuple(custom_rules)).lookup(
             domain=request.domain, client_ip=request.client_ip, qtype=request.qtype
         )
     except ValueError as error:

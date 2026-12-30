@@ -390,7 +390,30 @@ class ClientLimits(BaseModel):
     subnet_prefix: int = Field(default=24, ge=8, le=32)
 
 
+class TemporaryException(BaseModel):
+    domain: str
+    expires_at: int = Field(strict=True, ge=1, le=253402300799)
+
+    @field_validator("domain")
+    @classmethod
+    def normalized(cls, value):
+        return normalize_zone(value)
+
+
 class Settings(BaseModel):
+    temporary_allowlist: list[TemporaryException] = Field(default_factory=list, max_length=256)
+
+    def active_allowlist(self, now=None):
+        now = time() if now is None else now
+        return (*self.allowlist, *(item.domain for item in self.temporary_allowlist if item.expires_at > now))
+
+    @field_validator("temporary_allowlist")
+    @classmethod
+    def unique_exceptions(cls, items):
+        if len({item.domain for item in items}) != len(items):
+            raise ValueError("duplicate temporary exception")
+        return items
+
     client_transports: ClientTransports = Field(default_factory=ClientTransports)
     client_limits: ClientLimits = Field(default_factory=ClientLimits)
     upstreams: list[UpstreamServer] = Field(default_factory=list, max_length=8)

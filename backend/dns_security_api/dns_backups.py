@@ -24,6 +24,7 @@ LABELS = {
     "upstreams": "Серверы по умолчанию", "upstream_mode": "Выбор upstream",
     "forwarding": "Пересылки", "authoritative_zones": "Свои зоны",
     "blacklist": "Список блокировки", "allowlist": "Исключения блокировки",
+    "temporary_allowlist": "Временные исключения",
     "feeds": "Внешние списки", "categories": "Категории доменов", "rules": "Правила DNS",
     "local_records": "Локальные записи", "blocking_enabled": "Блокировка",
     "client_transports": "Защищённые клиентские транспорты",

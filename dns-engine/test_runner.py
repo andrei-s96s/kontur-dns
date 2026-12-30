@@ -164,6 +164,19 @@ local dq=question('geo.example.'); assert(postresolve(dq)==true); assert(dq.rcod
 local safe=question('safe.example.'); assert(preresolve(safe)==false); assert(postresolve(safe)==false)
 ''')
 
+    def test_exception_expires_without_reloading_policy(self):
+        self.settings.update(blacklist=["blocked.example"], blocking_enabled=True,
+                             temporary_allowlist=[{"domain": "ok.blocked.example", "expires_at": 1000}])
+        self.stage()
+        self.run_lua('''
+os.time=function() return 999 end
+local q=question('sub.ok.blocked.example.')
+assert(preresolve(q)==false and q.variable==true)
+assert(preresolve(question('other.blocked.example.'))==true)
+os.time=function() return 1000 end
+assert(preresolve(question('sub.ok.blocked.example.'))==true)
+''')
+
     def test_lua_rules_cache_variation_categories_and_dga(self):
         self.settings.update(blacklist=["blocked.example"], allowlist=["safe.blocked.example"],
             categories=[{"name": "malware", "domains": ["classified.example"], "block": True}],
