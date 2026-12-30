@@ -91,6 +91,20 @@ class FullBackupTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
+    async def test_manual_release_check_is_master_only_and_does_not_install(self):
+        from dns_security_api import releases, update_bridge
+        with patch.object(maintenance.cluster, "load", return_value={"role": "replica"}):
+            self.assertEqual((await self.call("maintenance/check")).status_code, 409)
+        with patch.object(maintenance.cluster, "load", return_value={"role": "master"}), \
+                patch.object(releases, "check") as check, \
+                patch.object(releases, "summary", return_value={"available": "v0.8.0"}):
+            self.assertEqual((await self.call("maintenance/check")).status_code, 200)
+            check.assert_called_once_with(manual=True)
+            self.assertIsNone(maintenance.status()["offer"])
+            update_bridge.handle({"offer": None, "automatic": True})
+            self.assertEqual(maintenance.status()["offer"], "v0.8.0")
+            self.assertFalse(maintenance.read("update-job.json"))
+
     async def test_update_requires_offer_and_creates_verified_archive(self):
         from dns_security_api import update_bridge
         proof = {"current_password": self.password}

@@ -5,6 +5,10 @@ import { locale, t } from './locale'
 const props = defineProps<{ cluster?: boolean }>()
 type Action = 'enable' | 'disable' | 'create' | 'download' | 'update'
 interface State {
+  recursor?: string; clickhouse?: string
+  installed: string; available?: string; checked?: number; worker: boolean; check_error?: string
+  releases?: {tag:string;notes:string}[]
+  history?: {id:string;target:string;stage:string;finished:number}[]
   enabled: boolean; at: string; keep: number; files: string[]
   failed_at?: number; last_success?: number; stage: string; target?: string; offer?: string
 }
@@ -35,8 +39,32 @@ const ready = computed(() => state.value && ['idle','done','failed'].includes(st
 const format = (seconds: number) => new Date(seconds * 1000).toLocaleString(locale())
 let timer: number | undefined
 let loading = false
+const checking = ref(false)
+const github = 'https://github.com/andrei-s96s/kontur-dns/releases'
+const checkErrors: Record<string,string> = {
+  limit: 'GitHub ограничил число запросов. Повторите проверку позже.',
+  network: 'Нет связи с GitHub. Проверьте доступ в интернет на основном узле.',
+  invalid: 'GitHub не вернул стабильный выпуск с полным комплектом файлов.',
+}
+async function checkRelease() {
+  if (checking.value || busy.value || action.value) return
+  if (!state.value) { await refresh(); if (!state.value) return }
+  checking.value = true
+  error.value = ''
+  message.value = ''
+  try {
+    const response = await fetch(api + '/check', {method:'POST', cache:'no-store', signal:AbortSignal.timeout(25000)})
+    if (!response.ok) throw new Error()
+    const data = await response.json()
+    window.dispatchEvent(new CustomEvent('kontur-release', {detail:data.available}))
+  } catch {
+    error.value = 'Не удалось выполнить проверку. Повторите попытку.'
+    return
+  } finally { checking.value = false }
+  await refresh()
+}
 async function refresh() {
-  if (busy.value || loading || action.value) return
+  if (checking.value || busy.value || loading || action.value) return
   loading = true
   try {
     const response = await fetch(api, { cache: 'no-store' })
@@ -87,7 +115,7 @@ async function submit() {
       window.setTimeout(() => URL.revokeObjectURL(url), 5000)
     } else {
       state.value = await response.json()
-      message.value = action.value === 'disable' ? 'Расписание отключено. Архивы сохранены.' : 'Копия создана и проверена.'
+      message.value = action.value === 'update' ? 'Копия проверена. Заявка на обновление отправлена.' : action.value === 'disable' ? 'Расписание отключено. Архивы сохранены.' : 'Копия создана и проверена.'
     }
     clear()
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось выполнить действие. Повторите попытку.' }
@@ -104,18 +132,50 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
   <section class="panel maintenance" :aria-busy="busy">
     <div class="panel-heading">
       <h2>{{ t(cluster ? 'Обновление кластера' : 'Ежедневные копии') }}</h2>
-      <button v-if="!action" type="button" class="quiet" @click="refresh">{{ t('Обновить состояние') }}</button>
+      <button v-if="cluster && !action" type="button" class="quiet" :disabled="checking" @click="checkRelease">
+        {{ t(checking ? 'Проверяем GitHub…' : 'Проверить обновления') }}
+      </button>
+      <button v-else-if="!action" type="button" class="quiet" @click="refresh">{{ t('Обновить состояние') }}</button>
     </div>
     <template v-if="state && cluster">
+      <div class="versions" aria-live="polite">
+        <div>{{ t('Установлено') }}<strong>{{ state.installed || '—' }}</strong></div>
+        <div>GitHub Releases<strong>{{ state.releases?.[0]?.tag || '—' }}</strong></div>
+        <div>{{ t('Последняя успешная проверка') }}<strong>{{ state.checked ? format(state.checked) : '—' }}</strong></div>
+      </div>
+      <p v-if="state.recursor && state.clickhouse">{{ t('В комплекте установленного выпуска') }} · PowerDNS {{ state.recursor }} · ClickHouse {{ state.clickhouse }}</p>
+      <p v-if="state.check_error" class="error" role="alert">{{ t(checkErrors[state.check_error]) }}</p>
+      <p v-else-if="state.available" role="status">{{ t('Доступно обновление') }} · {{ state.available }}</p>
+      <p v-else-if="state.checked && Date.now()/1000 - state.checked < 90000 && state.installed === state.releases?.[0]?.tag">{{ t('Установлена последняя версия') }}</p>
+      <p v-else-if="state.checked && Date.now()/1000 - state.checked < 90000">{{ t('Более новых стабильных выпусков нет.') }}</p>
+      <p v-else>{{ t('Проверьте доступные версии на GitHub.') }}</p>
+      <details v-if="state.releases?.length">
+        <summary>{{ t('Что нового') }} · {{ state.releases[0].tag }}</summary>
+        <p class="notes">{{ state.releases[0].notes }}</p>
+        <a :href="github + '/tag/' + state.releases[0].tag" target="_blank" rel="noopener noreferrer">{{ t('Открыть выпуск на GitHub') }}</a>
+      </details>
+      <details v-if="state.releases?.length">
+        <summary>{{ t('История релизов') }}</summary>
+        <div v-for="release in state.releases" :key="release.tag" class="archive">
+          <a :href="github + '/tag/' + release.tag" target="_blank" rel="noopener noreferrer">{{ release.tag }}</a>
+        </div>
+      </details>
       <p v-if="state.stage !== 'idle'" role="status">{{ state.target }} · {{ t(stages[state.stage] || state.stage) }}</p>
-      <template v-if="ready">
-        <p v-if="!state.offer">{{ t('Нет одобренной версии. Проверьте сервис обновления на основном узле.') }}</p>
+      <template v-if="ready && (state.available || state.offer)">
+        <p v-if="!state.worker">{{ t('Для установки включите службу kontur-rolling.timer на основном узле.') }}</p>
+        <p v-else-if="state.offer !== state.available">{{ t('Служба установки ожидает актуальную версию.') }}</p>
         <template v-else>
-          <p>{{ state.offer }} · {{ t('Сначала обновится реплика. После проверки связи и DNS обновится основной узел.') }}</p>
-          <a v-if="!state.enabled" href="/backups">{{ t('Сначала настройте ежедневное копирование.') }}</a>
-          <button v-else-if="!action" class="primary" type="button" @click="start('update')">{{ t(titles.update) }} · {{ state.offer }}</button>
+          <p>{{ t('Сначала обновится реплика. После проверки связи и DNS обновится основной узел.') }}</p>
+          <button v-if="state.enabled && !action" :disabled="checking" class="primary" type="button" @click="start('update')">{{ t(titles.update) }} · {{ state.offer }}</button>
         </template>
+        <a v-if="!state.enabled" href="/backups">{{ t('Сначала настройте ежедневное копирование.') }}</a>
       </template>
+      <details v-if="state.history?.length">
+        <summary>{{ t('Журнал обновлений') }}</summary>
+        <div v-for="item in state.history" :key="item.id" class="archive">
+          <strong>{{ item.target }}</strong>{{ format(item.finished) }} · {{ t(stages[item.stage]) }}
+        </div>
+      </details>
     </template>
     <template v-else-if="state">
       <p>{{ state.enabled ? state.at + ' UTC · ' + t('Хранить копий') + ' ' + state.keep : t('Расписание отключено') }}</p>
@@ -159,6 +219,11 @@ onUnmounted(() => { window.clearInterval(timer); clear() })
 </template>
 
 <style scoped>
+.versions { display:grid; grid-template-columns:1fr 1fr 2fr; gap:16px; border-block:1px solid var(--line); padding:16px 0; font-size:13px; }
+.versions strong { display:block; margin-top:6px; font-size:16px; font-variant-numeric:tabular-nums; }
+.notes { white-space:pre-wrap; padding:14px 0; max-height:16rem; overflow:auto; }
+.maintenance .panel-heading { flex-wrap:wrap; gap:12px; }
+@media(max-width:650px) { .versions { grid-template-columns:1fr 1fr; } .versions div:last-child { grid-column:1/-1; } }
 .maintenance { display:grid; gap:16px; margin:16px 0; min-width:0; overflow-wrap:anywhere; }
 .maintenance :is(p,h2) { margin:0; }
 fieldset { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; border:0; padding:0; min-width:0; }

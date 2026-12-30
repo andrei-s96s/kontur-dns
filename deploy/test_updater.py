@@ -65,6 +65,24 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("→ v0.1.0", self.invoke("--available").stdout)
         self.assertFalse((self.root / "calls").exists())
 
+    def test_offline_only_accepts_stable_tags_and_verifies_before_loading(self):
+        self.assertEqual(self.invoke("--offline", "../tag").returncode, 2)
+        self.assertEqual(self.invoke("--offline", "v1.0.0-rc").returncode, 2)
+        self.program("curl", "touch network; exit 1")
+        files = ",".join(str(self.root / "deploy" / f) for f in ("compose.yml", "compose.lan.yml"))
+        self.program("docker", f'echo "$@" >>calls; echo "{files}"')
+        folder = self.private / "offline" / "v1.0.0"
+        folder.mkdir(parents=True)
+        name = "kontur-dns-v1.0.0-linux-amd64.tar.gz"
+        (folder / name).write_bytes(b"bad")
+        (folder / "kontur-dns-v1.0.0-images-linux-amd64.tar.gz").touch()
+        (folder / "SHA256SUMS").write_text("0" * 64 + "  " + name + "\n")
+        result = self.invoke("--offline", "v1.0.0")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(name, result.stdout)
+        self.assertFalse((self.root / "network").exists())
+        self.assertNotIn("load -i", (self.root / "calls").read_text())
+
     def test_missing_data_path_blocks_update(self):
         state = self.private / "install-state.json"
         state.write_text(json.dumps({**json.loads(state.read_text()),

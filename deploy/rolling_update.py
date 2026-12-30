@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import json
+import os
 import re
 import subprocess
 from time import time
@@ -28,13 +29,23 @@ def invoke(host, action, data=None):
     subprocess.run(command, check=True, stdin=subprocess.DEVNULL)
 
 
-def process(replica, target, run=invoke):
-    candidate = version(target)
+def verify_release(tag):
+    version(tag)
+    url = "https://api.github.com/repos/andrei-s96s/kontur-dns/releases/latest"
+    release = json.loads(subprocess.check_output(["curl", "-fsS", "--max-time", "20", url], timeout=25))
+    if (release.get("tag_name") != tag or release.get("prerelease") is not False
+            or release.get("draft") is not False):
+        raise ValueError("release changed, check again")
+
+
+def process(replica, target=None, run=invoke, verify=verify_release):
+    pinned = bool(target)
+    candidate = version(target) if pinned else None
     master = run(None, "--maintenance")
     if master["role"] != "master" or len(master["peers"]) != 1:
         raise ValueError("expected master with one replica")
-    offer = target if candidate > version(master["version"]) else None
-    state = run(None, "--maintenance", {"offer": offer})
+    offer = target if candidate and candidate > version(master["version"]) else None
+    state = run(None, "--maintenance", {"offer": offer, "automatic": not target})
     job = state["job"]
     if not job or state["stage"] in ("failed", "done"):
         return
@@ -53,13 +64,21 @@ def process(replica, target, run=invoke):
         return primary, peer
 
     # Do not replay a partially applied rollout or an old queued request.
-    if (state["stage"] != "queued" or not offer or job["target"] != offer
+    if (state["stage"] != "queued" or (target and (not offer or job["target"] != offer))
             or not 0 <= time() - job["created"] < 600):
         progress("failed")
         return
     try:
         progress("checking")
+        if not target:
+            target = job["target"]
+            candidate = version(target)
+            if candidate <= version(master["version"]):
+                raise ValueError("expected newer stable release")
+            verify(target)
         primary, peer = check_pair()
+        if any(node.get("free", 2**31 if pinned else 0) < 2**31 for node in (primary, peer)):
+            raise ValueError("less than 2 GiB free on a node")
         if version(peer["version"]) > candidate or primary["version"] != master["version"]:
             raise ValueError("version changed or downgrade requested")
         run(None, "--check")
@@ -87,7 +106,7 @@ def process(replica, target, run=invoke):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--replica", required=True, help="SSH host alias")
-    parser.add_argument("--target", required=True, help="operator-approved stable tag")
+    parser.add_argument("--target", default=os.getenv("TARGET"), help="optional pinned stable tag")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.@-]{0,252}", args.replica):
         parser.error("invalid SSH host")

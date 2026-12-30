@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 usage() {
-    echo "Update.sh [--config DIR] [--available | --latest | --check | --status | --rollback | vX.Y.Z[-alpha.N]]"
+    echo "Update.sh [--config DIR] [--offline vX.Y.Z | --available | --latest | --check | --status | --rollback | vX.Y.Z[-alpha.N]]"
 }
 fail() { echo "$*" >&2; exit 1; }
 here=$(cd -- "$(dirname -- "$0")" && pwd)
@@ -17,6 +17,12 @@ elif [[ ! -f "$here/install-state.json" && -f /etc/kontur-dns/private/install-st
     here=/etc/kontur-dns/private
 elif [[ ! -f "$here/install-state.json" ]]; then
     here=/etc/kontur-dns
+fi
+offline=0
+if [[ ${1:-} == --offline ]]; then
+    [[ $# == 2 && $2 =~ ^v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] || { usage; exit 2; }
+    offline=1
+    shift
 fi
 [[ $# -le 1 ]] || { usage; exit 2; }
 target=${1:---interactive}
@@ -266,6 +272,10 @@ else
         stage=$(mktemp -d "$state/download.XXXXXXXX")
         trap 'rm -rf -- "$stage"' EXIT
         for asset in SHA256SUMS "$name.tar.gz" "$images"; do
+            if ((offline)); then
+                cp -- "$private/offline/$target/$asset" "$stage/$asset"
+                continue
+            fi
             curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 \
                 --output "$stage/$asset" "$repo/releases/download/$target/$asset"
         done

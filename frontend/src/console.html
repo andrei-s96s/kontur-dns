@@ -18,7 +18,7 @@
           <span v-if="runtimeRateLabel" class="service-rate" aria-live="polite">{{ runtimeRateLabel }}</span>
         </div>
         <ThemePicker v-model="theme" />
-        <NoticeCenter v-if="canReadDns || canManageSecurityPolicy" />
+        <NoticeCenter :updates="canManageFullBackup && !accessCapabilities?.replica" v-if="canReadDns || canManageSecurityPolicy" />
         <button class="profile-trigger" popovertarget="profile-panel" :aria-label="t('Моя учётная запись')">
           <b>{{currentUsername.slice(0,2).toUpperCase() || '·'}}</b><span>{{ currentUsername }}</span><NavIcon name="down"/>
         </button>

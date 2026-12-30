@@ -49,6 +49,11 @@ def package(version, images, output, image_archive=None):
         for filename in DEPLOY:
             shutil.copyfile(ROOT / "deploy" / filename, bundle / "deploy" / filename)
         compose["services"]["api"].setdefault("environment", {})["DNS_SECURITY_BUILD"] = version
+        environment = compose["services"]["api"]["environment"]
+        script = (ROOT / "deploy/package-powerdns-source.sh").read_text()
+        environment["KONTUR_RECURSOR_BUILD"] = re.search(r"^version=([0-9.]+)$", script, re.M)[1]
+        environment["KONTUR_CLICKHOUSE_BUILD"] = yaml.safe_load(
+            (ROOT / "deploy/compose.yml").read_text())["services"]["clickhouse"]["image"].split(":")[-1]
         # Older updaters cannot export SQLite when rolling back a failed upgrade.
         compose["services"]["api"]["environment"]["DNS_SECURITY_CONTROL_SCHEMA"] = (
             "${DNS_SECURITY_CONTROL_SCHEMA:?Install the new Update.sh before upgrading to SQLite}"

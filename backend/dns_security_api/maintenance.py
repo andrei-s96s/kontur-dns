@@ -13,13 +13,13 @@ from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from starlette.concurrency import run_in_threadpool
 
-from . import account_security, cluster, full_backup, journals, security_vault, storage
+from . import account_security, cluster, full_backup, journals, releases, security_vault, storage
 
 router = APIRouter(prefix="/api/v1/backup/full", tags=["Maintenance"])
 LOCK = Lock()
 CONTEXT = "daily-full-backup"
 ARCHIVE = re.compile(r"kontur-\d{8}T\d{12}Z\.encrypted\.json")
-VERSION = r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}"
+VERSION = releases.VERSION
 
 
 class Command(BaseModel):
@@ -105,6 +105,11 @@ async def run():
             await run_in_threadpool(tick, datetime.now(UTC))
         except Exception as exc:
             logging.getLogger(__name__).error("Scheduled backup failed (%s)", type(exc).__name__)
+        try:
+            if cluster.load()["role"] == "master":
+                await run_in_threadpool(releases.check)
+        except Exception:
+            logging.getLogger(__name__).exception("Release check failed")
         await asyncio.sleep(60)
 
 
@@ -114,9 +119,12 @@ def status():
     job = read("update-job.json")
     progress = read("update-progress.json")
     fresh = 0 <= time() - worker.get("seen", 0) < 180
-    return {"enabled": bool(config.get("sealed")), "at": config.get("at", "02:00"), "keep": config.get("keep", 7),
+    release = releases.summary()
+    offer = release["available"] if worker.get("automatic") else worker.get("target")
+    return {**release, "worker": fresh, "history": read("update-history.json").get("items", []),
+            "enabled": bool(config.get("sealed")), "at": config.get("at", "02:00"), "keep": config.get("keep", 7),
             "last_success": config.get("last_success"), "failed_at": config.get("failed_at"),
-            "files": [p.name for p in archives()], "offer": worker.get("target") if fresh else None,
+            "files": [p.name for p in archives()], "offer": offer if fresh else None,
             "target": job.get("target"), "stage": (progress.get("stage") if job and progress.get("id") == job["id"]
                                                      else "queued" if job else "idle")}
 
@@ -126,6 +134,21 @@ def view(dns_console_session: str = Cookie(default="")):
     full_backup._admin(dns_console_session)
     with LOCK:
         return status()
+
+
+@router.post("/maintenance/check")
+def check_releases(dns_console_session: str = Cookie(default="")):
+    full_backup._admin(dns_console_session)
+    if cluster.load()["role"] != "master":
+        raise HTTPException(409, "master_required")
+    releases.check(manual=True)
+    return releases.summary()
+
+
+@router.get("/maintenance/release")
+def available_release(dns_console_session: str = Cookie(default="")):
+    full_backup._admin(dns_console_session)
+    return {"available": releases.summary()["available"] if cluster.load()["role"] == "master" else None}
 
 
 def execute(command, cookie):
