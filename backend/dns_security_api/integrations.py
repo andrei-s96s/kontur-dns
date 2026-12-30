@@ -59,8 +59,10 @@ class LdapSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
     enabled: bool = False
     host: str = Field(default="", max_length=253)
-    port: int = Field(default=636, ge=1, le=65535)
-    tls: Literal["ldaps", "starttls"] = "ldaps"
+    backup_hosts: list[str] = Field(default_factory=list, max_length=2)
+    tls: Literal["ldaps", "starttls", "ldap"] = "ldaps"
+    port: int = Field(default_factory=lambda data: 389 if data.get("tls") == "ldap" else 636,
+                      ge=1, le=65535)
     directory_type: Literal["active_directory", "ldap"] = "active_directory"
     base_dn: str = Field(default="", max_length=1024)
     bind_dn: str = Field(default="", max_length=1024)
@@ -89,6 +91,10 @@ class LdapSettings(BaseModel):
 
     @model_validator(mode="after")
     def coherent(self):
+        self.backup_hosts = [self.valid_host(host) for host in self.backup_hosts]
+        if any(not host or len(host) > 253 for host in self.backup_hosts) or (
+                len(set([self.host, *self.backup_hosts])) != 1 + len(self.backup_hosts)):
+            raise ValueError("invalid or duplicate directory controller")
         if self.search_filter.count("{username}") != 1:
             raise ValueError("search filter must contain exactly one {username}")
         if self.nested_groups and self.directory_type != "active_directory":
@@ -282,7 +288,7 @@ def _authorize_ldap_change(actor: dict, request: LdapSettings, previous: dict) -
 
 def _authorize_ldap_secret_reuse(actor: dict, request: LdapSettings, previous: dict) -> None:
     explicit_password = bool(request.bind_password and request.bind_password.get_secret_value())
-    target_changed = any(getattr(request, field) != previous.get(field) for field in ("host", "port", "tls", "ca_pem"))
+    target_changed = any(getattr(request, field) != previous.get(field) for field in ("host", "backup_hosts", "port", "tls", "ca_pem"))
     if (previous.get("bind_password_encrypted") and not explicit_password and not request.clear_bind_password
             and target_changed and not access_control.has_permission(actor, "roles_manage")):
         raise HTTPException(status_code=403, detail="roles_manage_required_for_ldap_secret_reuse")
@@ -340,8 +346,10 @@ def _ldap_connection(settings: LdapSettings, user: str, password: str):
                 tls_error = "ldap_tls_failed"
                 raise
 
-    tls = VerifiedTls(validate=ssl.CERT_REQUIRED, ca_certs_data=settings.ca_pem or None,
-                      valid_names=[settings.host], sni=settings.host)
+    tls = None
+    if settings.tls != "ldap":
+        tls = VerifiedTls(validate=ssl.CERT_REQUIRED, ca_certs_data=settings.ca_pem or None,
+                          valid_names=[settings.host], sni=settings.host)
     server = Server(settings.host, port=settings.port, use_ssl=settings.tls == "ldaps", tls=tls,
                     get_info=NONE, connect_timeout=4)
     connection = Connection(server, user=user, password=password, receive_timeout=5,
@@ -381,14 +389,20 @@ def _service_connection(raw: dict):
     if not (settings.host and settings.base_dn and settings.bind_dn and raw.get("bind_password_encrypted")):
         raise DirectoryUnavailable("ldap_configuration_incomplete")
     password = decrypt_secret(raw["bind_password_encrypted"], VAULT_CONTEXT)
-    connection = _ldap_connection(settings, settings.bind_dn, password)
-    try:
-        if not connection.bind():
-            raise DirectoryUnavailable("ldap_service_bind_failed")
-    except Exception:
-        _close_directory(connection)
-        raise
-    return settings, connection
+    for index, host in enumerate([settings.host, *settings.backup_hosts]):
+        target = settings.model_copy(update={"host": host})
+        connection = None
+        try:
+            connection = _ldap_connection(target, settings.bind_dn, password)
+            if not connection.bind():
+                raise DirectoryUnavailable("ldap_service_bind_failed")
+            return target, connection
+        except Exception as error:
+            if connection is not None:
+                _close_directory(connection)
+            # Never repeat rejected credentials against other controllers.
+            if str(error) == "ldap_service_bind_failed" or index == len(settings.backup_hosts):
+                raise
 
 
 def _directory_provider(raw: dict) -> str:
@@ -989,7 +1003,7 @@ def integration_status(dns_console_session: str = Cookie(default="")):
 
 
 @router.post("/ldap/test")
-def test_ldap(request: LdapSettings, dns_console_session: str = Cookie(default="")):
+def test_ldap(request: LdapSettings, dns_console_session: str = Cookie(default=""), controller: int | None = None):
     from . import users
     _principal(dns_console_session, "security_policy_manage")
     connection = None
@@ -999,12 +1013,17 @@ def test_ldap(request: LdapSettings, dns_console_session: str = Cookie(default="
             old = read_config()["ldap"]
             _authorize_ldap_secret_reuse(actor, request, old)
             raw = _prepared_ldap(request, old)
+        if controller is not None:
+            hosts = [request.host, *request.backup_hosts]
+            if not 0 <= controller < len(hosts):
+                raise HTTPException(status_code=422, detail="ldap_invalid_controller")
+            raw.update(host=hosts[controller], backup_hosts=[])
         settings, connection = _service_connection(raw)
         from ldap3 import BASE
         connection.search(settings.base_dn, "(objectClass=*)", search_scope=BASE, attributes=["objectClass"], size_limit=1, time_limit=4)
         if connection.result.get("result") != 0 or len(connection.entries) != 1:
             raise DirectoryUnavailable("ldap_base_unavailable")
-        return {"status": "ok", "tls": settings.tls, "base_found": True}
+        return {"status": "ok", "tls": settings.tls, "host": settings.host, "base_found": True}
     except HTTPException:
         raise
     except DirectoryUnavailable as error:

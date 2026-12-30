@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { t, locale } from './locale'
 import { addNavigationGuard, sessionEnded } from './navigation'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 
 defineProps<{ canWrite: boolean }>()
 interface Group { group_dn: string; role: string }
 interface Ldap {
-  enabled: boolean; host: string; port: number; tls: 'ldaps' | 'starttls'; directory_type: 'active_directory' | 'ldap';
+  enabled: boolean; host: string; backup_hosts: string[]; port: number; tls: 'ldaps' | 'starttls' | 'ldap'; directory_type: 'active_directory' | 'ldap';
   base_dn: string; bind_dn: string; password_set: boolean; search_filter: string; username_attribute: string;
   ca_pem: string; nested_groups: boolean; groups: Group[];
 }
@@ -131,14 +131,30 @@ async function save() {
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Не удалось сохранить настройки.' }
   finally { busy.value = false }
 }
+const checks = ref<Array<{host: string; ok: boolean; detail: string}>>([])
+watch(ldapInput, () => { checks.value = [] }, { deep: true })
 async function test(kind: 'ldap' | 'siem') {
   if (!config.value || busy.value) return
   busy.value = true
   error.value = message.value = ''
   try {
-    const result = await request('/' + kind + '/test', post(kind === 'ldap' ? ldapInput() : config.value.siem))
-    message.value = kind === 'ldap' ? 'TLS-соединение, вход сервисной учётной записи и базовый DN проверены.'
-      : result.transport === 'udp' ? 'Тестовая датаграмма отправлена. Проверьте её получение в SIEM.'
+    if (kind === 'ldap') {
+      checks.value = []
+      const ldap = config.value.ldap
+      for (const [index, host] of [ldap.host, ...ldap.backup_hosts].entries()) {
+        try {
+          await request('/ldap/test?controller=' + index, post(ldapInput()))
+          checks.value.push({ host, ok: true, detail: 'Соединение, вход и базовый DN проверены.' })
+        } catch (failure) {
+          const detail = failure instanceof Error ? failure.message : errors.ldap_connection_failed!
+          checks.value.push({ host, ok: false, detail })
+          if (detail === errors.ldap_service_bind_failed) break
+        }
+      }
+      return
+    }
+    const result = await request('/siem/test', post(config.value.siem))
+    message.value = result.transport === 'udp' ? 'Тестовая датаграмма отправлена. Проверьте её получение в SIEM.'
       : 'Тест передан в соединение. Проверьте получение события в SIEM.'
   } catch (failure) { error.value = failure instanceof Error ? failure.message : 'Проверка не выполнена.' }
   finally { busy.value = false }
@@ -186,8 +202,16 @@ onUnmounted(() => {
           <div class="integration-grid">
             <label>{{ t('Тип каталога') }}<select v-model="config.ldap.directory_type" @change="directoryType"><option value="active_directory">Active Directory</option><option value="ldap">LDAP</option></select></label>
             <label>{{ t('Сервер каталога') }}<input v-model.trim="config.ldap.host" autocomplete="off" maxlength="253" placeholder="dc.corp.example" :required="config.ldap.enabled"></label>
-            <label>{{ t('Защита соединения') }}<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option></select></label>
+            <label>{{ t('Защита соединения') }}<select v-model="config.ldap.tls" @change="changeTls"><option value="ldaps">LDAPS</option><option value="starttls">StartTLS</option><option value="ldap">{{ t('LDAP без шифрования') }}</option></select></label>
             <label>{{ t('Порт') }}<input v-model.number="config.ldap.port" type="number" min="1" max="65535" required></label>
+            <p v-if="config.ldap.tls === 'ldap'" class="wide notice" role="alert">{{ t('Пароли сервисной учётной записи и пользователей передаются открытым текстом. Используйте этот режим только через защищённый туннель.') }}</p>
+            <div class="wide">
+              <div v-for="(_, i) in config.ldap.backup_hosts" :key="i" class="section-actions">
+                <label>{{ t('Резервный контроллер') }} {{ i+1 }}<input v-model.trim="config.ldap.backup_hosts[i]" maxlength="253" required placeholder="dc2.corp.example"></label>
+                <button v-if="canWrite" type="button" class="quiet" @click="config.ldap.backup_hosts.splice(i, 1)">{{ t('Удалить') }}</button>
+              </div>
+              <button v-if="canWrite && config.ldap.backup_hosts.length < 2" type="button" class="quiet" @click="config.ldap.backup_hosts.push('')">{{ t('Добавить резервный контроллер') }}</button>
+            </div>
             <label>{{ t('Базовый DN') }}<input v-model.trim="config.ldap.base_dn" maxlength="1024" placeholder="DC=corp,DC=example" :required="config.ldap.enabled"></label>
             <label>{{ t('DN сервисной учётной записи') }}<input v-model.trim="config.ldap.bind_dn" autocomplete="off" maxlength="1024" placeholder="CN=dns-reader,OU=Services,DC=corp,DC=example" :required="config.ldap.enabled"></label>
             <div class="secret-field"><label>{{ t('Пароль сервисной учётной записи') }}<input v-model="secret" type="password" autocomplete="new-password" maxlength="1024" :disabled="clearSecret" :placeholder="config.ldap.password_set && !clearSecret ? 'Пароль сохранён — оставьте поле пустым' : 'Введите пароль'" :required="config.ldap.enabled && !config.ldap.password_set"></label><label v-if="config.ldap.password_set" class="check"><input v-model="clearSecret" type="checkbox" :disabled="config.ldap.enabled" @change="secret = ''">{{ t('Удалить сохранённый пароль') }}</label><small v-if="config.ldap.password_set">{{ t('Пустое поле сохраняет текущий пароль. Для удаления сначала отключите вход через каталог.') }}</small></div>
@@ -195,12 +219,13 @@ onUnmounted(() => {
             <label class="wide">{{ t('Фильтр поиска пользователя') }}<input v-model.trim="config.ldap.search_filter" maxlength="2048" required><small>{{ t('Ровно одна переменная {username}. Введённое имя экранируется перед LDAP-поиском.') }}</small></label>
           </div>
           <label v-if="config.ldap.directory_type === 'active_directory'" class="check"><input v-model="config.ldap.nested_groups" type="checkbox">{{ t('Учитывать вложенные группы Active Directory') }}</label>
-          <details class="certificate"><summary>{{ t('Сертификат центра сертификации LDAP') }}</summary><label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>{{ t('При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.') }}</p></details>
+          <details v-if="config.ldap.tls !== 'ldap'" class="certificate"><summary>{{ t('Сертификат центра сертификации LDAP') }}</summary><label>{{ t('CA в формате PEM') }}<textarea v-model.trim="config.ldap.ca_pem" rows="5" maxlength="100000" spellcheck="false" placeholder="-----BEGIN CERTIFICATE-----"></textarea></label><p>{{ t('При пустом поле используются системные доверенные CA. Имя сервера и сертификат проверяются всегда.') }}</p></details>
           <div class="mapping-heading"><h3>{{ t('Группы и роли') }}</h3><button v-if="canWrite" type="button" :disabled="config.ldap.groups.length >= 64" @click="config.ldap.groups.push({ group_dn: '', role: roles[roles.length - 1]?.id ?? 'read-only' })">{{ t('Добавить группу') }}</button></div>
           <div v-if="config.ldap.groups.length" class="integration-table-wrap"><table class="integration-table mapping-table"><thead><tr><th>{{ t('DN группы · сверху вниз') }}</th><th>{{ t('Роль в панели') }}</th><th :aria-label="t('Действие')"></th></tr></thead><tbody><tr v-for="(group, index) in config.ldap.groups" :key="index"><td><input v-model.trim="group.group_dn" :aria-label="t('DN группы ') + (index + 1)" maxlength="1024" required></td><td><select v-model="group.role" :aria-label="t('Роль группы ') + (index + 1)"><option v-for="role in roles" :key="role.id" :value="role.id">{{ role.name }}</option></select></td><td><div class="row-actions"><button v-if="canWrite" type="button" :disabled="index === 0" :aria-label="t('Поднять группу ') + (index + 1)" @click="config.ldap.groups.splice(index - 1, 0, config.ldap.groups.splice(index, 1)[0]!)">{{ t('Выше') }}</button><button v-if="canWrite" type="button" class="quiet" :aria-label="t('Удалить группу ') + (index + 1)" @click="config.ldap.groups.splice(index, 1)">{{ t('Удалить') }}</button></div></td></tr></tbody></table></div>
           <p v-else class="empty-state">{{ t('Группы не добавлены. Для входа через каталог нужна хотя бы одна группа с ролью.') }}</p>
           <p>{{ t('Пользователь без подходящей группы не получает доступ. Локальные учётные записи и резервный администратор проверяются отдельно.') }}</p>
           <div class="section-actions"><button v-if="canWrite" type="button" @click="test('ldap')">{{ t('Проверить подключение к каталогу') }}</button><small>{{ t('Проверка использует введённые параметры без сохранения.') }}</small></div>
+          <div aria-live="polite"><p v-for="check in checks" :key="check.host" :class="check.ok ? 'success' : 'error'"><strong>{{ check.host }}</strong> · {{ t(check.detail) }}</p></div>
         </fieldset>
       </section>
 

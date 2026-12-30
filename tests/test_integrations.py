@@ -269,6 +269,40 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 503)
                 self.assertEqual(response.json(), {"detail": detail})
 
+    async def test_controller_selection_and_failover(self):
+        request = {**self.ldap_request(), "backup_hosts": ["DC2.example"]}
+        raw = integrations._prepared_ldap(integrations.LdapSettings(**request))
+        connection = Mock(result={"result": 0}, entries=[Mock()])
+        with patch.object(integrations, "_ldap_connection", side_effect=[OSError(), connection]):
+            selected, _ = integrations._service_connection(raw)
+            self.assertEqual(selected.host, "dc2.example")
+        with patch.object(integrations, "_ldap_connection", return_value=connection) as connect:
+            result = await self.call("POST", "/ldap/test?controller=1", request)
+            self.assertEqual(result.json()["host"], "dc2.example")
+            self.assertEqual(connect.call_args.args[0].host, "dc2.example")
+            connection.bind.return_value = False
+            connect.reset_mock()
+            with self.assertRaisesRegex(integrations.DirectoryUnavailable, "ldap_service_bind_failed"):
+                integrations._service_connection(raw)
+            connect.assert_called_once()
+        with self.assertRaises(ValueError):
+            integrations.LdapSettings(host="dc.example", backup_hosts=["DC.EXAMPLE"])
+
+    async def test_plain_ldap_requires_explicit_selection(self):
+        self.assertEqual(integrations.LdapSettings().tls, "ldaps")
+        self.assertEqual(integrations.LdapSettings().port, 636)
+        self.assertEqual(integrations.LdapSettings(tls="ldap", port=1389).port, 1389)
+        for directory in ("active_directory", "ldap"):
+            settings = integrations.LdapSettings(host="dc.example", tls="ldap", directory_type=directory)
+            connection = Mock(closed=False)
+            with patch("ldap3.Connection", return_value=connection), patch("ldap3.Server") as server:
+                integrations._ldap_connection(settings, "cn=reader", "password")
+                self.assertEqual(server.call_args.kwargs["port"], 389)
+                self.assertFalse(server.call_args.kwargs["use_ssl"])
+                self.assertIsNone(server.call_args.kwargs["tls"])
+                connection.open.assert_called_once()
+                connection.start_tls.assert_not_called()
+
     async def test_starttls_before_bind_and_certificate_policy(self):
         from ldap3.core.exceptions import LDAPStartTLSError
 
